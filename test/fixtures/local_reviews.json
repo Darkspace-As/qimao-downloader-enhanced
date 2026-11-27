@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "reviews": [
+    {
+      "type": "book",
+      "source": "synthetic-test-fixture",
+      "id": "fixture-review-1",
+      "bookId": "local-test-only",
+      "body": "这是自有测试书评，不是真实七猫评论。用于验证 & < > 特殊字符。",
+      "nickname": "测试夹具"
+    },
+    {
+      "type": "chapter",
+      "source": "synthetic-test-fixture",
+      "id": "fixture-review-2",
+      "bookId": "local-test-only",
+      "chapterId": "c-1",
+      "body": "这是自有测试章评。"
+    },
+    {
+      "type": "paragraph",
+      "source": "synthetic-test-fixture",
+      "id": "fixture-review-3",
+      "bookId": "local-test-only",
+      "chapterId": "c-1",
+      "body": "这是没有锚点的测试段评，应显示未定位，不能猜测对应段落。"
+    },
+    {
+      "type": "paragraph",
+      "source": "synthetic-test-fixture",
+      "id": "fixture-linked-1",
+      "bookId": "local-test-only",
+      "chapterId": "c-1",
+      "body": "自有测试段评，同段多评测试 1",
+      "anchor": {
+        "index": 1,
+        "text": "这是自有测试段落，包含 <标签> & 引号。",
+        "hash": "6385ec7e46b10f585468e17362c576548ac994adfc9e9deef5637fd1f20f6df9",
+        "previousText": "第一章 & 开始",
+        "nextText": "这是第二段。"
+      }
+    },
+    {
+      "type": "paragraph",
+      "source": "synthetic-test-fixture",
+      "id": "fixture-linked-2",
+      "bookId": "local-test-only",
+      "chapterId": "c-1",
+      "body": "自有测试段评，同段多评测试 2",
+      "anchor": {
+        "index": 1,
+        "text": "这是自有测试段落，包含 <标签> & 引号。",
+        "hash": "6385ec7e46b10f585468e17362c576548ac994adfc9e9deef5637fd1f20f6df9",
+        "previousText": "第一章 & 开始",
+        "nextText": "这是第二段。"
+      }
+    }
+  ]
+}

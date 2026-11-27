@@ -1,0 +1,56 @@
+[
+  {
+    "path": "assets/fonts/HarmonyOS_Sans_SC_Bold.ttf",
+    "sha256": "43a424b85e47fb53a17b3b32026a71801f86f8e022ca6798d186b47d39fa5f01",
+    "parts": [
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/000.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/001.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/002.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/003.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/004.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/005.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/006.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/007.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/008.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/009.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/010.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/011.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/012.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/013.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/014.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/015.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/016.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/017.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/018.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/019.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Bold.ttf/020.part"
+    ]
+  },
+  {
+    "path": "assets/fonts/HarmonyOS_Sans_SC_Medium.ttf",
+    "sha256": "6ed1553edccddc48eb27ff25d134a4a715cf54211238d4840b3038576cba1944",
+    "parts": [
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/000.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/001.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/002.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/003.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/004.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/005.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/006.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/007.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/008.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/009.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/010.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/011.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/012.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/013.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/014.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/015.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/016.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/017.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/018.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/019.part",
+      "assets/font-parts/HarmonyOS_Sans_SC_Medium.ttf/020.part"
+    ]
+  }
+]

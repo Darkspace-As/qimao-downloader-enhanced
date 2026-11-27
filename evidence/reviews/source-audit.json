@@ -1,0 +1,619 @@
+{
+  "old": {
+    "files": 14,
+    "hits": [
+      {
+        "file": "lib/core/epub_builder.dart",
+        "line": 318,
+        "text": "            final paragraphs = chapter.content.split('\\n');"
+      },
+      {
+        "file": "lib/core/epub_builder.dart",
+        "line": 319,
+        "text": "            for (int i = 0; i < paragraphs.length; i++) {"
+      },
+      {
+        "file": "lib/core/epub_builder.dart",
+        "line": 320,
+        "text": "              final para = paragraphs[i].trim();"
+      }
+    ]
+  },
+  "current": {
+    "files": 29,
+    "hits": [
+      {
+        "file": "lib/core/epub_builder.dart",
+        "line": 318,
+        "text": "            final paragraphs = chapter.content.split('\\n');"
+      },
+      {
+        "file": "lib/core/epub_builder.dart",
+        "line": 319,
+        "text": "            for (int i = 0; i < paragraphs.length; i++) {"
+      },
+      {
+        "file": "lib/core/epub_builder.dart",
+        "line": 320,
+        "text": "              final para = paragraphs[i].trim();"
+      },
+      {
+        "file": "lib/enhanced/epub3_exporter.dart",
+        "line": 246,
+        "text": "      final paragraphs = chapter.content.replaceAll('\\r\\n', '\\n')"
+      },
+      {
+        "file": "lib/enhanced/epub3_exporter.dart",
+        "line": 257,
+        "text": "          for (final paragraph in paragraphs)"
+      },
+      {
+        "file": "lib/enhanced/epub3_exporter.dart",
+        "line": 258,
+        "text": "            _element('p', {}, [XmlText(paragraph)]),"
+      },
+      {
+        "file": "lib/enhanced/epub_configuration.dart",
+        "line": 3,
+        "text": "  final double fontSize, lineHeight, paragraphSpacing, textIndent;"
+      },
+      {
+        "file": "lib/enhanced/epub_configuration.dart",
+        "line": 11,
+        "text": "    this.paragraphSpacing = 0.5, this.textIndent = 2,"
+      },
+      {
+        "file": "lib/enhanced/epub_configuration.dart",
+        "line": 22,
+        "text": "      paragraphSpacing: 0.25, marginTop: 3, marginRight: 3,"
+      },
+      {
+        "file": "lib/enhanced/epub_configuration.dart",
+        "line": 25,
+        "text": "      paragraphSpacing: 0.8, marginTop: 7, marginRight: 7,"
+      },
+      {
+        "file": "lib/enhanced/epub_configuration.dart",
+        "line": 37,
+        "text": "    range('paragraphSpacing', paragraphSpacing, 0, 5);"
+      },
+      {
+        "file": "lib/enhanced/epub_configuration.dart",
+        "line": 67,
+        "text": "    'paragraphSpacing': paragraphSpacing, 'textIndent': textIndent,"
+      },
+      {
+        "file": "lib/enhanced/epub_configuration.dart",
+        "line": 91,
+        "text": "      paragraphSpacing: read<num>('paragraphSpacing').toDouble(),"
+      },
+      {
+        "file": "lib/enhanced/epub_configuration.dart",
+        "line": 113,
+        "text": "p { margin: ${paragraphSpacing}em 0; text-indent: ${textIndent}em; }"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 2,
+        "text": "import 'review_anchor.dart';"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 4,
+        "text": "export 'review_anchor.dart';"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 6,
+        "text": "enum ReviewType { book, chapter, paragraph }"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 8,
+        "text": "class Review {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 9,
+        "text": "  final ReviewType type;"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 14,
+        "text": "  final ReviewAnchor? anchor;"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 16,
+        "text": "  Review({required this.type, this.id, this.source, this.bookId,"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 21,
+        "text": "    if (type == ReviewType.book && chapterId != null) throw ArgumentError('Book chapterId');"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 22,
+        "text": "    if (type != ReviewType.paragraph && anchor != null) throw ArgumentError('Non-paragraph anchor');"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 25,
+        "text": "  factory Review.fromJson(Map<String, dynamic> json) {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 28,
+        "text": "    if (json.keys.any((k) => !keys.contains(k))) throw const FormatException('Unknown review field');"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 32,
+        "text": "    final type = ReviewType.values.where((v) => v.name == json['type']).firstOrNull;"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 33,
+        "text": "    if (type == null) throw const FormatException('Invalid review type');"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 60,
+        "text": "    return Review(type: type, id: json['id'] as String?, source: json['source'] as String?,"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 65,
+        "text": "      anchor: rawAnchor == null ? null : ReviewAnchor.fromJson(rawAnchor as Map<String, dynamic>));"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 74,
+        "text": "class ReviewImportIssue {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 77,
+        "text": "  const ReviewImportIssue(this.index, this.message);"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 80,
+        "text": "class ReviewBatch {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 81,
+        "text": "  final List<Review> reviews;"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 82,
+        "text": "  final List<ReviewImportIssue> issues;"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 83,
+        "text": "  ReviewBatch(Iterable<Review> reviews, Iterable<ReviewImportIssue> issues)"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 84,
+        "text": "    : reviews = List.unmodifiable(reviews), issues = List.unmodifiable(issues);"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 86,
+        "text": "  static ReviewBatch importJson(String input) {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 90,
+        "text": "      return ReviewBatch([], [const ReviewImportIssue(null, 'Invalid JSON')]);"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 93,
+        "text": "        root['version'] is! int || root['version'] != 1 || root['reviews'] is! List) {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 94,
+        "text": "      return ReviewBatch([], [const ReviewImportIssue(null, 'Expected version 1 reviews envelope')]);"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 96,
+        "text": "    final reviews = <Review>[];"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 97,
+        "text": "    final issues = <ReviewImportIssue>[];"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 98,
+        "text": "    final rows = root['reviews'] as List;"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 102,
+        "text": "        if (row is! Map<String, dynamic>) throw const FormatException('Review must be object');"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 103,
+        "text": "        reviews.add(Review.fromJson(row));"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 105,
+        "text": "        issues.add(ReviewImportIssue(i, e.message));"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 107,
+        "text": "        issues.add(ReviewImportIssue(i, e.message.toString()));"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 110,
+        "text": "    return ReviewBatch(reviews, issues);"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 114,
+        "text": "enum ReviewProviderStatus { supported, unsupported }"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 116,
+        "text": "class ReviewProviderResult {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 117,
+        "text": "  final ReviewProviderStatus status;"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 118,
+        "text": "  final List<Review> reviews;"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 120,
+        "text": "  ReviewProviderResult({required this.status, Iterable<Review> reviews = const [], this.message})"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 121,
+        "text": "    : reviews = List.unmodifiable(reviews) {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 122,
+        "text": "    if (status == ReviewProviderStatus.unsupported && this.reviews.isNotEmpty) {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 123,
+        "text": "      throw ArgumentError('Unsupported provider cannot return reviews');"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 128,
+        "text": "abstract class ReviewProvider {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 129,
+        "text": "  Future<ReviewProviderResult> fetch({required String bookId, String? chapterId});"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 132,
+        "text": "class UnsupportedReviewProvider implements ReviewProvider {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 133,
+        "text": "  const UnsupportedReviewProvider();"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 135,
+        "text": "  Future<ReviewProviderResult> fetch({required String bookId, String? chapterId}) async =>"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 136,
+        "text": "    ReviewProviderResult(status: ReviewProviderStatus.unsupported,"
+      },
+      {
+        "file": "lib/enhanced/reviews/review.dart",
+        "line": 137,
+        "text": "      message: '当前来源未提供评论接口');"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_anchor.dart",
+        "line": 14,
+        "text": "class ReviewAnchor {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_anchor.dart",
+        "line": 21,
+        "text": "  ReviewAnchor({required this.index, required this.text,"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_anchor.dart",
+        "line": 30,
+        "text": "  factory ReviewAnchor.capture(List<String> paragraphs, int index) {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_anchor.dart",
+        "line": 31,
+        "text": "    if (index < 0 || index >= paragraphs.length) {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_anchor.dart",
+        "line": 32,
+        "text": "      throw RangeError.index(index, paragraphs);"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_anchor.dart",
+        "line": 34,
+        "text": "    return ReviewAnchor(index: index, text: paragraphs[index],"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_anchor.dart",
+        "line": 35,
+        "text": "      previousText: index > 0 ? paragraphs[index - 1] : null,"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_anchor.dart",
+        "line": 36,
+        "text": "      nextText: index + 1 < paragraphs.length ? paragraphs[index + 1] : null);"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_anchor.dart",
+        "line": 39,
+        "text": "  factory ReviewAnchor.fromJson(Map<String, dynamic> json) {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_anchor.dart",
+        "line": 48,
+        "text": "    final result = ReviewAnchor(index: json['index'] as int,"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_anchor.dart",
+        "line": 58,
+        "text": "  AnchorMatch locate(List<String> paragraphs) {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_anchor.dart",
+        "line": 62,
+        "text": "    final normalized = paragraphs.map(normalize).toList();"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_anchor.dart",
+        "line": 65,
+        "text": "      if (normalized[i] == target && digest(paragraphs[i]) == hash) candidates.add(i);"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_store.dart",
+        "line": 8,
+        "text": "class ReviewStore {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_store.dart",
+        "line": 10,
+        "text": "  ReviewStore(this.root);"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_store.dart",
+        "line": 13,
+        "text": "    return Directory(p.join(root.path, 'reviews', sha256.convert(utf8.encode(bookId)).toString()));"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_store.dart",
+        "line": 18,
+        "text": "    if (bytes.length > 20 * 1024 * 1024) throw ArgumentError('评论快照超过20MB');"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_store.dart",
+        "line": 25,
+        "text": "      return await staging.rename(p.join(pending.path, 'reviews.json'));"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_store.dart",
+        "line": 38,
+        "text": "      final file = File(p.join(item.path, 'reviews.json'));"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_store.dart",
+        "line": 50,
+        "text": "    if (!p.isWithin(base,actual) || p.basename(actual) != 'reviews.json') {"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_store.dart",
+        "line": 54,
+        "text": "    if (await file.length() > 20 * 1024 * 1024) throw const FormatException('评论快照超过20MB');"
+      },
+      {
+        "file": "lib/enhanced/reviews/review_store.dart",
+        "line": 56,
+        "text": "    if (data is! Map<String,dynamic>) throw const FormatException('评论快照格式错误');"
+      },
+      {
+        "file": "lib/enhanced/txt_exporter.dart",
+        "line": 7,
+        "text": "  final int paragraphGap;"
+      },
+      {
+        "file": "lib/enhanced/txt_exporter.dart",
+        "line": 11,
+        "text": "    this.newline = '\\n', this.paragraphGap = 1, this.metadata = true,"
+      },
+      {
+        "file": "lib/enhanced/txt_exporter.dart",
+        "line": 16,
+        "text": "    'paragraphGap': paragraphGap, 'metadata': metadata,"
+      },
+      {
+        "file": "lib/enhanced/txt_exporter.dart",
+        "line": 22,
+        "text": "      newline: j['newline'] as String, paragraphGap: j['paragraphGap'] as int,"
+      },
+      {
+        "file": "lib/enhanced/txt_exporter.dart",
+        "line": 35,
+        "text": "    if (paragraphGap < 0 || paragraphGap > 8) throw ArgumentError('段落间距须为 0–8');"
+      },
+      {
+        "file": "lib/enhanced/txt_exporter.dart",
+        "line": 93,
+        "text": "      lines.map((p) => '${config.indent}$p').join('\\n' * (config.paragraphGap + 1));"
+      },
+      {
+        "file": "lib/ui/screens/enhanced_export_screen_native.dart",
+        "line": 96,
+        "text": "    _gap = txt.paragraphGap;"
+      },
+      {
+        "file": "lib/ui/screens/enhanced_export_screen_native.dart",
+        "line": 105,
+        "text": "    bom: _bom, newline: _crlf ? '\\r\\n' : '\\n', paragraphGap: _gap,"
+      },
+      {
+        "file": "lib/ui/screens/epub_configuration_editor.dart",
+        "line": 43,
+        "text": "      'paragraphSpacing': ('段间距 em', 0, 5, 100),"
+      },
+      {
+        "file": "lib/ui/screens/home_screen.dart",
+        "line": 15,
+        "text": "import 'review_tools_screen.dart';"
+      },
+      {
+        "file": "lib/ui/screens/home_screen.dart",
+        "line": 131,
+        "text": "            icon: const Icon(Icons.comment_outlined),"
+      },
+      {
+        "file": "lib/ui/screens/home_screen.dart",
+        "line": 132,
+        "text": "            tooltip: '独立评论工具',"
+      },
+      {
+        "file": "lib/ui/screens/home_screen.dart",
+        "line": 134,
+        "text": "              builder: (_) => const ReviewToolsScreen(),"
+      },
+      {
+        "file": "lib/ui/screens/review_tools_screen.dart",
+        "line": 2,
+        "text": "export 'review_tools_screen_stub.dart'"
+      },
+      {
+        "file": "lib/ui/screens/review_tools_screen.dart",
+        "line": 3,
+        "text": "    if (dart.library.io) 'review_tools_screen_native.dart';"
+      },
+      {
+        "file": "lib/ui/screens/review_tools_screen_stub.dart",
+        "line": 3,
+        "text": "class ReviewToolsScreen extends StatelessWidget {"
+      },
+      {
+        "file": "lib/ui/screens/review_tools_screen_stub.dart",
+        "line": 4,
+        "text": "  const ReviewToolsScreen({super.key});"
+      },
+      {
+        "file": "lib/ui/screens/review_tools_screen_stub.dart",
+        "line": 8,
+        "text": "    appBar: AppBar(title: const Text('独立评论工具')),"
+      },
+      {
+        "file": "lib/ui/screens/review_tools_screen_stub.dart",
+        "line": 11,
+        "text": "      child: Text('在线来源尚未确认，当前仅用户导入。\\n评论文件工具需要本地文件访问，请在 iOS、Android 或桌面客户端使用。评论异常不会影响原小说导出。'),"
+      }
+    ]
+  },
+  "old_files": [
+    {
+      "path": "lib/core/api_client.dart",
+      "sha256": "d9a85df1c7e4cc4be621cd8eb16d4bb44d72af77cec2a67eb27fed41773afd84",
+      "same_as_current": true
+    },
+    {
+      "path": "lib/core/book_downloader.dart",
+      "sha256": "5c3fd32b94f9c1c54cf4a84cbde024c91aab1d6b3ceae908b5d96fd3b3165137",
+      "same_as_current": true
+    },
+    {
+      "path": "lib/core/epub_builder.dart",
+      "sha256": "ee8454b95c104426e8b94c9a2c024377f63094e976570b6c2584af7429bc88c1",
+      "same_as_current": true
+    },
+    {
+      "path": "lib/globals.dart",
+      "sha256": "009324489f8965385c459aed4e1e7fe2b5f000d5d8fb58ff56adba4b5e3f920c",
+      "same_as_current": true
+    },
+    {
+      "path": "lib/main.dart",
+      "sha256": "9ee1beef76a39f8362cc892623e5f78617a691a1897d54976bc789932ce4b8bf",
+      "same_as_current": true
+    },
+    {
+      "path": "lib/models/book.dart",
+      "sha256": "5adeab355dba2c1fed8906283d6047905d03c3578b0953be161829c53ebfa906",
+      "same_as_current": true
+    },
+    {
+      "path": "lib/providers/book_provider.dart",
+      "sha256": "b7a1ee77089a72b3677ef4a62fb02cf49ea144c1196b3c3bc4ca50cbb30c50e3",
+      "same_as_current": true
+    },
+    {
+      "path": "lib/providers/search_provider.dart",
+      "sha256": "90576c0c8189d03109f44c958147dfdffa6e0030407790071e346124b908fceb",
+      "same_as_current": true
+    },
+    {
+      "path": "lib/providers/theme_provider.dart",
+      "sha256": "e67ec7d38b359774f1f8f762e1b362b88bdaf8bda3964f664f0be48a7f76e7b3",
+      "same_as_current": true
+    },
+    {
+      "path": "lib/ui/screens/home_screen.dart",
+      "sha256": "e8ae6eaaf8d7888e7a0a99cd07bfa553d9081d3bf72469630b3dd875220f1476",
+      "same_as_current": false
+    },
+    {
+      "path": "lib/ui/widgets/book_detail_view.dart",
+      "sha256": "be913ccf6d156a879e851e56a68f6c0a81d7a87ab5b7974f36049e2c4e0c4d66",
+      "same_as_current": true
+    },
+    {
+      "path": "lib/ui/widgets/responsive_layout.dart",
+      "sha256": "051d7251a841c91a922568085818264432a0fab7498ba0cf381445c3d6925797",
+      "same_as_current": true
+    },
+    {
+      "path": "lib/ui/widgets/search_result_view.dart",
+      "sha256": "74d197c82c38145a34f58d05192c3fa16da1ccc4959d4bcd03bf7b5fb8cf3dc7",
+      "same_as_current": true
+    },
+    {
+      "path": "lib/ui/widgets/status_bar.dart",
+      "sha256": "5c960be7b44657adbb6f58592799169029a960498a6e8100c7674fd3a0871ed6",
+      "same_as_current": true
+    }
+  ]
+}
