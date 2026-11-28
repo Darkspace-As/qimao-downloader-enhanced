@@ -1,0 +1,105 @@
+{
+  "desktop.html": {
+    "bytes": 72536,
+    "sha256": "5d9c10ad3bed02fab299f38b39240a34323428db91f0e780fa9bbb5a3dffee6d",
+    "scripts": [
+      "https://cdn-front-global.wtzw.com/plugins/css-vars-ponyfill/2.4.7/index.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/4ca61e2.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/ff58ec7.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/bea6cf0.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/4dbb212.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/f37e532.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/b1fa556.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/5599c7a.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/8885834.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/c0ccc87.js"
+    ],
+    "review_matches": [
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Fa3c6\\u002F68451edf89b79224b97d02ae81b26810_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F12565608\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E9%82%AF%E9%83%B8%E8%B4%A2%E9%98%80_",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Fa3c6\\u002F9de208383e6615083f7ada2bf191f676_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F11900259\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E5%86%BB%E8%B1%86%E8%85%90_14\\u002F\"",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002F9bf3\\u002F103f163928b636d58c1f63dbb59b4281_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F12970293\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E7%99%BE%E7%A5%AD_83\\u002F\"},{title:",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002F9bf3\\u002Fc0594c6dfff55afe8aba74eca6a16721_360x480.jpg\",short_comment:\"我，医武双绝，从女子监狱走出后，全球震动！\",book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F1966907\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E5%8D%A7%E5%B0%",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Fa3c6\\u002F2e253a51f00b205a38b8b33e71db9c54_360x480.png\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F1838037\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E9%BB%84%E6%B3%89%E9%9A%BC_14\\u002F\"}",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Fca46\\u002F476fc4799540be6e5d38c1cef066f642_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F198012\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E7%A7%A6%E4%B8%8D%E4%BA%8C_112\\u002F\"}",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Ff0e5\\u002F19fcb47866431bc41b582b7e9d92fba8_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F9967896\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E5%94%90%E7%94%B2%E7%94%B2_574\\u002F\"",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Ff0e5\\u002F29040fa659f47e4c717e6582eb4cd2bc_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F9976755\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E8%B8%8F%E6%B5%AA%E5%AF%BB%E8%88%9F_5",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002F5ef0\\u002F7e5263c566b271f3ec4cb4f6acd326eb_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F214728\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E5%8C%97%E6%B1%9F%E6%B5%81_60\\u002F\"},",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002F812b\\u002F58536a7649fd41c1c602dbe55d8a60d8_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F1737865\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E6%BB%87%E7%BA%A2%E6%99%AE%E6%B4%B1_3"
+    ],
+    "paragraphs": [
+      "<p class=\"intro\" data-v-093c045c data-v-1846831c>",
+      "<p>",
+      "<p>",
+      "<p>",
+      "<p>",
+      "<p>",
+      "<p>",
+      "<p>"
+    ]
+  },
+  "second-book.html": {
+    "bytes": 77602,
+    "sha256": "d78d11c7f533c247f3709a847fb7dc726348a0f360a752394a38843b1fccb73b",
+    "scripts": [
+      "https://cdn-front-global.wtzw.com/plugins/css-vars-ponyfill/2.4.7/index.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/4ca61e2.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/ff58ec7.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/bea6cf0.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/4dbb212.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/f37e532.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/b1fa556.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/5599c7a.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/8885834.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/c0ccc87.js"
+    ],
+    "review_matches": [
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Fa3c6\\u002F08eee152e8c708c43abadc05b3ce20a2_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F1726987\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E7%99%BD%E7%94%9F%E7%B1%B3_14\\u002F\"}",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Fa3c6\\u002Fed2a8d5bbc3f0a27e3f26cea71147f6e_360x480.jpg\",short_comment:\"说我不会生，我一下生了四个幼崽，震惊吧\",book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F1658048\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E7%9B%B8%E6%80%9D",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Fa3c6\\u002F0ad568d2b7861522ebc99d344308e795_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F10373634\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E5%A2%A8%E5%A2%A8%E5%8D%BF%E5%8D%BF_",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Fa3c6\\u002F6bd29c006177b1d4726edb7adb4d333e_360x480.jpg\",short_comment:\"渣夫追妻火葬场\",book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F2067317\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E4%B8%A5%E4%BB%A5%E5%A6%83_14",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Fa3c6\\u002F251c102682b35bd15eb742d73b3ca78b_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F10034568\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E5%86%8D%E5%AF%BB%E5%86%8D%E5%AF%BB_",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Fa3c6\\u002Fe6ee4817f649f33a6562579a4bc125bc_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F12261993\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E7%AE%80%E7%9C%A0_14\\u002F\"},{title:",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Fa3c6\\u002F89c05e5cd774a5c90117d08b31048feb_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F11897640\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E4%B8%80%E7%87%95%E4%BA%91%E6%AD%8C%",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Fa3c6\\u002F6c88613ed4da9c23ef7d970e08490a3e_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F1654596\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E4%B8%80%E5%B7%9D%E9%A3%8E%E6%9C%88_1",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002Fa3c6\\u002F823db3926dea7d198235c7fc97f108b7_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F216628\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E5%A3%B9%E9%B9%BF%E5%B0%8F%E8%B7%91_14",
+      "02Fpublic\\u002Fimages\\u002Fcover\\u002F7647\\u002F82b7b0fd5587413349657273ee601590_360x480.jpg\",short_comment:a,book_read_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fshuku\\u002F1826406\\u002F\",author_url:\"https:\\u002F\\u002Fwww.qimao.com\\u002Fzuozhe\\u002F%E6%8B%BE%E4%B8%80_69\\u002F\"}];return "
+    ],
+    "paragraphs": [
+      "<p class=\"intro\" data-v-093c045c data-v-1846831c>",
+      "<p>",
+      "<p>",
+      "<p>",
+      "<p>",
+      "<p>",
+      "<p>",
+      "<p>"
+    ]
+  },
+  "chapter.html": {
+    "bytes": 40427,
+    "sha256": "f93800f0305365020c2354760b63cbdd0b2f38fd69a8f14d576c6e4c853a5788",
+    "scripts": [
+      "https://cdn-front-global.wtzw.com/plugins/css-vars-ponyfill/2.4.7/index.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/4ca61e2.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/ff58ec7.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/bea6cf0.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/4dbb212.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/f37e532.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/b1fa556.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/5599c7a.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/8885834.js",
+      "https://cdn-front.qimao.com/qimao/pc/js/c0ccc87.js"
+    ],
+    "review_matches": [],
+    "paragraphs": [
+      "<p>",
+      "<p>",
+      "<p>",
+      "<p>",
+      "<p>",
+      "<p>",
+      "<p>",
+      "<p>"
+    ]
+  }
+}

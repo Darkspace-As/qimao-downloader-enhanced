@@ -1,0 +1,6 @@
+{
+  "lib/core/api_client.dart": true,
+  "lib/core/book_downloader.dart": true,
+  "lib/core/epub_builder.dart": true,
+  "lib/providers/book_provider.dart": true
+}
