@@ -173,6 +173,7 @@ class QimaoReviewImport {
     if (data['comment_list'] != null) rows.addAll(_list(data['comment_list']));
     for (final key in preferTimeZone ? ['time_zone', 'hot_zone'] : ['hot_zone', 'time_zone']) {
       if (data[key] == null) continue;
+      if (data[key] is List && (data[key] as List).isEmpty) continue;
       final zone = object(data[key]);
       // An empty/missing list in an optional zone does not invalidate the
       // other zone. Explicitly malformed non-null lists remain errors.
@@ -193,6 +194,46 @@ class QimaoReviewImport {
       nextId: cursor(time is Map<String, dynamic> ? time['next_id'] ?? data['next_id'] : data['next_id']),
       skippedRows: skipped);
   }
+  /// Read only source-provided cursors, within the configured preview limit.
+  /// Retain successfully parsed pages if a later page fails.
+  static Future<(QimaoBookReviews, String?)> loadBookPreview(String bookId, int limit,
+      Future<Map<String, dynamic>> Function(String?) readPage,
+      {Duration interval = const Duration(milliseconds: 500)}) async {
+    if (limit < 1 || limit > 100) throw ArgumentError('书评数量无效');
+    var rows = <Review>[];
+    var evaluation = const BookEvaluation();
+    final seen = <String>{};
+    String? next, warning;
+    for (var page = 0; page < 10; page++) {
+      if (page > 0) await Future<void>.delayed(interval);
+      QimaoBookReviews parsed;
+      try {
+        parsed = book(bookId, await readPage(next));
+      } catch (_) {
+        if (page == 0) rethrow;
+        warning = '后续书评来源请求或解析失败';
+        break;
+      }
+      if (page == 0) evaluation = parsed.evaluation;
+      rows = mergePages([...rows, ...parsed.reviews], limit: limit);
+      next = parsed.nextId;
+      final total = evaluation.commentCount;
+      final target = total != null && total < limit ? total : limit;
+      if (rows.length >= target) break;
+      if (next == null) {
+        warning = '来源未提供更多书评游标';
+        break;
+      }
+      if (!seen.add(next)) {
+        warning = '来源重复返回分页游标';
+        next = null;
+        break;
+      }
+      if (page == 9) warning = '达到书评分页上限';
+    }
+    return (QimaoBookReviews(evaluation, rows, nextId: next), warning);
+  }
+
   /// One explicit bundle; all entries must validate before replacing a session.
   static QimaoReviewSession bundle(Book current, Map<String, dynamic> root) {
     if (root['bookId']?.toString() != current.bookId) {
