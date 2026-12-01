@@ -85,4 +85,12 @@ void main() {
     expect(await file.exists(), isTrue);
     await expectLater(DownloadHistory.removeRecord('../outside', supportDirectory: root), throwsArgumentError);
   });
+
+  test('book defaults are isolated and cleared by empty overrides', () async {
+    await DownloadSettings.saveBookMetadata('one', {'category': '科幻', 'publishedDate': '2025.07.24'}, supportDirectory: root);
+    expect((await DownloadSettings.loadBookMetadata('one', supportDirectory: root))['category'], '科幻');
+    expect(await DownloadSettings.loadBookMetadata('two', supportDirectory: root), isEmpty);
+    await DownloadSettings.saveBookMetadata('one', {'category': ''}, supportDirectory: root);
+    expect(await DownloadSettings.loadBookMetadata('one', supportDirectory: root), isEmpty);
+  });
 }
