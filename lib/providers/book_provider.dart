@@ -286,6 +286,7 @@ final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provi
 final qimaoCollectorProvider = Provider<QimaoReviewCollector>((ref) {
   final client = QimaoReviewClient();
   return QimaoReviewCollector(
+    useCheckpoints: true,
     isAuthorized: () => ref.read(reviewConsentProvider.future),
     bookPage: (id, cursor, sort) => client.fetchBook(id, nextId: cursor,
       sort: sort == ReviewSort.hot ? '0' : '1'),

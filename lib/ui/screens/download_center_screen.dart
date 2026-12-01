@@ -179,6 +179,12 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         if (state.isDownloading) ...[
           const SizedBox(height: 8), LinearProgressIndicator(value: state.progress.clamp(0.0, 1.0).toDouble()),
           Text('${(state.progress.clamp(0.0, 1.0) * 100).round()}%'),
+          if (ref.read(qimaoCollectorProvider).isActive)
+            OutlinedButton.icon(onPressed: ref.read(qimaoCollectorProvider).pauseRequested ? null : () {
+              ref.read(qimaoCollectorProvider).pause();
+              setState(() {});
+            }, icon: const Icon(Icons.pause), label: Text(ref.read(qimaoCollectorProvider).pauseRequested ? '正在暂停评论收录' : '暂停评论收录并保存进度')),
+          const Text('恢复评论：使用相同书籍及收录设置再次下载 EPUB，自动复用有效检查点。')
         ],
       ]))),
       const SizedBox(height: 16),

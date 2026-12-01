@@ -20,6 +20,7 @@ import 'download_center_screen.dart';
 import 'library_screen.dart';
 import 'batch_download_screen.dart';
 import 'review_diagnostics_screen.dart';
+import '../../enhanced/download/review_checkpoint.dart';
 import '../../enhanced/download/batch_input.dart';
 
 const _labels = ['发现', '工作台', '书籍设置', '设置'];
@@ -348,6 +349,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ListTile(leading: const Icon(Icons.bug_report_outlined), title: const Text('诊断日志'),
             subtitle: const Text('查看与复制最近评论采集记录'), trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReviewDiagnosticsScreen()))),
+          const Divider(height: 1),
+          ListTile(leading: const Icon(Icons.storage_outlined), title: const Text('清除评论采集缓存'),
+            subtitle: const Text('最多四个任务、24 小时有效；清除不影响已导出的电子书'),
+            onTap: ref.watch(downloadProvider).isDownloading ? null : () async {
+              final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+                title: const Text('清除评论缓存？'), content: const Text('已保存的评论采集进度将被清除。'),
+                actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+                  FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('清除'))]));
+              if (!mounted || confirmed != true || ref.read(downloadProvider).isDownloading) return;
+              try {
+                await ReviewCheckpoint.clearAll();
+                if (!mounted) return;
+                ref.read(qimaoCollectorProvider).clearCache();
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('评论采集缓存已清除')));
+              } catch (_) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('缓存清除失败')));
+              }
+            }),
           const Divider(height: 1),
           ListTile(leading: const Icon(Icons.help_outline), title: const Text('使用指南'),
             trailing: const Icon(Icons.chevron_right), onTap: () => _openGuide()),

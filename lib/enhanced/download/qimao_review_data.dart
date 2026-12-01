@@ -237,6 +237,10 @@ class QimaoReviewImport {
       final total = evaluation.commentCount;
       final target = total != null && total < limit ? total : limit;
       if (rows.length >= target) break;
+      if (parsed.cursorInvalid) {
+        warning = '来源书评分页游标格式异常，已保留有效书评';
+        break;
+      }
       if (next == null) {
         warning = parsed.cursorInvalid ? '来源书评分页游标格式异常，已保留有效书评' : '来源未提供更多书评游标';
         break;
