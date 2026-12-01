@@ -145,4 +145,36 @@ void main() {
     expect(result.bookReviewCount, 1);
     expect(result.paragraphReviewCount, 2);
   });
+
+  test('normal download orchestrator calls supplied source and embeds its reviews', () async {
+    var calls = 0;
+    final stages = <String>[];
+    final output = await prepareDownloadEpub(sample(), chapters,
+      options: const DownloadEpubOptions(), source: (book, options) async {
+        calls++;
+        expect(book.bookId, 'sample');
+        expect(options.bookReviewLimit, 20);
+        return data;
+      }, onStatus: stages.add);
+    expect(calls, 1);
+    expect(output.bookReviewCount, 1);
+    expect(output.paragraphReviewCount, 1);
+    expect(stages, ['正在收录书评和段评...', '正在生成 EPUB3...']);
+    expect(read(ZipDecoder().decodeBytes(output.bytes), 'EPUB/reviews.xhtml'), contains('原创测试书评'));
+    await prepareDownloadEpub(sample(), chapters, options: const DownloadEpubOptions(
+      bookReviews: false, paragraphReviews: false), source: (_, _) async {
+        calls++;
+        return data;
+      });
+    expect(calls, 1);
+  });
+
+  test('source exceptions require explicit partial-export consent', () async {
+    Future<DownloadReviewData> fail(Book book, DownloadEpubOptions options) async => throw StateError('unavailable');
+    await expectLater(prepareDownloadEpub(sample(), chapters,
+      options: const DownloadEpubOptions(), source: fail), throwsStateError);
+    final partial = await prepareDownloadEpub(sample(), chapters,
+      options: const DownloadEpubOptions(allowWithoutReviews: true), source: fail);
+    expect(partial.warnings, hasLength(2));
+  });
 }
