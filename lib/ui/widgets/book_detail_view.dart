@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:open_file/open_file.dart';
 import 'package:flutter/foundation.dart';
-import 'dart:io' show Platform, Directory;
+import 'dart:io' show Platform, Directory, FileSystemEntity, FileSystemEntityType;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -32,6 +32,18 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
   DownloadFormat _selectedFormat = DownloadFormat.epub;
   DownloadEpubOptions _epubOptions = const DownloadEpubOptions();
   String? _lastDownloadedPath;
+
+  Future<String> _unusedMobilePath(String path) async {
+    final extension = p.extension(path);
+    final base = extension.isEmpty ? path : p.withoutExtension(path);
+    for (var i = 0; i < 10000; i++) {
+      final candidate = i == 0 ? path : '$base ($i)$extension';
+      if (await FileSystemEntity.type(candidate, followLinks: false) == FileSystemEntityType.notFound) {
+        return candidate;
+      }
+    }
+    throw StateError('同名文件过多');
+  }
 
   Future<String?> _getMobileDownloadsDirectory() async {
     Directory? directory;
@@ -171,7 +183,9 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
                   : 'epub';
               outputPath = '$downloadsPath/$fileName.$extension';
             }
-            // --- 已移除: 不再调用 _getUniqueFilePath ---
+            if (_selectedFormat != DownloadFormat.chapterTxt) {
+              outputPath = await _unusedMobilePath(outputPath);
+            }
           } else {
             throw Exception("无法获取下载目录。");
           }
