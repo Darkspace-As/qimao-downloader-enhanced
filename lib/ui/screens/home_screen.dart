@@ -278,10 +278,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _settings() {
     final mode = ref.watch(themeProvider);
     final palette = ref.watch(paletteProvider);
+    final consent = ref.watch(reviewConsentProvider);
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const _SectionHeading(title: '设置', subtitle: '应用外观、使用帮助与关于'),
+        const _SectionHeading(title: '设置', subtitle: '应用外观、评论授权、使用帮助与关于'),
+        Card(child: Column(children: [
+          SwitchListTile(title: const Text('授权访问并自动加载评论'),
+            subtitle: const Text('仅在拥有合法访问与使用权时开启。开启后选中书籍自动读取评分与首批书评，下载时按收录设置匹配段评；可随时关闭。'),
+            value: consent.asData?.value ?? false,
+            onChanged: consent.isLoading ? null : (value) async {
+              try {
+                await DownloadSettings.saveReviewConsent(value);
+                if (!mounted) return;
+                ref.invalidate(reviewConsentProvider);
+                if (!value) {
+                  ref.read(qimaoCollectorProvider).clearCache();
+                } else {
+                  final book = ref.read(bookProvider).book;
+                  if (book != null) await ref.read(autoBookReviewLoaderProvider)(book);
+                }
+              } catch (_) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('授权设置保存失败')));
+              }
+            }),
+          if (consent.hasError) const ListTile(title: Text('无法读取授权设置，自动访问已禁用')),
+        ])),
+        const SizedBox(height: 16),
         Card(child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -340,7 +363,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       Text('工作台 → 任务管理，查看文件是否存在、打开、另存副本或分别删除历史和文件。'),
       SizedBox(height: 20),
       Text('4. 评论与兼容性', style: TextStyle(fontWeight: FontWeight.bold)),
-      Text('真实在线评论来源尚未接通。仅使用有权使用的内容。扉页固定版式需阅读器支持，正文仍可调整字号。'),
+      Text('在设置中确认有权访问评论后，可自动读取评价并在下载时收录；评论不完整仍保留正文。扉页固定版式需阅读器支持，正文仍可调整字号。'),
     ]),
   )));
 
