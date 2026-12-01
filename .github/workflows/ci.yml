@@ -55,3 +55,18 @@ jobs:
       - name: Python EPUB structure checker tests
         if: ${{ !cancelled() }}
         run: python3 tool/test_check_epub.py
+
+      - name: Generate and inspect original EPUB samples
+        run: |
+          dart run tool/export_download_sample.dart build/epub-samples
+          for sample in build/epub-samples/*.epub; do
+            echo "$sample"
+            python3 tool/check_epub.py "$sample"
+          done
+      - name: Upload EPUB output samples
+        uses: actions/upload-artifact@v4
+        with:
+          name: epub-first-original-samples
+          path: build/epub-samples/*.epub
+          if-no-files-found: error
+          retention-days: 14
