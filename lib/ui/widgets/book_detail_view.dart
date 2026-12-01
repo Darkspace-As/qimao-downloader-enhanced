@@ -16,6 +16,7 @@ import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/download_paths.dart';
 import '../../enhanced/download/chapter_selection.dart';
 import 'download_epub_dialog.dart';
+import '../screens/qimao_evaluation_screen.dart';
 import '../../models/book.dart';
 import '../../providers/book_provider.dart';
 
@@ -122,8 +123,8 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
               ],
             ],
             if (unavailable) Card(child: CheckboxListTile(
-              title: const Text('评论来源未接通'),
-              subtitle: const Text('允许仅导出可用内容；否则取消或关闭评论收录。'),
+              title: const Text('评论覆盖尚未验证'),
+              subtitle: const Text('收录已载入的书评与可靠匹配的段评；尚无全量来源，须允许部分导出。'),
               value: partial, onChanged: (v) => update(() => partial = v ?? false))),
             if (error != null) Padding(padding: const EdgeInsets.all(12), child: Text(error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error))),
@@ -419,12 +420,31 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
             Text('简介', style: Theme.of(context).textTheme.titleMedium),
             const Divider(),
             Text(book.intro, style: Theme.of(context).textTheme.bodyMedium),
+            const SizedBox(height: 12),
+            _evaluationCard(book),
             const SizedBox(height: 24),
             _buildDownloadControls(book),
           ],
         ),
       ),
     );
+  }
+
+  Widget _evaluationCard(Book book) {
+    final session = ref.watch(qimaoReviewSessionsProvider)[book.bookId];
+    final fields = session?.bookReviews?.evaluation.fields ?? const <String, String>{};
+    return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('书籍评价', style: Theme.of(context).textTheme.titleMedium),
+        Text('评分：${fields['评分'] ?? "未知"} · 评价人数：${fields['评价人数'] ?? "未知"}'),
+        if (fields['评价评论数'] != null) Text('评价评论数：${fields['评价评论数']}'),
+        Text('已载入书评 ${session?.bookReviews?.reviews.length ?? 0} 条 · 段评 ${session?.paragraphs.length ?? 0} 个段落'),
+        OutlinedButton.icon(icon: const Icon(Icons.chat_bubble_outline),
+          label: const Text('书评、段评与评分'),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => QimaoEvaluationScreen(book: book)))),
+      ],
+    )));
   }
 
   Widget _buildDownloadControls(Book book) {
