@@ -4,6 +4,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
+import 'package:swiftcat_downloader/enhanced/download/chapter_selection.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
 import 'package:xml/xml.dart';
@@ -218,5 +219,27 @@ void main() {
     expect(header.getUint16(directory + 10, Endian.little), 0);
     expect(header.getUint16(directory + 30, Endian.little), 0);
     expect(read(ZipDecoder().decodeBytes(bytes, verify: true), 'mimetype'), 'application/epub+zip');
+  });
+
+  test('selected chapter range preserves original identifiers and exports only selected chapters', () {
+    final book = Book(bookId: 'range-demo', title: '原创章节测试', author: '作者',
+      intro: '', wordsNum: 0, tags: '', imgUrl: '', catalog: [
+        BookChapter(id: 'c1', title: '第一章', sort: 10, volume: '第一卷'),
+        BookChapter(id: 'c2', title: '第二章', sort: 20, volume: '第二卷'),
+        BookChapter(id: 'c3', title: '第三章', sort: 30, volume: '第二卷'),
+      ]);
+    final selected = selectDownloadChapters(book, 2, 3);
+    expect(selected.catalog.map((c) => c.id), ['c2', 'c3']);
+    expect(book.catalog.length, 3);
+    expect(() => selectDownloadChapters(book, 0, 2), throwsRangeError);
+    expect(() => selectDownloadChapters(book, 3, 2), throwsRangeError);
+    expect(() => selectDownloadChapters(book, 1, 4), throwsRangeError);
+    final output = buildDownloadEpub(selected, {'c1': 'NOT_INCLUDED', 'c2': 'SECOND', 'c3': 'THIRD'},
+      options: const DownloadEpubOptions(bookReviews: false, paragraphReviews: false));
+    final zip = ZipDecoder().decodeBytes(output.bytes, verify: true);
+    expect(read(zip, 'EPUB/text/chapter-1.xhtml'), contains('SECOND'));
+    expect(read(zip, 'EPUB/text/chapter-2.xhtml'), contains('THIRD'));
+    expect(zip.findFile('EPUB/text/chapter-3.xhtml'), isNull);
+    expect(read(zip, 'EPUB/nav.xhtml'), contains('第二卷'));
   });
 }
