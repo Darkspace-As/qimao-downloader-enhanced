@@ -220,9 +220,10 @@ class _ReviewPanel extends StatelessWidget {
     Expanded(child: reviews.isEmpty
       ? const Center(child: Text('暂无评论'))
       : ListView.separated(
+          key: const ValueKey('reader-review-panel-list'),
           padding: const EdgeInsets.all(16),
           itemCount: reviews.length,
-          separatorBuilder: (_, __) => const Divider(height: 24),
+          separatorBuilder: (_, index) => const Divider(height: 24),
           itemBuilder: (context, i) {
             final r = reviews[i];
             return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
