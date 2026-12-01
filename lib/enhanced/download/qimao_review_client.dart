@@ -5,7 +5,7 @@ import 'qimao_review_data.dart';
 /// Explicit, user-initiated public requests only. No token, app impersonation,
 /// signature recreation, redirects, access-control workarounds or auto retries.
 class QimaoReviewClient {
-  QimaoReviewClient({Dio? transport}) : _dio = transport ?? Dio();
+  QimaoReviewClient({Dio? transport}) : _dio = transport ?? Dio(BaseOptions(connectTimeout: const Duration(seconds: 15)));
   final Dio _dio;
   static const _origin = 'https://api-cmnt.wtzw.com';
   static const _maxBytes = 5 * 1024 * 1024;
