@@ -32,7 +32,7 @@ void main() {
       child: MaterialApp(home: QimaoEvaluationScreen(book: book))));
     await tester.pumpAndSettle();
     expect(find.text('9.5'), findsOneWidget);
-    expect(find.text('1.3万人评价'), findsOneWidget);
+    expect(find.text('1.3万人'), findsOneWidget);
     final task = find.text('最近下载任务（2）');
     // Scope scrolling to the evaluation page's outer ListView. Text fields
     // have their own Scrollables, so an unscoped finder is ambiguous.
