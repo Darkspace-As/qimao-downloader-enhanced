@@ -64,7 +64,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     var advanced = false;
     String? error;
     final epub = _selectedFormat == DownloadFormat.epub;
-    final onlineReviews = epub && (await ref.read(reviewConsentProvider.future));
+    final onlineReviews = epub && (await ref.read(reviewConsentProvider.future).catchError((Object _) => false));
     if (!mounted) return null;
     final sourceAvailable = onlineReviews || ref.read(downloadReviewSourceProvider) != null;
     final defaults = _epubOptions;
