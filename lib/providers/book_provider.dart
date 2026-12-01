@@ -5,6 +5,7 @@ import '../core/api_client.dart';
 import '../models/book.dart';
 import '../core/book_downloader.dart';
 import '../enhanced/download/download_epub.dart';
+import '../enhanced/download/download_history.dart';
 
 // API Client 的单例 Provider
 final apiClientProvider = Provider((ref) => ApiClient());
@@ -105,6 +106,21 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     state = DownloadState(isDownloading: true, status: '开始下载...');
 
     final warnings = <String>[];
+    final record = <String, dynamic>{
+      'title': book.title, 'bookId': book.bookId, 'format': format.name,
+      'requestedChapters': book.catalog.length, 'path': savePath,
+      'startedAt': DateTime.now().toUtc().toIso8601String(),
+      'status': '进行中', 'progress': 0.0,
+    };
+    String? historyId;
+    if (!kIsWeb) {
+      try {
+        historyId = await DownloadHistory.begin(record);
+      } catch (error) {
+        state = DownloadState(status: '无法保存下载历史：$error');
+        return;
+      }
+    }
     try {
       if (kIsWeb) {
         // --- Web 平台逻辑 ---
@@ -135,8 +151,23 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
         state = state.copyWith(isDownloading: false, status: warnings.isEmpty ? '下载成功！' : '已生成（部分内容不可用）：${warnings.join('；')}');
       }
     } catch (e) {
-      state =
-          DownloadState(isDownloading: false, status: '错误: ${e.toString()}');
+      state = state.copyWith(isDownloading: false, status: '错误: ${e.toString()}');
+    } finally {
+      if (historyId != null) {
+        try {
+          final done = state.progress >= 1 && !state.status.startsWith('错误:');
+          record.addAll({
+            'status': done ? (warnings.isEmpty ? '完成' : '部分完成') : '失败',
+            'message': state.status, 'progress': state.progress,
+            'finishedAt': DateTime.now().toUtc().toIso8601String(),
+            if (done && format == DownloadFormat.epub) 'completedChapters': book.catalog.length,
+            if (done && format != DownloadFormat.chapterTxt) 'bytes': await DownloadHistory.outputBytes(savePath),
+          });
+          await DownloadHistory.update(historyId, record);
+        } catch (error) {
+          state = state.copyWith(status: '${state.status}；历史保存失败：$error');
+        }
+      }
     }
   }
 }
