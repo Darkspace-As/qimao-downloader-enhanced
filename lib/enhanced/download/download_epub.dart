@@ -6,6 +6,7 @@ import '../../models/book.dart';
 import '../reviews/review.dart';
 import '../reviews/review_exporter.dart';
 import '../reviews/review_epub_exporter.dart';
+export '../epub_title_page.dart';
 export '../reviews/review_exporter.dart' show ReviewSort;
 
 enum DownloadEpubLayout { sample, compact, loose, custom }
@@ -23,6 +24,7 @@ class DownloadEpubOptions {
     this.customTypography = const EpubConfiguration(paragraphSpacing: .6),
     this.markerColor = '#9a9a9a', this.markerScale = 1,
     this.customMarkerBase64, this.illustrations = true,
+    this.titlePage = const EpubTitlePageOptions(),
   });
   final DownloadEpubLayout layout;
   final DownloadReviewMarker marker;
@@ -34,12 +36,15 @@ class DownloadEpubOptions {
   final double markerScale;
   final String? customMarkerBase64;
   final bool illustrations;
+  final EpubTitlePageOptions titlePage;
+  bool get needsCover => cover || (titlePage.enabled && titlePage.showCover);
   List<int>? get customMarkerBytes => customMarkerBase64 == null ? null : base64Decode(customMarkerBase64!);
   void validate() {
     if (bookReviewLimit < 1 || bookReviewLimit > 100 || paragraphReviewLimit < 1 || paragraphReviewLimit > 20) {
       throw ArgumentError('评论数量超出范围');
     }
     customTypography.validate();
+    titlePage.validate();
     if (markerColor.length != 7 || !RegExp(r'^#[0-9a-fA-F]{6}').hasMatch(markerColor) || !markerScale.isFinite || markerScale < .6 || markerScale > 1.8) {
       throw ArgumentError('无效气泡颜色或大小');
     }
@@ -75,7 +80,7 @@ class DownloadEpubOptions {
     'bookReviewLimit': bookReviewLimit, 'paragraphReviewLimit': paragraphReviewLimit,
     'sort': sort.name, 'customTypography': customTypography.toJson(),
     'markerColor': markerColor, 'markerScale': markerScale,
-    'customMarkerBase64': customMarkerBase64,
+    'customMarkerBase64': customMarkerBase64, 'titlePage': titlePage.toJson(),
     // Per-download consent is intentionally not persisted.
   };
 
@@ -93,7 +98,8 @@ class DownloadEpubOptions {
       sort: ReviewSort.values.byName(read<String>('sort')),
       customTypography: EpubConfiguration.fromJson(read<Map<String, dynamic>>('customTypography')),
       markerColor: read<String>('markerColor'), markerScale: read<num>('markerScale').toDouble(),
-      customMarkerBase64: read<String?>('customMarkerBase64'));
+      customMarkerBase64: read<String?>('customMarkerBase64'),
+      titlePage: EpubTitlePageOptions.fromJson(read<Map<String, dynamic>>('titlePage')));
     value.validate();
     return value;
   }
@@ -175,7 +181,15 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   }
   final config = options.typography;
   final epub = EpubBook(identifier: book.bookId, title: book.title, author: book.author,
-    description: book.intro, coverBytes: options.cover ? cover : null,
+    description: book.intro, coverBytes: options.needsCover ? cover : null,
+    includeCoverPage: options.cover, titlePage: options.titlePage,
+    titlePageMetadata: {
+      if (book.category?.trim().isNotEmpty == true) '类型': book.category!,
+      if (book.category?.trim().isNotEmpty != true && book.tags.trim().isNotEmpty) '标签': book.tags,
+      if (book.publishedDate?.trim().isNotEmpty == true) '上架': book.publishedDate!,
+      if (book.wordsNum > 0) '字数（全书）': book.wordsNum >= 10000 ? '${(book.wordsNum / 10000).toStringAsFixed(1)} 万字' : '${book.wordsNum} 字',
+      if (book.publicationStatus?.trim().isNotEmpty == true) '状态': book.publicationStatus!,
+    },
     infoFields: {'书名': book.title, '作者': book.author, '书籍 ID': book.bookId,
       '章节数': '${book.catalog.length}', if (book.wordsNum > 0) '字数': '${book.wordsNum}',
       if (book.tags.trim().isNotEmpty) '标签': book.tags},
