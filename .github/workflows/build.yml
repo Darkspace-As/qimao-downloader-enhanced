@@ -41,9 +41,7 @@ jobs:
       - name: Require real EPUB sample structure checks before native builds
         run: |
           dart run tool/export_download_sample.dart build/epub-samples
-          for sample in build/epub-samples/*.epub; do
-            python3 tool/check_epub.py "$sample"
-          done
+          sh tool/validate_epub_samples.sh build/epub-samples
 
   #-------------------------------------------------
   # Android (Unchanged, as it builds a universal app)
