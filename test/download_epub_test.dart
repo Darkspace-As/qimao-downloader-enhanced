@@ -22,6 +22,39 @@ final data = DownloadReviewData(bookComplete: true, paragraphComplete: true, rev
 String read(Archive archive, String path) => utf8.decode(archive.findFile(path)!.content);
 
 void main() {
+  test('RC7 no-volume default groups正文 after book review and preserves chapter links', () {
+    final result = buildDownloadEpub(sample(), chapters, options: const DownloadEpubOptions(), reviews: data);
+    final zip = ZipDecoder().decodeBytes(result.bytes, verify: true);
+    final nav = read(zip, 'EPUB/nav.xhtml');
+    expect(nav, contains('正文'));
+    expect(nav.indexOf('reviews.xhtml'), lessThan(nav.indexOf('正文')));
+    expect(nav, contains('text/chapter-1.xhtml'));
+    expect(read(zip, 'EPUB/text/chapter-1.xhtml'), contains('原创测试段评'));
+  });
+  test('RC7 custom grouping preserves original volumes and chapter order', () {
+    final book = sample().copyWith(catalog: List.generate(5, (i) =>
+      BookChapter(id: '$i', title: '第$i章', sort: i)));
+    final text = {for (var i = 0; i < 5; i++) '$i': List.filled(600, '字').join()};
+    const byChapter = DownloadEpubOptions(unvolumedMode: UnvolumedBookMode.byChapters, chaptersPerVolume: 2);
+    expect(downloadVolumeLabels(book, text, byChapter), ['第 1 卷', '第 1 卷', '第 2 卷', '第 2 卷', '第 3 卷']);
+    const byCharacters = DownloadEpubOptions(unvolumedMode: UnvolumedBookMode.byCharacters, charactersPerVolume: 1000);
+    expect(downloadVolumeLabels(book, text, byCharacters), ['第 1 卷', '第 2 卷', '第 3 卷', '第 4 卷', '第 5 卷']);
+    final restored = DownloadEpubOptions.fromJson(byChapter.toJson());
+    expect(restored.chaptersPerVolume, 2);
+    expect(restored.unvolumedMode, UnvolumedBookMode.byChapters);
+    final original = book.copyWith(catalog: [BookChapter(id: '0', title: '第一章', sort: 1, volume: '原卷')]);
+    expect(downloadVolumeLabels(original, text, byChapter), ['原卷']);
+    expect(downloadVolumeLabels(book, text, const DownloadEpubOptions(preserveVolumes: false)), List.filled(5, null));
+  });
+  test('RC7 incomplete review collection retains acquired complete body with partial permission', () async {
+    final result = await prepareDownloadEpub(sample(), chapters,
+      options: const DownloadEpubOptions(allowWithoutReviews: true),
+      contextSource: (_, _, _, _) async => throw StateError('source unavailable'));
+    expect(result.warnings, isNotEmpty);
+    final zip = ZipDecoder().decodeBytes(result.bytes, verify: true);
+    expect(read(zip, 'EPUB/text/chapter-1.xhtml'), contains('原创段落二'));
+  });
+
   test('ordinary download bridge makes EPUB3 with front information', () {
     final result = buildDownloadEpub(sample(), chapters,
       options: const DownloadEpubOptions(bookReviews: false, paragraphReviews: false));
