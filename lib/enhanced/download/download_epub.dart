@@ -9,6 +9,8 @@ import '../reviews/review_epub_exporter.dart';
 export '../epub_title_page.dart';
 export '../reviews/review_exporter.dart' show ReviewSort;
 
+enum UnvolumedBookMode { body, byChapters, byCharacters, flat }
+
 enum DownloadEpubLayout { sample, compact, loose, custom }
 enum DownloadReviewMarker { bubble, topRight, bottomRight, number, text, customImage }
 
@@ -26,6 +28,7 @@ class DownloadEpubOptions {
     this.customMarkerBase64, this.illustrations = true,
     this.titlePage = const EpubTitlePageOptions(),
     this.preserveVolumes = true,
+    this.unvolumedMode = UnvolumedBookMode.body, this.chaptersPerVolume = 100, this.charactersPerVolume = 200000,
   });
   final DownloadEpubLayout layout;
   final DownloadReviewMarker marker;
@@ -39,10 +42,16 @@ class DownloadEpubOptions {
   final double markerScale;
   final String? customMarkerBase64;
   final bool illustrations, preserveVolumes;
+  final UnvolumedBookMode unvolumedMode;
+  final int chaptersPerVolume, charactersPerVolume;
   final EpubTitlePageOptions titlePage;
   bool get needsCover => cover || (titlePage.enabled && titlePage.showCover);
   List<int>? get customMarkerBytes => customMarkerBase64 == null ? null : base64Decode(customMarkerBase64!);
   void validate() {
+    if (chaptersPerVolume < 1 || chaptersPerVolume > 1000 ||
+        charactersPerVolume < 1000 || charactersPerVolume > 5000000) {
+      throw ArgumentError('自动分卷范围无效');
+    }
     if (bookReviewLimit < 1 || bookReviewLimit > 100 || paragraphReviewLimit < 1 || paragraphReviewLimit > 20) {
       throw ArgumentError('评论数量超出范围');
     }
@@ -93,6 +102,7 @@ class DownloadEpubOptions {
     'version': 1, 'layout': layout.name, 'marker': marker.name,
     'bookReviews': bookReviews, 'paragraphReviews': paragraphReviews,
     'cover': cover, 'commentImages': commentImages, 'illustrations': illustrations, 'preserveVolumes': preserveVolumes,
+    'unvolumedMode': unvolumedMode.name, 'chaptersPerVolume': chaptersPerVolume, 'charactersPerVolume': charactersPerVolume,
     'bookReviewLimit': bookReviewLimit, 'paragraphReviewLimit': paragraphReviewLimit,
     'sort': sort.name, 'customTypography': customTypography.toJson(),
     'markerColor': markerColor, 'markerScale': markerScale,
@@ -110,6 +120,8 @@ class DownloadEpubOptions {
       bookReviews: read<bool>('bookReviews'), paragraphReviews: read<bool>('paragraphReviews'),
       cover: read<bool>('cover'), commentImages: read<bool>('commentImages'),
       illustrations: read<bool>('illustrations'), preserveVolumes: read<bool>('preserveVolumes'),
+      unvolumedMode: UnvolumedBookMode.values.byName(read<String>('unvolumedMode')),
+      chaptersPerVolume: read<int>('chaptersPerVolume'), charactersPerVolume: read<int>('charactersPerVolume'),
       bookReviewLimit: read<int>('bookReviewLimit'), paragraphReviewLimit: read<int>('paragraphReviewLimit'),
       sort: ReviewSort.values.byName(read<String>('sort')),
       customTypography: EpubConfiguration.fromJson(read<Map<String, dynamic>>('customTypography')),
@@ -147,6 +159,29 @@ class DownloadEpubResult {
   final Uint8List bytes;
   final List<String> warnings;
   final int bookReviewCount, paragraphReviewCount;
+}
+
+/// Preserve genuine volumes. For entirely unvolumed books, synthesize navigation
+/// groups only; never split a chapter or change the original chapter order.
+List<String?> downloadVolumeLabels(Book book, Map<String, String> chapters, DownloadEpubOptions options) {
+  final original = book.catalog.map((c) => c.volume).toList();
+  if (original.any((v) => v?.trim().isNotEmpty == true)) return original;
+  if (!options.preserveVolumes || options.unvolumedMode == UnvolumedBookMode.flat) return original;
+  if (options.unvolumedMode == UnvolumedBookMode.body) {
+    return List.filled(book.catalog.length, '正文');
+  }
+  var volume = 1, count = 0, units = 0;
+  final result = <String>[];
+  for (final chapter in book.catalog) {
+    final size = (chapters[chapter.id] ?? '').runes.where((r) => !String.fromCharCode(r).trim().isEmpty).length;
+    final split = count > 0 && (options.unvolumedMode == UnvolumedBookMode.byChapters
+      ? count >= options.chaptersPerVolume : units + size > options.charactersPerVolume);
+    if (split) { volume++; count = 0; units = 0; }
+    result.add('第 $volume 卷');
+    count++;
+    units += size;
+  }
+  return result;
 }
 
 /// Pure bridge from acquired, authorized chapter text to the same EPUB3 engine
@@ -202,6 +237,7 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   }
   final config = options.typography;
   final titleMetadata = downloadTitleMetadata(book, options.titlePage);
+  final volumeLabels = downloadVolumeLabels(book, chapters, options);
   final epub = EpubBook(identifier: book.bookId, title: book.title, author: book.author,
     description: book.intro, coverBytes: options.needsCover ? cover : null,
     includeCoverPage: options.cover, titlePage: options.titlePage, groupVolumes: options.preserveVolumes,
@@ -214,9 +250,11 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
       if (book.tags.trim().isNotEmpty) '标签': book.tags,
       for (final key in ['评分', '评价人数', '评价评论数', '好评率（来源值）', '中评率（来源值）', '差评率（来源值）'])
         if (reviews.evaluationFields[key] != null) key: reviews.evaluationFields[key]!},
-    chapters: book.catalog.map((c) => EpubChapter(id: c.id, title: c.title,
-      content: chapters[c.id]!, volume: c.volume,
-      illustrations: options.illustrations ? chapterImages[c.id] ?? const [] : const [])).toList());
+    chapters: List.generate(book.catalog.length, (i) {
+      final c = book.catalog[i];
+      return EpubChapter(id: c.id, title: c.title, content: chapters[c.id]!,
+        volume: volumeLabels[i], illustrations: options.illustrations ? chapterImages[c.id] ?? const [] : const []);
+    }));
   final css = '''${Epub3Exporter.stylesheet}${config.toCss()}
 h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
 .review p, .review-backlink, .no-indent { text-indent: 0; }
