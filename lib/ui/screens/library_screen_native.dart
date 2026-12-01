@@ -139,11 +139,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final source = await _store!.readSource(book.id);
     final body = ReviewToolsBody.parse(source);
     final reviews = await _store!.readReviews(book.id);
+    final progress = await _store!.readProgress(book.id);
     await _store!.markOpened(book.id);
     await _refresh();
     if (!mounted) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => ParagraphReaderScreen(body: body, reviews: reviews),
+      builder: (_) => ParagraphReaderScreen(body: body, reviews: reviews,
+        initialProgress: progress, onSave: (value) => _store!.saveProgress(book.id, value)),
     ));
   }
 
