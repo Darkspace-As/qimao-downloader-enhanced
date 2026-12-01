@@ -73,6 +73,19 @@ class DownloadEpubOptions {
     DownloadEpubLayout.custom => customTypography,
   };
 
+  /// Load a per-book override from the native metadata store, never another book.
+  DownloadEpubOptions withBookTags(String bookId, String? encoded) {
+    final json = toJson();
+    final title = Map<String, dynamic>.from(titlePage.toJson());
+    title['tagBookId'] = encoded == null ? null : bookId;
+    title['selectedTags'] = encoded == null ? <String>[] : jsonDecode(encoded);
+    json['titlePage'] = title;
+    return DownloadEpubOptions.fromJson(json, allowWithoutReviews: allowWithoutReviews);
+  }
+
+  String? bookTagsJson(String bookId) => titlePage.tagBookId == bookId
+    ? jsonEncode(titlePage.selectedTags) : null;
+
   Map<String, dynamic> toJson() => {
     'version': 1, 'layout': layout.name, 'marker': marker.name,
     'bookReviews': bookReviews, 'paragraphReviews': paragraphReviews,
