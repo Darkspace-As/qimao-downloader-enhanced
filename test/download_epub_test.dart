@@ -267,7 +267,7 @@ void main() {
     expect(spine.take(3), ['title-page', 'cover-page', 'book-info']);
     final firstRef = opf.descendants.whereType<XmlElement>().firstWhere((e) => e.name.local == 'itemref');
     expect(firstRef.getAttribute('properties'), contains('rendition:layout-pre-paginated'));
-    expect(page, contains('width=600,height=1000'));
+    expect(page, contains('width=600,height=1300'));
     final style = read(zip, 'EPUB/styles/title-page.css');
     expect(style, contains('display: table-cell'));
     expect(style, isNot(contains('border-radius')));
@@ -308,5 +308,21 @@ void main() {
     final legacy = options.toJson()..remove('titlePage');
     expect(DownloadEpubOptions.fromJson(legacy).titlePage.enabled, isTrue);
     expect(() => EpubTitlePageOptions(message: List.filled(501, 'a').join()).validate(), throwsArgumentError);
+  });
+
+  test('selected title tags are scoped to the book and actually exported', () {
+    final book = sample();
+    final options = const DownloadEpubOptions(bookReviews: false, paragraphReviews: false)
+      .withBookTags(book.bookId, '["恐怖","无限流"]');
+    expect(options.bookTagsJson(book.bookId), '["恐怖","无限流"]');
+    expect(options.bookTagsJson('other'), isNull);
+    expect(downloadTitleMetadata(book, options.titlePage)['标签'], '恐怖、无限流');
+    final output = buildDownloadEpub(book, chapters, options: options);
+    final zip = ZipDecoder().decodeBytes(output.bytes, verify: true);
+    expect(read(zip, 'EPUB/title-page.xhtml'), contains('恐怖、无限流'));
+    expect(read(zip, 'EPUB/title-page.xhtml'), contains('width=600,height=1300'));
+    expect(read(zip, 'EPUB/styles/title-page.css'), contains('font-size: 22px'));
+    expect(options.withBookTags(book.bookId, null).titlePage.tagBookId, isNull);
+    expect(() => options.withBookTags(book.bookId, '["重复","重复"]'), throwsArgumentError);
   });
 }
