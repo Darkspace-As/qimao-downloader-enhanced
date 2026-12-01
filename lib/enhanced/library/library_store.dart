@@ -278,7 +278,9 @@ class LibraryStore {
           final payload = row['payload'] as String;
           bytes += utf8.encode(payload).length;
           if (row['position'] != result.length || result.length >= libraryReviewCountLimit ||
-              bytes > libraryReviewLimit) throw const FormatException('评论记录损坏或超过限制');
+              bytes > libraryReviewLimit) {
+            throw const FormatException('评论记录损坏或超过限制');
+          }
           final review = Review.fromJson(jsonDecode(payload) as Map<String, dynamic>);
           if (review.bookId != id) throw const FormatException('评论所属书籍不一致');
           result.add(review);
