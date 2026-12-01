@@ -12,6 +12,8 @@ import 'package:device_info_plus/device_info_plus.dart'; // 新增: 用于获取
 
 import '../../core/book_downloader.dart';
 import '../../enhanced/download/download_epub.dart';
+import '../../enhanced/download/download_settings.dart';
+import 'download_epub_dialog.dart';
 import '../../models/book.dart';
 import '../../providers/book_provider.dart';
 
@@ -51,84 +53,14 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
   }
 
   Future<DownloadEpubOptions?> _configureEpub() async {
-    var layout = _epubOptions.layout;
-    var marker = _epubOptions.marker;
-    var bookReviews = _epubOptions.bookReviews;
-    var paragraphReviews = _epubOptions.paragraphReviews;
-    var cover = _epubOptions.cover;
-    var commentImages = _epubOptions.commentImages;
-    var allowWithoutReviews = false;
-    var bookReviewLimit = _epubOptions.bookReviewLimit;
-    var paragraphReviewLimit = _epubOptions.paragraphReviewLimit;
-    var sort = _epubOptions.sort;
-    final sourceAvailable = ref.read(downloadReviewSourceProvider) != null;
-    return showDialog<DownloadEpubOptions>(context: context, builder: (context) =>
-      StatefulBuilder(builder: (context, update) => AlertDialog(
-        title: const Text('EPUB 下载设置'),
-        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('排版'),
-          Wrap(spacing: 8, children: [
-            for (final item in DownloadEpubLayout.values)
-              ChoiceChip(label: Text(switch (item) {
-                DownloadEpubLayout.sample => '样本风格',
-                DownloadEpubLayout.compact => '紧凑',
-                DownloadEpubLayout.loose => '宽松',
-              }), selected: layout == item, onSelected: (_) => update(() => layout = item)),
-          ]),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('包含封面'),
-            value: cover, onChanged: (v) => update(() => cover = v)),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('收录书评'),
-            value: bookReviews, onChanged: (v) => update(() => bookReviews = v)),
-          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('收录段评'),
-            value: paragraphReviews, onChanged: (v) => update(() => paragraphReviews = v)),
-          if (bookReviews) ...[
-            const Text('最大书评数量'),
-            Wrap(spacing: 8, children: [for (final n in [10, 20, 50, 100])
-              ChoiceChip(label: Text('$n 条'), selected: bookReviewLimit == n,
-                onSelected: (_) => update(() => bookReviewLimit = n))]),
-          ],
-          if (paragraphReviews) ...[
-            const Text('每段最大评论数'),
-            Wrap(spacing: 8, children: [for (final n in [1, 3, 5, 10, 20])
-              ChoiceChip(label: Text('$n 条'), selected: paragraphReviewLimit == n,
-                onSelected: (_) => update(() => paragraphReviewLimit = n))]),
-            const Text('段评气泡样式'),
-            Wrap(spacing: 8, children: [
-              for (final item in DownloadReviewMarker.values)
-                ChoiceChip(label: Text(switch (item) {
-                  DownloadReviewMarker.bubble => '气泡 3',
-                  DownloadReviewMarker.topRight => '气泡 ³',
-                  DownloadReviewMarker.bottomRight => '气泡 ₃',
-                  DownloadReviewMarker.number => '[3]',
-                  DownloadReviewMarker.text => '[段评 3]',
-                }), selected: marker == item, onSelected: (_) => update(() => marker = item)),
-            ]),
-          ],
-          if (bookReviews || paragraphReviews) ...[
-            const Text('评论排序'),
-            Wrap(spacing: 8, children: [for (final item in ReviewSort.values)
-              ChoiceChip(label: Text(switch (item) {
-                ReviewSort.original => '原始顺序', ReviewSort.hot => '热度', ReviewSort.newest => '最新',
-              }), selected: sort == item, onSelected: (_) => update(() => sort = item))]),
-            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('内嵌评论图片'),
-              value: commentImages, onChanged: (v) => update(() => commentImages = v)),
-            if (!sourceAvailable) const Text('当前没有已验证授权的在线评论来源；图片仅能随合法来源的数据内嵌。'),
-            CheckboxListTile(contentPadding: EdgeInsets.zero,
-              title: const Text('允许评论不可用时仅生成可用内容（标记为部分完成）'),
-              value: allowWithoutReviews, onChanged: (v) => update(() => allowWithoutReviews = v ?? false)),
-          ],
-        ])),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-          FilledButton(onPressed: !sourceAvailable && (bookReviews || paragraphReviews) && !allowWithoutReviews
-            ? null : () => Navigator.pop(context, DownloadEpubOptions(layout: layout,
-              marker: marker, bookReviews: bookReviews, paragraphReviews: paragraphReviews,
-              cover: cover, commentImages: commentImages, allowWithoutReviews: allowWithoutReviews,
-              bookReviewLimit: bookReviewLimit, paragraphReviewLimit: paragraphReviewLimit, sort: sort)),
-            child: const Text('确认下载')),
-        ],
-      )));
+    try {
+      _epubOptions = await DownloadSettings.load();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('下载设置读取失败，使用当前配置')));
+    }
+    if (!mounted) return null;
+    return showDownloadEpubOptions(context, _epubOptions,
+      sourceAvailable: ref.read(downloadReviewSourceProvider) != null);
   }
 
   Future<void> _startDownload(Book book) async {
@@ -136,6 +68,9 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
       final options = await _configureEpub();
       if (!mounted || options == null) return;
       setState(() => _epubOptions = options);
+      try { await DownloadSettings.save(options); }
+      catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('无法保存默认下载配置'))); }
+      if (!mounted) return;
     }
     String? outputPath;
     final fileName = book.title.replaceAll(RegExp(r'[/:*?"<>|]'), '_');
