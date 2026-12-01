@@ -53,4 +53,36 @@ void main() {
     expect(items.last['progress'], .6);
     expect(items.last['status'], '进行中');
   });
+
+  test('history deletion preserves output; file deletion preserves history and rejects changed files', () async {
+    final file = File(p.join(root.path, 'test.epub'));
+    await file.writeAsString('original');
+    final record = <String, dynamic>{
+      'title': 'test', 'path': file.path, 'format': 'epub', 'status': '完成',
+      'bytes': await file.length(), 'outputModified': await DownloadHistory.outputModified(file.path),
+    };
+    final first = await DownloadHistory.begin(record, supportDirectory: root);
+    expect(await DownloadHistory.existingPath(first, supportDirectory: root), file.path);
+    await DownloadHistory.removeRecord(first, supportDirectory: root);
+    expect(await file.exists(), isTrue);
+    final second = await DownloadHistory.begin(record, supportDirectory: root);
+    await DownloadHistory.deleteOutput(second, supportDirectory: root);
+    expect(await file.exists(), isFalse);
+    expect((await DownloadHistory.list(supportDirectory: root)).single['recordId'], second);
+    await file.writeAsString('changed content');
+    expect(await DownloadHistory.existingPath(second, supportDirectory: root), isNull);
+    await expectLater(DownloadHistory.deleteOutput(second, supportDirectory: root), throwsStateError);
+    expect(await file.exists(), isTrue);
+  });
+
+  test('legacy history permits file presence checks but not unverified destructive deletion', () async {
+    final file = File(p.join(root.path, 'legacy.txt'));
+    await file.writeAsString('data');
+    final id = await DownloadHistory.begin({'path': file.path, 'format': 'singleTxt', 'status': '完成',
+      'bytes': await file.length()}, supportDirectory: root);
+    expect(await DownloadHistory.existingPath(id, supportDirectory: root), file.path);
+    await expectLater(DownloadHistory.deleteOutput(id, supportDirectory: root), throwsStateError);
+    expect(await file.exists(), isTrue);
+    await expectLater(DownloadHistory.removeRecord('../outside', supportDirectory: root), throwsArgumentError);
+  });
 }
