@@ -88,7 +88,7 @@ class TitlePageLayout {
   int get metadataTop => authorTop + 56 + (this['metadataGap'] + this['metadataOffset']).clamp(4, 47).toInt();
   int get messageTop => 810 + this['messageOffset'];
   int get footerTop => 1120 + this['footerOffset'];
-  int get messageLines => ((this['messageHeight'] - 42 - 2 * this['signatureSize'] * 1.25) /
+  int get messageLines => ((this['messageHeight'] - 46 - 2 * this['signatureSize'] * 1.25) /
       (this['messageSize'] * 1.25)).floor().clamp(1, 4).toInt();
 
   /// Conservative text budget, shared by preview and export. Actual glyph metrics
