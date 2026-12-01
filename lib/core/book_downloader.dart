@@ -294,42 +294,6 @@ class BookDownloader {
     await File(path).writeAsBytes(bytes, flush: true);
   }
 
-  // 下载封面图片
-    if (book.imgUrl.isNotEmpty) {
-      try {
-        final imageData = await _downloadImageForWeb(book.imgUrl);
-        if (imageData != null) {
-          epubBuilder.setCoverImage(imageData);
-        }
-      } catch (e) {
-        developer.log('下载封面失败: $e');
-      }
-    }
-
-    // 添加章节
-    for (var chapterMeta in book.catalog) {
-      if (chapters.containsKey(chapterMeta.id)) {
-        final chapterContent = chapters[chapterMeta.id]!;
-        epubBuilder.addChapter(
-          EpubChapter(title: chapterMeta.title, content: chapterContent),
-        );
-      }
-    }
-
-    // 构建EPUB
-    return epubBuilder.build();
-  }
-
-  // 生成EPUB文件并保存到本地路径
-  Future<void> _generateEpub(
-      Book book,
-      Map<String, String> chapters,
-      String path,
-      ) async {
-    final epubData = await _generateEpubForWeb(book, chapters);
-    await File(path).writeAsBytes(epubData);
-  }
-
   // 下载封面图片（Web版本）
   Future<List<int>?> _downloadImageForWeb(String url) async {
     try {
