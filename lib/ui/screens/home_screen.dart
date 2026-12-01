@@ -18,18 +18,8 @@ import 'enhanced_export_screen.dart';
 import 'review_tools_screen.dart';
 import 'download_center_screen.dart';
 import 'library_screen.dart';
-
-String? _parseBookIdInput(String input) {
-  if (RegExp(r'^\d+$').hasMatch(input)) return input;
-  final uri = Uri.tryParse(input);
-  if (uri == null || !['http', 'https'].contains(uri.scheme)) return null;
-  final pattern = switch (uri.host.toLowerCase()) {
-    'www.qimao.com' => RegExp(r'^/shuku/(\d+)/?$'),
-    'app-share.wtzw.com' => RegExp(r'^/article-detail/(\d+)/?$'),
-    _ => null,
-  };
-  return pattern?.firstMatch(uri.path)?.group(1);
-}
+import 'batch_download_screen.dart';
+import '../../enhanced/download/batch_input.dart';
 
 const _labels = ['发现', '工作台', '书籍设置', '设置'];
 const _icons = [
@@ -73,7 +63,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return;
     }
     FocusScope.of(context).unfocus();
-    final id = _parseBookIdInput(input);
+    final id = parseBookIdInput(input);
     if (id != null) {
       searchController.text = id;
       ref.read(searchKeywordProvider.notifier).state = '';
@@ -123,6 +113,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         const Text('搜索小说，使用书籍设置中的默认配置下载。'),
         const SizedBox(height: 20),
         _searchField(),
+        const SizedBox(height: 12),
+        _ToolCard(icon: Icons.playlist_add, title: '批量导入', subtitle: '多个链接或 ID · 依次下载',
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BatchDownloadScreen()))),
       ],
     );
     return LayoutBuilder(builder: (context, constraints) {
