@@ -41,6 +41,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     var customMarker = initial.customMarkerBase64;
     var illustrations = initial.illustrations;
     final initialTitle = initial.titlePage;
+    var titleLayout = initialTitle.layout;
     var titleEnabled = initialTitle.enabled;
     var titleStyle = initialTitle.style;
     var titlePlatform = initialTitle.showPlatform;
@@ -63,7 +64,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
       marginTop: margin, marginBottom: margin, marginLeft: margin, marginRight: margin);
     EpubConfiguration effectiveConfig() => DownloadEpubOptions(layout: layout, customTypography: customConfig()).typography;
     EpubTitlePageOptions titleOptions() => EpubTitlePageOptions(
-      enabled: titleEnabled, style: titleStyle, showPlatform: titlePlatform,
+      enabled: titleEnabled, style: titleStyle, layout: titleLayout, showPlatform: titlePlatform,
       showCover: titleCover, showMetadata: titleMetadata, showInContents: titleContents,
       showMessage: titleMessage, showFooter: titleFooter, platform: platform,
       message: message, signature: signature, footer1: footer1, footer2: footer2,
@@ -116,6 +117,17 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               backgroundColor: Colors.white, appBar: AppBar(title: const Text('全屏扉页预览'), backgroundColor: Colors.white),
               body: SafeArea(child: Center(child: _TitlePreview(options: titleOptions(), book: book, fullScreen: true))),
             ))), icon: const Icon(Icons.fullscreen), label: const Text('全屏预览')),
+            const SizedBox(height: 12),
+            Card(child: ListTile(leading: const Icon(Icons.format_size),
+              title: const Text('扉页文字与布局'),
+              subtitle: Text('书名 ${titleLayout['titleSize']} · 导语 ${titleLayout['messageSize']} · 底部 ${titleLayout['footerSize']} px'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                final result = await Navigator.of(context).push<TitlePageLayout>(MaterialPageRoute(builder: (_) =>
+                  _TitleLayoutScreen(options: titleOptions(), book: book)));
+                if (!context.mounted || result == null) return;
+                update(() => titleLayout = result);
+              })),
             const SizedBox(height: 16),
             Wrap(spacing: 8, children: [for (final item in TitlePageStyle.values)
               ChoiceChip(label: Text(switch (item) {
@@ -324,6 +336,65 @@ class _BubblePainter extends CustomPainter {
   bool shouldRepaint(_BubblePainter oldDelegate) => oldDelegate.color != color || oldDelegate.marker != marker;
 }
 
+class _TitleLayoutScreen extends StatefulWidget {
+  const _TitleLayoutScreen({required this.options, this.book});
+  final EpubTitlePageOptions options;
+  final Book? book;
+  @override
+  State<_TitleLayoutScreen> createState() => _TitleLayoutScreenState();
+}
+
+class _TitleLayoutScreenState extends State<_TitleLayoutScreen> {
+  late TitlePageLayout layout = widget.options.layout;
+  EpubTitlePageOptions get options => EpubTitlePageOptions.fromJson({
+    ...widget.options.toJson(), 'layout': layout.toJson(),
+  });
+  static const labels = <String, String>{
+    'platformSize': '平台名称字号', 'titleSize': '书名字号', 'authorSize': '作者字号',
+    'valueSize': '三栏数值字号', 'labelSize': '三栏说明字号',
+    'messageSize': '中间导语字号', 'signatureSize': '署名字号', 'footerSize': '底部两行字号',
+    'upperOffset': '上半区上下偏移', 'metadataOffset': '三栏资料上下偏移',
+    'messageOffset': '中间导语上下偏移', 'footerOffset': '底部说明上下偏移',
+    'coverGap': '封面到书名间距', 'authorGap': '书名到作者间距',
+    'metadataGap': '作者到三栏间距', 'messageHeight': '导语区域高度',
+  };
+  Widget control(String key) {
+    final range = TitlePageLayout.limits[key]!;
+    return _slider(labels[key]!, layout[key].toDouble(), range.$1.toDouble(), range.$3.toDouble(),
+      range.$3 - range.$1, (v) => setState(() => layout = layout.withValue(key, v.round())));
+  }
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('扉页文字与布局')),
+      body: SafeArea(child: Column(children: [
+        Flexible(flex: 5, child: Container(color: Colors.white, width: double.infinity,
+          child: _TitlePreview(options: options, book: widget.book, fullScreen: true))),
+        const Divider(height: 1),
+        Flexible(flex: 5, child: ListView(padding: const EdgeInsets.all(16), children: [
+          const Text('文字大小', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            for (final item in [('小', .85), ('标准', 1.0), ('大', 1.15)])
+              ChoiceChip(label: Text(item.$1), selected: TitlePageLayout.fontKeys.every((k) =>
+                layout[k] == layout.withFontPreset(item.$2)[k]),
+                onSelected: (_) => setState(() => layout = layout.withFontPreset(item.$2))),
+          ]),
+          const SizedBox(height: 8),
+          const Text('正数向下，负数向上。调整只影响扉页，不影响正文。长文可能缩短以保持单页。'),
+          ExpansionTile(title: const Text('高级字号'), children: [for (final key in TitlePageLayout.fontKeys) control(key)]),
+          ExpansionTile(title: const Text('区域位置与间距'), children: [
+            for (final key in TitlePageLayout.limits.keys.where((k) => !TitlePageLayout.fontKeys.contains(k))) control(key),
+          ]),
+          TextButton(onPressed: () => setState(() => layout = const TitlePageLayout()), child: const Text('恢复默认布局')),
+        ])),
+      ])),
+      bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(16), child:
+        FilledButton(onPressed: () => Navigator.pop(context, layout), child: const Text('应用扉页布局')))),
+    );
+  }
+}
+
 class _TitlePreview extends StatelessWidget {
   const _TitlePreview({required this.options, this.book, this.fullScreen = false});
   final EpubTitlePageOptions options;
@@ -331,29 +402,46 @@ class _TitlePreview extends StatelessWidget {
   final bool fullScreen;
   @override
   Widget build(BuildContext context) {
+    final l = options.layout;
     final page = FittedBox(fit: BoxFit.contain, child: Container(width: 600, height: 1300,
       color: Colors.white, child: Stack(children: [
-        if (options.showPlatform) Positioned(top: 20, left: 60, width: 480,
-          child: _text(options.platform, 22, color: const Color(0xff8d5149), weight: FontWeight.w600)),
-        if (options.showCover) Positioned(top: 108, left: 203, width: 194, height: 260,
+        if (options.showPlatform && options.platform.trim().isNotEmpty) Positioned(top: l.platformTop.toDouble(), left: 60, width: 480,
+          child: _text(_render(options.platform), 'platform-label', 'platformSize', color: options.style == TitlePageStyle.minimal ? const Color(0xff555555) : const Color(0xff8d5149), weight: FontWeight.w600)),
+        if (options.showCover) Positioned(top: l.coverTop.toDouble(), left: 203, width: 194, height: 260,
           child: Container(color: const Color(0xffdce7e5), alignment: Alignment.center,
             child: book?.imgUrl.isNotEmpty == true ? Image.network(book!.imgUrl, fit: BoxFit.contain, errorBuilder: (_, _, _) => const Icon(Icons.menu_book_outlined, size: 72)) : const Icon(Icons.menu_book_outlined, size: 72, color: Color(0xff527c78)))),
-        Positioned(top: 389, left: 48, width: 504, child: _text(book?.title ?? '星光下的旅行', 27)),
-        Positioned(top: 466, left: 48, width: 504, child: _text(book?.author ?? '示例作者', 17)),
-        if (options.showMetadata) Positioned(top: 525, left: 36, width: 528, child: Row(children: [
-          for (final pair in _metadata)
-            Expanded(child: Column(children: [SizedBox(height: 64, child: Center(child: _text(pair.$1, 20, weight: FontWeight.w600))), const SizedBox(height: 7), _text(pair.$2, 15, weight: FontWeight.w600, color: const Color(0xff555555))])),
+        Positioned(top: l.titleTop.toDouble(), left: 48, width: 504, child: _text(book?.title ?? '星光下的旅行', 'title', 'titleSize')),
+        Positioned(top: l.authorTop.toDouble(), left: 48, width: 504, child: _text(book?.author ?? '示例作者', 'author', 'authorSize')),
+        if (options.showMetadata) Positioned(top: l.metadataTop.toDouble(), left: 36, width: 528, child: Column(children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            for (final pair in _metadata) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 7),
+              child: _text(pair.$1, 'meta-value', 'valueSize', weight: FontWeight.w600))),
+          ]),
+          const SizedBox(height: 7),
+          Row(children: [
+            for (final pair in _metadata) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 7),
+              child: _text(pair.$2, 'meta-label', 'labelSize', weight: FontWeight.w600, color: const Color(0xff555555)))),
+          ]),
         ])),
-        if (options.showMessage) Positioned(top: 735, left: 75, width: 450, child: Column(children: [
-          if (options.style == TitlePageStyle.classic) const Divider(),
-          _text(_render(options.message), 18, align: TextAlign.left, maxLines: 4),
-          const SizedBox(height: 12),
-          Align(alignment: Alignment.centerRight, child: _text(_render(options.signature), 18)),
-          if (options.style == TitlePageStyle.classic) const Divider(),
-        ])),
-        if (options.showFooter) Positioned(top: 1135, left: 48, width: 504, child: Column(children: [
-          _text(_render(options.footer1), 13, maxLines: 2), const SizedBox(height: 6),
-          _text(_render(options.footer2), 13, maxLines: 2),
+        if (options.showMessage && (options.message.trim().isNotEmpty || options.signature.trim().isNotEmpty))
+          Positioned(top: l.messageTop.toDouble(), left: 75, width: 450,
+            child: Container(constraints: BoxConstraints(maxHeight: l['messageHeight'].toDouble()),
+              clipBehavior: Clip.hardEdge, decoration: const BoxDecoration(),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (options.style == TitlePageStyle.classic) const Divider(height: 1),
+                const SizedBox(height: 14),
+                if (options.message.trim().isNotEmpty) _text(_render(options.message), 'message-text', 'messageSize',
+                  align: TextAlign.left, maxLines: l.messageLines),
+                if (options.signature.trim().isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Align(alignment: Alignment.centerRight, child: _text(_render(options.signature), 'signature', 'signatureSize', align: TextAlign.right)),
+                ],
+                const SizedBox(height: 14),
+                if (options.style == TitlePageStyle.classic) const Divider(height: 1),
+              ]))),
+        if (options.showFooter) Positioned(top: l.footerTop.toDouble(), left: 48, width: 504, child: Column(children: [
+          if (options.footer1.trim().isNotEmpty) ...[_text(_render(options.footer1), 'footer-line', 'footerSize'), const SizedBox(height: 6)],
+          if (options.footer2.trim().isNotEmpty) _text(_render(options.footer2), 'footer-line', 'footerSize'),
         ])),
       ])));
     return fullScreen ? SizedBox.expand(child: page) : AspectRatio(aspectRatio: 600 / 1300, child: page);
@@ -364,8 +452,9 @@ class _TitlePreview extends StatelessWidget {
     return downloadTitleMetadata(current, options).entries.map((e) => (e.value, e.key)).toList();
   }
   String _render(String value) => options.render(value, title: book?.title ?? '星光下的旅行', author: book?.author ?? '示例作者');
-  Widget _text(String value, double size, {Color color = const Color(0xff292929), TextAlign align = TextAlign.center, int maxLines = 2, FontWeight weight = FontWeight.normal}) =>
-    Text(value, textScaler: TextScaler.noScaling, textAlign: align, maxLines: maxLines, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: size, color: color, height: 1.4, fontWeight: weight));
+  Widget _text(String value, String region, String key, {Color color = const Color(0xff292929), TextAlign align = TextAlign.center, int maxLines = 2, FontWeight weight = FontWeight.normal}) =>
+    Text(options.layout.fit(value, region), textScaler: TextScaler.noScaling, textAlign: align, maxLines: maxLines, overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: options.layout[key].toDouble(), color: color, height: 1.25, fontWeight: weight));
 }
 
 class _TypographyPreview extends StatelessWidget {
