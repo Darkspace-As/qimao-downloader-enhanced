@@ -257,9 +257,17 @@ final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provi
     }
     setStatus('正在自动加载评分与书评');
     try {
-      final response = await QimaoReviewClient().fetchBook(id);
+      final defaults = await DownloadSettings.load();
+      final client = QimaoReviewClient();
+      final (data, warning) = await QimaoReviewImport.loadBookPreview(id, defaults.bookReviewLimit, (cursor) async {
+        if (!(await ref.read(reviewConsentProvider.future)) ||
+            ref.read(bookProvider).book?.bookId != id ||
+            ref.read(downloadProvider).isDownloading) {
+          throw StateError('自动书评查询已停止');
+        }
+        return client.fetchBook(id, nextId: cursor, sort: defaults.sort == ReviewSort.hot ? '0' : '1');
+      });
       if (!await ref.read(reviewConsentProvider.future)) return;
-      final data = QimaoReviewImport.book(id, response);
       final provider = ref.read(qimaoReviewSessionsProvider.notifier);
       final entries = Map<String, QimaoReviewSession>.of(provider.state);
       entries[id] = (entries[id] ?? const QimaoReviewSession()).withBook(data);
@@ -267,7 +275,7 @@ final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provi
       fetched.remove(id);
       fetched[id] = DateTime.now();
       if (fetched.length > 32) fetched.remove(fetched.keys.first);
-      setStatus('已自动加载 ${data.reviews.length} 条书评');
+      setStatus('已自动加载 ${data.reviews.length}/${defaults.bookReviewLimit} 条书评${warning == null ? '' : ' · $warning'}');
     } catch (_) {
       setStatus('评价来源暂不可用，正文搜索不受影响');
     } finally { active = null; finished.complete(); }
