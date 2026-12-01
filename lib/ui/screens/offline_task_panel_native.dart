@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../enhanced/tasks/local_task_queue.dart';
+import '../../enhanced/library/library_platform.dart';
 import '../../enhanced/txt_exporter.dart';
 
 class OfflineTaskPanel extends StatefulWidget {
@@ -86,6 +87,19 @@ class _OfflineTaskPanelState extends State<OfflineTaskPanel> {
     }
   }
 
+  Future<void> _addToLibrary(LocalTask task) async {
+    final source = await _queue!.readSource(task.id);
+    final store = await openLocalLibrary();
+    try {
+      await store.importSource(source);
+    } finally {
+      await store.close();
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已加入本地书库')));
+    }
+  }
+
   Future<void> _remove(LocalTask task) async {
     final confirm = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('删除任务？'),
@@ -136,6 +150,7 @@ class _OfflineTaskPanelState extends State<OfflineTaskPanel> {
           if ([LocalTaskStatus.failed, LocalTaskStatus.interrupted, LocalTaskStatus.canceled].contains(status))
             TextButton(onPressed: _busy || active ? null : () => _run(() => queue.retry(task.id)), child: const Text('重试')),
           if (status == LocalTaskStatus.completed) ...[
+            TextButton(onPressed: _busy ? null : () => _run(() => _addToLibrary(task)), child: const Text('加入书库')),
             TextButton(onPressed: _busy ? null : () => _run(() => _save(task)), child: const Text('另存')),
             TextButton(onPressed: _busy ? null : () => _run(() async {
               final result = await OpenFile.open(queue.output(task).path);
