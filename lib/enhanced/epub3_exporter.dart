@@ -51,7 +51,7 @@ class EpubBook {
   final Map<String, String> infoFields;
   final EpubTitlePageOptions? titlePage;
   final Map<String, String> titlePageMetadata;
-  final bool includeCoverPage;
+  final bool includeCoverPage, groupVolumes;
   final List<EpubChapter> chapters;
 
   /// Optional encoded image bytes, not a path or a data URI.
@@ -66,7 +66,7 @@ class EpubBook {
     this.description,
     this.copyright,
     Map<String, String> infoFields = const {},
-    this.titlePage, this.includeCoverPage = true,
+    this.titlePage, this.includeCoverPage = true, this.groupVolumes = true,
     Map<String, String> titlePageMetadata = const {},
     List<int>? coverBytes,
   }) : titlePageMetadata = Map.unmodifiable(titlePageMetadata),
@@ -255,7 +255,7 @@ a { text-decoration: none; }
       final title = config.formatTitle(chapter.title, i + 1, group);
       _required(title, 'formatted chapter title');
       final newVolume = group != null && group != previousVolume;
-      if (newVolume) {
+      if (book.groupVolumes && newVolume) {
         volumeList = _element('ol', {});
         links.add(_element('li', {}, [
           _element('a', {'href': href}, [XmlText(group)]), volumeList,
@@ -264,7 +264,7 @@ a { text-decoration: none; }
       final link = _element('li', {}, [
         _element('a', {'href': href}, [XmlText(title)]),
       ]);
-      if (group == null) {
+      if (!book.groupVolumes || group == null) {
         links.add(link);
         volumeList = null;
       } else {
