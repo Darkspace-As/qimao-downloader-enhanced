@@ -210,7 +210,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     catch (_) { initial = const DownloadEpubOptions(); }
     if (!mounted) return;
     final options = await showDownloadEpubOptions(context, initial, settingsOnly: true,
-      sourceAvailable: ref.read(downloadReviewSourceProvider) != null, section: section);
+      sourceAvailable: ref.read(downloadReviewSourceProvider) != null, section: section,
+      book: ref.read(bookProvider).book);
     if (options == null || !mounted) return;
     try {
       await DownloadSettings.save(options);
