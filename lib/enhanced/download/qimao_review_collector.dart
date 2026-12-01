@@ -94,7 +94,9 @@ class QimaoReviewCollector {
 
   Future<DownloadReviewData> collect(Book book, Map<String, String> chapters, DownloadEpubOptions options,
       void Function(String)? status) async {
-    if (!options.authorizedOnlineReviews) return const DownloadReviewData();
+    if (!options.authorizedOnlineReviews || (isAuthorized != null && !await isAuthorized!())) {
+      return const DownloadReviewData();
+    }
     options.validate();
     final key = _key(book, chapters, options);
     final cached = _cache[key];
@@ -198,7 +200,9 @@ class QimaoReviewCollector {
         final chapter = book.catalog[i];
         if (stopped || requests >= maxRequests || clock.elapsed >= timeBudget || rows.length >= maxRows) {
           paragraphComplete = false;
-          note('段评收录提前停止，剩余章节未核验');
+          note(requests >= maxRequests ? '达到请求预算，剩余章节未核验'
+            : clock.elapsed >= timeBudget ? '达到时间预算，剩余章节未核验'
+            : '段评收录提前停止，剩余章节未核验');
           break;
         }
         final hash = chapter.contentMd5;
