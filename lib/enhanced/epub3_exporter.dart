@@ -392,25 +392,25 @@ a { text-decoration: none; }
   // Only the title page is pre-paginated; ordinary chapters remain reflowable.
   // Fixed pixel typography is isolated from the body stylesheet.
   static const _titlePageCss = '''
-html, body { width: 600px; height: 1000px; margin: 0; padding: 0; }
-body { font-family: sans-serif; color: #292929; background: #fafafa; font-size: 18px; line-height: 1.4; }
-.title-page { position: relative; width: 600px; height: 1000px; text-align: center; }
+html, body { width: 600px; height: 1300px; margin: 0; padding: 0; }
+body { font-family: sans-serif; color: #292929; background: #ffffff; font-size: 18px; line-height: 1.4; }
+.title-page { position: relative; width: 600px; height: 1300px; text-align: center; }
 .title-page p { text-indent: 0; margin: 0; white-space: pre-wrap; overflow-wrap: break-word; }
-.platform { position: absolute; top: 22px; left: 60px; width: 480px; }
-.platform-label { color: #8d5149; font-size: 17px; font-weight: 600; }
-.title-cover { position: absolute; top: 88px; left: 210px; width: 180px; height: 242px; }
+.platform { position: absolute; top: 20px; left: 60px; width: 480px; }
+.platform-label { color: #8d5149; font-size: 22px; font-weight: 600; }
+.title-cover { position: absolute; top: 108px; left: 203px; width: 194px; height: 260px; }
 .title-cover img { width: 100%; height: 100%; object-fit: contain; }
-.title-page h1 { position: absolute; top: 350px; left: 48px; width: 504px; font-size: 27px; font-weight: normal; line-height: 1.25; margin: 0; overflow-wrap: break-word; }
-.author { position: absolute; top: 420px; left: 48px; width: 504px; font-size: 17px; }
-.metadata { position: absolute; top: 485px; left: 36px; width: 528px; display: table; table-layout: fixed; }
+.title-page h1 { position: absolute; top: 389px; left: 48px; width: 504px; font-size: 27px; font-weight: normal; line-height: 1.25; margin: 0; overflow-wrap: break-word; }
+.author { position: absolute; top: 466px; left: 48px; width: 504px; font-size: 17px; }
+.metadata { position: absolute; top: 525px; left: 36px; width: 528px; display: table; table-layout: fixed; }
 .meta-row { display: table-row; }
 .meta-cell { display: table-cell; vertical-align: middle; padding: 0 7px; }
-.meta-value { font-size: 15px; line-height: 1.25; }
-.meta-label { color: #777; font-size: 12px; margin-top: 7px !important; }
-.message { position: absolute; top: 620px; left: 75px; width: 450px; border-top: 1px dashed #aaa; border-bottom: 1px dashed #aaa; padding: 14px 0; font-size: 18px; }
+.meta-value { font-size: 20px; font-weight: 600; line-height: 1.25; }
+.meta-label { color: #555; font-size: 15px; font-weight: 600; margin-top: 7px !important; }
+.message { position: absolute; top: 735px; left: 75px; width: 450px; border-top: 1px dashed #aaa; border-bottom: 1px dashed #aaa; padding: 14px 0; font-size: 18px; }
 .message-text { text-align: left; }
 .signature { text-align: right; margin-top: 12px !important; }
-.footer { position: absolute; top: 885px; left: 48px; width: 504px; font-size: 13px; line-height: 1.5; }
+.footer { position: absolute; top: 1135px; left: 48px; width: 504px; font-size: 13px; line-height: 1.5; }
 .footer-line { margin-bottom: 6px !important; }
 .simple .message, .minimal .message { border: 0; }
 .minimal .platform-label { color: #555; }
@@ -441,7 +441,7 @@ body { font-family: sans-serif; color: #292929; background: #fafafa; font-size: 
   }, [
     _element('head', {}, [
       _element('title', {}, [XmlText(title)]),
-      if (fixedViewport) _element('meta', {'name': 'viewport', 'content': 'width=600,height=1000'}),
+      if (fixedViewport) _element('meta', {'name': 'viewport', 'content': 'width=600,height=${EpubTitlePageOptions.canvasHeight}'}),
       _element('link', {'rel': 'stylesheet', 'type': 'text/css', 'href': cssHref}),
     ]),
     _element('body', {}, body),
