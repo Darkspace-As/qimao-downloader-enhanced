@@ -1,0 +1,76 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:archive/archive.dart';
+
+/// The archive package may insert ZIP extra fields even on stored mimetype.
+/// Write a deterministic ZIP32 container using its compression and CRC engine.
+/// EPUB resources are bounded to ZIP32; ZIP64 is intentionally rejected.
+Uint8List encodeEpubZip(Archive archive) {
+  final files = archive.files;
+  if (files.isEmpty || files.first.name != 'mimetype' || files.length >= 65535) {
+    throw StateError('Invalid EPUB entry order or count');
+  }
+  final local = BytesBuilder(copy: false);
+  final central = BytesBuilder(copy: false);
+  final names = <String>{};
+  for (final file in files) {
+    if (!file.isFile || !names.add(file.name) || file.name.startsWith('/') ||
+        file.name.split('/').contains('..')) {
+      throw StateError('Invalid EPUB resource path');
+    }
+    final name = utf8.encode(file.name);
+    final bytes = file.content;
+    final stored = file.name == 'mimetype';
+    if (stored && utf8.decode(bytes) != 'application/epub+zip') {
+      throw StateError('Invalid EPUB mimetype');
+    }
+    final compressed = stored ? bytes : ZLibEncoder().encodeBytes(bytes);
+    // RFC1950 wrapper has two header bytes and four Adler-32 bytes.
+    if (!stored && (compressed.length < 6 || (compressed[1] & 32) != 0)) {
+      throw StateError('Unexpected zlib wrapper');
+    }
+    final payload = stored ? bytes : compressed.sublist(2, compressed.length - 4);
+    final offset = local.length;
+    if (name.length > 65535 || bytes.length >= 0xffffffff ||
+        payload.length >= 0xffffffff || offset >= 0xffffffff) {
+      throw StateError('EPUB exceeds ZIP32 limits');
+    }
+    final time = DateTime.fromMillisecondsSinceEpoch(file.lastModTime * 1000, isUtc: true);
+    final year = time.year.clamp(1980, 2107).toInt();
+    final dosDate = ((year - 1980) << 9) | (time.month << 5) | time.day;
+    final dosTime = (time.hour << 11) | (time.minute << 5) | (time.second ~/ 2);
+    final crc = getCrc32(bytes);
+    void common(ByteData h, int i) {
+      h.setUint16(i, 20, Endian.little);
+      h.setUint16(i + 2, 0x800, Endian.little);
+      h.setUint16(i + 4, stored ? 0 : 8, Endian.little);
+      h.setUint16(i + 6, dosTime, Endian.little);
+      h.setUint16(i + 8, dosDate, Endian.little);
+      h.setUint32(i + 10, crc, Endian.little);
+      h.setUint32(i + 14, payload.length, Endian.little);
+      h.setUint32(i + 18, bytes.length, Endian.little);
+      h.setUint16(i + 22, name.length, Endian.little);
+      // extra length = 0, including mimetype's local and central headers.
+    }
+    final lh = ByteData(30)..setUint32(0, 0x04034b50, Endian.little);
+    common(lh, 4);
+    local.add(lh.buffer.asUint8List());
+    local.add(name);
+    local.add(payload);
+    final ch = ByteData(46)..setUint32(0, 0x02014b50, Endian.little)
+      ..setUint16(4, 20, Endian.little);
+    common(ch, 6);
+    ch.setUint32(42, offset, Endian.little);
+    central.add(ch.buffer.asUint8List());
+    central.add(name);
+  }
+  if (local.length + central.length >= 0xffffffff) throw StateError('EPUB exceeds ZIP32 limits');
+  final end = ByteData(22)..setUint32(0, 0x06054b50, Endian.little)
+    ..setUint16(8, files.length, Endian.little)
+    ..setUint16(10, files.length, Endian.little)
+    ..setUint32(12, central.length, Endian.little)
+    ..setUint32(16, local.length, Endian.little);
+  local.add(central.takeBytes());
+  local.add(end.buffer.asUint8List());
+  return local.takeBytes();
+}
