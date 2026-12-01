@@ -184,7 +184,7 @@ a { text-decoration: none; }
       titlePage.validate();
       manifest.add(_item('title-page', 'title-page.xhtml', 'application/xhtml+xml'));
       manifest.add(_item('title-page-css', 'styles/title-page.css', 'text/css'));
-      spine.add(_element('itemref', {'idref': 'title-page'}));
+      spine.add(_element('itemref', {'idref': 'title-page', 'properties': 'rendition:layout-pre-paginated rendition:spread-none'}));
       if (titlePage.showInContents) {
         links.add(_element('li', {}, [_element('a', {'href': 'title-page.xhtml'}, [XmlText('扉页')])]));
       }
@@ -344,9 +344,18 @@ a { text-decoration: none; }
 
   static String _buildTitlePage(EpubBook book, EpubTitlePageOptions options, String? imagePath) {
     String render(String text) => options.render(text, title: book.title, author: book.author);
+    String fit(String text, int max) {
+      final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+      final chars = flat.runes.toList();
+      return chars.length <= max ? flat : '${String.fromCharCodes(chars.take(max - 1))}…';
+    }
     XmlElement paragraph(String text, String css) {
       _validateXml(text, 'title page');
-      return _element('p', {'class': css}, [XmlText(text)]);
+      final max = switch (css) {
+        'meta-value' => 25, 'platform-label' => 28, 'author' => 35,
+        'message-text' => 100, 'signature' => 40, 'footer-line' => 52, _ => 48,
+      };
+      return _element('p', {'class': css}, [XmlText(fit(text, max))]);
     }
     final fields = book.titlePageMetadata.entries.where((e) => e.value.trim().isNotEmpty).toList();
     return _page(book, '扉页', [
@@ -355,7 +364,7 @@ a { text-decoration: none; }
           _element('div', {'class': 'platform'}, [paragraph(render(options.platform), 'platform-label')]),
         if (options.showCover && imagePath != null)
           _element('div', {'class': 'title-cover'}, [_element('img', {'src': imagePath, 'alt': book.title})]),
-        _element('h1', {}, [XmlText(book.title)]),
+        _element('h1', {}, [XmlText(fit(book.title, 36))]),
         paragraph(book.author, 'author'),
         if (options.showMetadata && fields.isNotEmpty)
           _element('div', {'class': 'metadata'}, [
@@ -375,35 +384,33 @@ a { text-decoration: none; }
             if (options.footer2.trim().isNotEmpty) paragraph(render(options.footer2), 'footer-line'),
           ]),
       ]),
-    ], cssHref: 'styles/title-page.css');
+    ], cssHref: 'styles/title-page.css', fixedViewport: true);
   }
 
+  // Only the title page is pre-paginated; ordinary chapters remain reflowable.
+  // Fixed pixel typography is isolated from the body stylesheet.
   static const _titlePageCss = '''
-body { margin: 5%; font-family: sans-serif; line-height: 1.6; }
-.title-page { text-align: center; padding: 0 4%; }
-.title-page p { text-indent: 0; margin: .35em 0; white-space: pre-wrap; overflow-wrap: break-word; }
-.title-page h1 { font-size: 1.7em; font-weight: normal; line-height: 1.4; margin: .7em 0 .2em; }
-.platform { margin-bottom: 3em; }
-.platform-label { display: inline-block; border: 1px solid #9c7771; color: #8d5149; border-radius: .45em; padding: .1em .6em; font-size: .9em; }
-.title-cover img { width: 42%; max-width: 13em; height: auto; border: 1px solid #bbb; padding: .3em; }
-.author { font-size: .95em; }
-.metadata { margin: 2em 0; text-align: center; }
-.meta-cell { display: inline-block; vertical-align: top; min-width: 25%; max-width: 95%; padding: .3em .5em; }
-.meta-value { font-size: 1.12em; }
-.meta-label { color: #777; font-size: .82em; }
-.message { margin: 3em auto 0; max-width: 30em; border-top: 1px dashed #aaa; border-bottom: 1px dashed #aaa; padding: .8em 0; }
-.message-text { text-align: start; }
-.signature { text-align: end; }
-.footer { margin: 4em 0 1em; font-size: .85em; }
-.simple .platform { margin-bottom: 1.5em; }
-.simple .message { margin-top: 1.5em; border: 0; }
-.simple .footer { margin-top: 2em; }
-.minimal .platform { margin-bottom: .8em; }
-.minimal .platform-label { border: 0; }
-.minimal .title-cover img { border: 0; }
-.minimal .metadata { margin: 1em 0; }
-.minimal .message { margin-top: 1em; border: 0; }
-.minimal .footer { margin-top: 1.5em; }
+html, body { width: 600px; height: 1000px; margin: 0; padding: 0; }
+body { font-family: sans-serif; color: #292929; background: #fafafa; font-size: 18px; line-height: 1.4; }
+.title-page { position: relative; width: 600px; height: 1000px; text-align: center; }
+.title-page p { text-indent: 0; margin: 0; white-space: pre-wrap; overflow-wrap: break-word; }
+.platform { position: absolute; top: 22px; left: 60px; width: 480px; }
+.platform-label { color: #8d5149; font-size: 17px; font-weight: 600; }
+.title-cover { position: absolute; top: 88px; left: 210px; width: 180px; height: 242px; }
+.title-cover img { width: 100%; height: 100%; object-fit: contain; }
+.title-page h1 { position: absolute; top: 350px; left: 48px; width: 504px; font-size: 27px; font-weight: normal; line-height: 1.25; margin: 0; overflow-wrap: break-word; }
+.author { position: absolute; top: 420px; left: 48px; width: 504px; font-size: 17px; }
+.metadata { position: absolute; top: 485px; left: 36px; width: 528px; display: table; table-layout: fixed; }
+.meta-cell { display: table-cell; vertical-align: top; padding: 0 7px; }
+.meta-value { font-size: 17px; line-height: 1.25; }
+.meta-label { color: #777; font-size: 12px; margin-top: 7px !important; }
+.message { position: absolute; top: 620px; left: 75px; width: 450px; border-top: 1px dashed #aaa; border-bottom: 1px dashed #aaa; padding: 14px 0; font-size: 18px; }
+.message-text { text-align: left; }
+.signature { text-align: right; margin-top: 12px !important; }
+.footer { position: absolute; top: 885px; left: 48px; width: 504px; font-size: 13px; line-height: 1.5; }
+.footer-line { margin-bottom: 6px !important; }
+.simple .message, .minimal .message { border: 0; }
+.minimal .platform-label { color: #555; }
 ''';
 
   static XmlElement _element(String name, Map<String, String> attributes,
@@ -425,12 +432,13 @@ body { margin: 5%; font-family: sans-serif; line-height: 1.6; }
   ]).toXmlString();
 
   static String _page(EpubBook book, String title, List<XmlNode> body,
-      {String cssHref = 'styles/book.css'}) => _document(_element('html', {
+      {String cssHref = 'styles/book.css', bool fixedViewport = false}) => _document(_element('html', {
     'xmlns': _xhtml, 'xmlns:epub': _epub,
     'lang': book.language, 'xml:lang': book.language,
   }, [
     _element('head', {}, [
       _element('title', {}, [XmlText(title)]),
+      if (fixedViewport) _element('meta', {'name': 'viewport', 'content': 'width=600,height=1000'}),
       _element('link', {'rel': 'stylesheet', 'type': 'text/css', 'href': cssHref}),
     ]),
     _element('body', {}, body),
