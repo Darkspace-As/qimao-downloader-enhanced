@@ -8,6 +8,10 @@ import 'package:path/path.dart' as p;
 import '../../enhanced/download/download_history.dart';
 import '../../providers/book_provider.dart';
 import 'offline_task_panel.dart';
+import '../../enhanced/download/epub_source_snapshot.dart';
+import '../../enhanced/download/download_settings.dart';
+import '../../enhanced/download/download_epub.dart';
+import '../../enhanced/download/download_paths.dart';
 
 class DownloadCenterScreen extends ConsumerStatefulWidget {
   const DownloadCenterScreen({super.key});
@@ -116,6 +120,31 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     } catch (e) { _notify('打开失败：$e'); }
   }
 
+  Future<void> _supplement(String id) async {
+    if (_busy || ref.read(downloadProvider).isDownloading) return;
+    if (!await _confirm('补充书评与段评？', '仅处理有权使用的本地书籍。沿用原排版与当前评论数量设置，保存新的 EPUB 副本，不覆盖原文件。')) return;
+    if (!mounted || _busy || ref.read(downloadProvider).isDownloading) return;
+    setState(() => _busy = true);
+    try {
+      if (!await ref.read(reviewConsentProvider.future)) throw StateError('请先在设置开启评论访问授权');
+      final path = await DownloadHistory.existingPath(id);
+      if (path == null) throw StateError('原文件不存在或已变化');
+      final snapshot = await EpubSourceSnapshot.load(path);
+      final defaults = await DownloadSettings.load();
+      final options = DownloadEpubOptions.fromJson({...snapshot.options.toJson(),
+        'bookReviews': defaults.bookReviews, 'paragraphReviews': defaults.paragraphReviews,
+        'bookReviewLimit': defaults.bookReviewLimit, 'paragraphReviewLimit': defaults.paragraphReviewLimit,
+        'sort': defaults.sort.name}, allowWithoutReviews: true, authorizedOnlineReviews: true);
+      if (!options.wantsReviews) throw StateError('请在书籍设置开启书评或段评收录');
+      final dir = await bookDownloadDirectory(epub: true);
+      final output = await unusedBookPath(p.join(dir.path, '${safeBookFileName(snapshot.book.title, snapshot.book.bookId)}-补评.epub'));
+      if (!mounted || ref.read(downloadProvider).isDownloading) return;
+      await ref.read(downloadProvider.notifier).supplement(snapshot, output, options);
+      if (mounted) _refresh();
+    } catch (e) { _notify('无法补评：$e'); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+
   Widget _historyCard(Map<String, dynamic> record, bool active) {
     final id = record['recordId'];
     final exists = record['existingPath'] != null;
@@ -145,6 +174,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         enabled: !_busy, onSelected: (action) async {
           if (action == 'open') { await _open(id); }
           if (action == 'export') { await _export(id); }
+          if (action == 'supplement') { await _supplement(id); }
           if (action == 'record') { await _remove([id], fileOnly: false); }
           if (action == 'file') { await _remove([id], fileOnly: true); }
           if (action == 'both') { await _remove([id], fileOnly: true, both: true); }
@@ -153,6 +183,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         itemBuilder: (_) => [
           PopupMenuItem(value: 'open', enabled: exists, child: const Text('打开文件')),
           PopupMenuItem(value: 'export', enabled: exists, child: const Text('另存 / 再次导出文件')),
+          if (record['format'] == 'epub') PopupMenuItem(value: 'supplement', enabled: manageable && exists, child: const Text('补充评论 / 继续采集')),
           const PopupMenuItem(value: 'check', child: Text('检查文件是否存在')),
           const PopupMenuDivider(),
           PopupMenuItem(value: 'record', enabled: manageable, child: const Text('仅删除历史记录')),

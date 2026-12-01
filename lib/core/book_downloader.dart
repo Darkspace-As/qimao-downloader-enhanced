@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'api_client.dart';
 import '../models/book.dart';
 import '../enhanced/download/download_epub.dart';
+import '../enhanced/download/epub_source_snapshot.dart';
 
 enum DownloadFormat { singleTxt, chapterTxt, epub }
 
@@ -289,7 +290,32 @@ class BookDownloader {
   Future<void> _generateEpub(Book book, Map<String, String> chapters,
       String path, DownloadEpubOptions options, void Function(String) status,
       void Function(List<String>)? onWarnings) async {
-    final bytes = await _generateEpubForWeb(book, chapters, options, status, onWarnings);
+    final cover = options.needsCover && book.imgUrl.isNotEmpty ? await _downloadImageForWeb(book.imgUrl) : null;
+    final result = await prepareDownloadEpub(book, chapters, options: options,
+      source: reviewSource, contextSource: contextReviewSource, cover: cover, onStatus: status,
+      evaluationFields: evaluationSource?.call(book) ?? const {});
+    onWarnings?.call(result.warnings);
+    await _writeEpub(path, result.bytes);
+    try {
+      await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(book, chapters, options, cover));
+    } catch (_) { onWarnings?.call(['正文已保存，但补评快照不可用']); }
+  }
+
+  Future<DownloadEpubResult> supplementEpub(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
+      void Function(String) status) async {
+    final result = await prepareDownloadEpub(snapshot.book, snapshot.chapters, options: options,
+      source: reviewSource, contextSource: contextReviewSource, cover: snapshot.cover, onStatus: status,
+      evaluationFields: evaluationSource?.call(snapshot.book) ?? const {});
+    await _writeEpub(path, result.bytes);
+    try {
+      await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(snapshot.book, snapshot.chapters, options, snapshot.cover));
+    } catch (_) {
+      return DownloadEpubResult(result.bytes, [...result.warnings, '补评副本已保存，但后续快照不可用'], result.bookReviewCount, result.paragraphReviewCount);
+    }
+    return result;
+  }
+
+  Future<void> _writeEpub(String path, Uint8List bytes) async {
     final target = File(path);
     final temp = await target.parent.createTemp('.epub-write-');
     try {

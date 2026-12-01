@@ -11,6 +11,7 @@ import '../enhanced/download/download_settings.dart';
 import '../enhanced/download/qimao_review_data.dart';
 import '../enhanced/download/qimao_review_client.dart';
 import '../enhanced/download/qimao_review_collector.dart';
+import '../enhanced/download/epub_source_snapshot.dart';
 
 // API Client 的单例 Provider
 final apiClientProvider = Provider((ref) => ApiClient());
@@ -99,6 +100,33 @@ class DownloadState {
 class DownloadNotifier extends StateNotifier<DownloadState> {
   final BookDownloader _downloader;
   DownloadNotifier(this._downloader) : super(DownloadState());
+
+  Future<void> supplement(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options) async {
+    if (state.isDownloading) return;
+    state = DownloadState(isDownloading: true, status: '正在补充评论（不重新下载正文）');
+    final book = snapshot.book;
+    final record = <String, dynamic>{'title': book.title, 'author': book.author,
+      'bookId': book.bookId, 'format': 'epub', 'path': path,
+      'requestedChapters': book.catalog.length, 'startedAt': DateTime.now().toUtc().toIso8601String(),
+      'status': '进行中', 'progress': 0.0};
+    String? id;
+    try {
+      id = await DownloadHistory.begin(record);
+      final result = await _downloader.supplementEpub(snapshot, path, options, (s) => state = state.copyWith(status: s));
+      final message = '补评副本已保存 · 书评 ${result.bookReviewCount} 条 · 已定位段评 ${result.paragraphReviewCount} 条'
+        '${result.warnings.isEmpty ? '' : '；${result.warnings.join('；')}'}';
+      record.addAll({'status': result.warnings.isEmpty ? '完成' : '部分完成', 'message': message,
+        'progress': 1.0, 'completedChapters': book.catalog.length, 'bytes': await DownloadHistory.outputBytes(path),
+        'outputModified': await DownloadHistory.outputModified(path), 'finishedAt': DateTime.now().toUtc().toIso8601String()});
+      await DownloadHistory.update(id, record);
+      state = state.copyWith(progress: 1, status: message);
+    } catch (_) {
+      state = state.copyWith(status: '补评失败，原 EPUB 保留不变');
+      if (id != null) {
+        try { await DownloadHistory.update(id, {...record, 'status': '失败', 'message': state.status}); } catch (_) {}
+      }
+    } finally { state = state.copyWith(isDownloading: false); }
+  }
 
   // --- 新增: 清理下载数据的方法 ---
   void clearDownloadData() {

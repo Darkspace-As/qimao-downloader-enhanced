@@ -8,6 +8,7 @@ import 'dart:io' show Platform;
 import 'package:path_provider/path_provider.dart';
 import 'enhanced/download/review_diagnostics.dart';
 import 'enhanced/download/review_checkpoint.dart';
+import 'enhanced/download/epub_source_snapshot.dart';
 
 import 'ui/screens/home_screen.dart';
 import 'providers/theme_provider.dart';
@@ -21,6 +22,7 @@ Future<void> main() async {
       final path = (await getApplicationSupportDirectory()).path;
       ReviewDiagnostics.configureDirectory(path);
       ReviewCheckpoint.configureDirectory(path);
+      EpubSourceSnapshot.configureDirectory(path);
     }
     catch (_) { /* Fall back to in-memory diagnostics if storage is unavailable. */ }
   }

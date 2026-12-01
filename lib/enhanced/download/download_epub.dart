@@ -5,6 +5,7 @@ import 'dart:convert';
 import '../../models/book.dart';
 import '../reviews/review.dart';
 import 'review_diagnostics.dart';
+import 'review_epub_audit.dart';
 import '../reviews/review_exporter.dart';
 import '../reviews/review_epub_exporter.dart';
 export '../epub_title_page.dart';
@@ -273,10 +274,15 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
   if (result.warnings.isNotEmpty && !options.allowWithoutReviews) {
     throw StateError(result.warnings.join('；'));
   }
-  // Counts are intentionally not reported when the exporter warned of omissions.
-  return DownloadEpubResult(result.bytes, List.unmodifiable(warnings),
-    result.warnings.isEmpty ? selected.where((r) => r.type == ReviewType.book).length : 0,
-    result.warnings.isEmpty ? selected.where((r) => r.type == ReviewType.paragraph).length : 0);
+  final audit = ReviewEpubAudit.inspect(result.bytes);
+  warnings.addAll(audit.warnings);
+  final expectedBook = selected.where((r) => r.type == ReviewType.book).length;
+  final expectedParagraph = selected.where((r) => r.type == ReviewType.paragraph).length;
+  if (audit.bookRows != expectedBook || audit.paragraphRows != expectedParagraph) {
+    warnings.add('实际写入：书评 ${audit.bookRows}/$expectedBook，已定位段评 ${audit.paragraphRows}/$expectedParagraph');
+  }
+  if (!options.allowWithoutReviews && warnings.isNotEmpty) throw StateError(warnings.join('；'));
+  return DownloadEpubResult(result.bytes, List.unmodifiable(warnings), audit.bookRows, audit.paragraphRows);
 }
 
 /// Shared metadata for the EPUB and the visual preview.
