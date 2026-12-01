@@ -2,6 +2,13 @@
 
 本文件汇总现有开发交付文档与 Git 历史，不替代原始审计、测试或验收记录。开发日期沿用原文档；Git 提交日期采用 UTC。
 
+## 2026-12-01 — 联合候选 CI 复核
+
+- Flutter validation #131：依赖锁文件严格检查通过；静态分析剩余 1 条 State context 警告；Flutter 156 项通过、1 项失败；Python 3 项通过。
+- Build candidate apps #5：严格锁文件检查通过，静态分析未通过，故 iOS 构建未执行。
+- 将 State context 改为 State.mounted 守卫；EPUB 归档统一使用指定修改时间（archive 4.7 的 epoch 秒），解决重复生成字节不一致的可能原因。保留原测试，不关闭门禁；新 CI 尚待确认。
+- 以上变更均保留在同一 PR 和开发分支，未发布安装包。
+
 ## 2026-12-01 — v1.6.0–v1.8.0 联合开发候选
 
 - CI #78 实测：152 项 Flutter、3 项 Python 测试通过；锁文件和静态分析仍失败。按真实 Git diff 逐块校验并恢复官方 pub.dev 锁文件，提交 blob 与 CI 目标 b6d9cef 一致；修复该轮列出的分析事项，不禁用检查。
