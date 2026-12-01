@@ -127,13 +127,14 @@ class DownloadEpubOptions {
 class DownloadReviewData {
   const DownloadReviewData({
     this.reviews = const [], this.bookComplete = false,
-    this.paragraphComplete = false, this.images = const {}, this.evaluationFields = const {},
+    this.paragraphComplete = false, this.images = const {}, this.evaluationFields = const {}, this.sourceWarnings = const [],
   });
   final List<Review> reviews;
   /// Keys are the same Review instances as the reviews list; bytes are local, authorized assets.
   final Map<Review, List<EpubIllustration>> images;
   final bool bookComplete, paragraphComplete;
   final Map<String, String> evaluationFields;
+  final List<String> sourceWarnings;
 }
 
 typedef DownloadReviewSource = Future<DownloadReviewData> Function(
@@ -275,8 +276,10 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
   }
   if (evaluationFields.isNotEmpty) {
     data = DownloadReviewData(reviews: data.reviews, images: data.images, bookComplete: data.bookComplete,
-      paragraphComplete: data.paragraphComplete, evaluationFields: {...evaluationFields, ...data.evaluationFields});
+      paragraphComplete: data.paragraphComplete, evaluationFields: {...evaluationFields, ...data.evaluationFields}, sourceWarnings: data.sourceWarnings);
   }
   onStatus?.call('正在生成 EPUB3...');
-  return buildDownloadEpub(book, chapters, options: options, reviews: data, cover: cover);
+  final result = buildDownloadEpub(book, chapters, options: options, reviews: data, cover: cover);
+  return DownloadEpubResult(result.bytes, List.unmodifiable({...result.warnings, ...data.sourceWarnings}),
+    result.bookReviewCount, result.paragraphReviewCount);
 }
