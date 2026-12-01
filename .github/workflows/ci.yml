@@ -54,7 +54,9 @@ jobs:
         run: flutter test
       - name: Python EPUB structure checker tests
         if: ${{ !cancelled() }}
-        run: python3 tool/test_check_epub.py
+        run: |
+          python3 tool/test_check_epub.py
+          python3 tool/test_fetch_qimao_reviews.py
 
       - name: Generate and inspect original EPUB samples
         run: |
