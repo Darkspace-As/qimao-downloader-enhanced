@@ -240,7 +240,7 @@ class QimaoReviewCollector {
       if (_cache.length >= 4) _cache.remove(_cache.keys.first);
       _cache[key] = (DateTime.now(), data);
     }
-    status?.call('评价收录结束 · ${rows.length} 条评论 · ${requests} 次请求');
+    status?.call('评价收录结束 · ${rows.length} 条评论 · $requests 次请求');
     return data;
   }
 }
