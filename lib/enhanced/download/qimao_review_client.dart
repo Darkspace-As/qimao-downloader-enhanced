@@ -66,6 +66,35 @@ class QimaoReviewClient {
     });
   }
 
+  /// Read the supplied chapter identity via the existing transport; no fallback
+  /// credentials or retries are attempted on denial.
+  Future<Map<String, dynamic>> fetchBubbles(String bookId, String chapterId, String contentMd5) {
+    if (chapterId.isEmpty || chapterId.length > 200 || !RegExp(r'^[a-fA-F0-9]{32}String bookId, String chapterId, String paragraphId,
+    {String? nextId, String hot = '0'}) {
+    if (chapterId.trim().isEmpty || paragraphId.trim().isEmpty ||
+        chapterId.length > 200 || paragraphId.length > 200) {
+      throw ArgumentError('需要实际章节与段落 ID');
+    }
+    if (!['0', '1'].contains(hot)) throw ArgumentError('无效的段评排序');
+    final params = {
+      'book_id': _bookId(bookId), 'chapter_id': chapterId, 'paragraph_id': paragraphId,
+      'hot': hot, 'exposed_ids': '', 'need_common': '0', 'check_cmt_id': '',
+      'next_id': ?nextId,
+    };
+    return nextId == null
+      ? _request('/api/v2/paragraph/first', method: 'POST', data: params, appVersion: '80400')
+      : _request('/api/v2/paragraph/more', method: 'GET', query: params, appVersion: '80400');
+  }
+}
+).hasMatch(contentMd5)) {
+      throw ArgumentError('缺少来源目录的章节校验值');
+    }
+    return _request('/api/v1/paragraph/bubbles', method: 'POST', data: {
+      'book_id': _bookId(bookId),
+      'chapters': jsonEncode([{'chapter_id': chapterId, 'chapter_md5': contentMd5}]),
+    }, appVersion: '80400');
+  }
+
   Future<Map<String, dynamic>> fetchParagraph(String bookId, String chapterId, String paragraphId,
     {String? nextId, String hot = '0'}) {
     if (chapterId.trim().isEmpty || paragraphId.trim().isEmpty ||
