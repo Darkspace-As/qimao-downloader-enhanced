@@ -382,4 +382,40 @@ void main() {
     expect(read(modified, 'EPUB/styles/book.css'), read(normal, 'EPUB/styles/book.css'));
     expect(read(modified, 'EPUB/title-page.xhtml'), contains('width=600,height=1300'));
   });
+
+  test('RC5 title decoration roundtrips and updates actual EPUB styles', () {
+    final base = const DownloadEpubOptions(bookReviews: false, paragraphReviews: false);
+    final json = base.toJson();
+    final layout = const TitlePageLayout().withValue('footerAlign', 0)
+      .withValue('titleBold', 1).withValue('footerBold', 1)
+      .withValue('topLineStyle', 2).withValue('topLineColor', 0x527c78)
+      .withValue('topLineWidth', 3).withValue('topLineLength', 60)
+      .withValue('bottomLineStyle', 1);
+    json['titlePage'] = {...base.titlePage.toJson(), 'layout': layout.toJson()};
+    final restored = DownloadEpubOptions.fromJson(jsonDecode(jsonEncode(json)) as Map<String, dynamic>);
+    expect(restored.titlePage.layout.toJson(), layout.toJson());
+    final zip = ZipDecoder().decodeBytes(buildDownloadEpub(sample(), chapters, options: restored).bytes);
+    final css = read(zip, 'EPUB/styles/title-page.css');
+    expect(css, contains('font-size: 30px; font-weight: 600'));
+    expect(css, contains('.footer-line { text-align: left; font-weight: 600'));
+    expect(css, contains('width: 60%; border-top: 3px solid #527c78'));
+    expect(css, contains('border-top: 1px none #aaaaaa'));
+  });
+
+  test('RC5 volume setting flattens only navigation and preserves chapters', () {
+    final book = sample().copyWith(catalog: [
+      BookChapter(id: 'one', title: '第一章', sort: 1, volume: '卷一'),
+      BookChapter(id: 'two', title: '第二章', sort: 2, volume: '卷二'),
+    ]);
+    Archive export(bool group) => ZipDecoder().decodeBytes(buildDownloadEpub(book,
+      {'one': '原文一', 'two': '原文二'}, options: DownloadEpubOptions(
+        bookReviews: false, paragraphReviews: false, preserveVolumes: group)).bytes);
+    final grouped = export(true), flat = export(false);
+    expect(read(grouped, 'EPUB/nav.xhtml'), contains('卷一'));
+    expect(read(flat, 'EPUB/nav.xhtml'), isNot(contains('卷一')));
+    expect(read(flat, 'EPUB/nav.xhtml'), contains('第一章'));
+    expect(read(flat, 'EPUB/text/chapter-1.xhtml'), read(grouped, 'EPUB/text/chapter-1.xhtml'));
+    expect(read(flat, 'EPUB/text/chapter-2.xhtml'), read(grouped, 'EPUB/text/chapter-2.xhtml'));
+    expect(DownloadEpubOptions.fromJson(const DownloadEpubOptions(preserveVolumes: false).toJson()).preserveVolumes, isFalse);
+  });
 }
