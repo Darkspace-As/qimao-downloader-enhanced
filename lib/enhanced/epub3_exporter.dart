@@ -285,6 +285,11 @@ a { text-decoration: none; }
       _element('manifest', {}, manifest),
       _element('spine', {}, spine),
     ])));
+    // Use the supplied publication time for every ZIP entry as well as OPF.
+    // archive 4.7 uses seconds since the Unix epoch.
+    for (final file in archive.files) {
+      file.lastModTime = time.millisecondsSinceEpoch ~/ 1000;
+    }
     return ZipEncoder().encodeBytes(archive);
   }
 
