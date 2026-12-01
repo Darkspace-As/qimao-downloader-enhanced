@@ -181,7 +181,7 @@ class ReviewEpubExporter {
             if (!groups.keys.any((k) => k.startsWith('${chapterIndex + 1}-'))) {
               doc.rootElement.setAttribute('xmlns:epub', 'http://www.idpf.org/2007/ops');
               _first(doc, 'head').children.add(_el('style', {'type': 'text/css'}, [
-                XmlText(_groupedCss),
+                XmlText(downloadMarker == null ? _groupedCss : '$_groupedCss\n$_downloadReviewCss'),
               ]));
             }
             final ref = _el('a', {
@@ -243,11 +243,11 @@ class ReviewEpubExporter {
           XmlProcessing('xml', 'version="1.0" encoding="UTF-8"'),
           _el('html', {'xmlns': 'http://www.w3.org/1999/xhtml'}, [
             _el('head', {}, [
-              _el('title', {}, [XmlText('书籍评论')]),
+              _el('title', {}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]),
               _el('link', {'rel': 'stylesheet', 'href': 'styles/book.css',
                 'type': 'text/css'}),
             ]),
-            _el('body', {}, [_el('h1', {}, [XmlText('书籍评论')]), ...bookNotes]),
+            _el('body', {}, [_el('h1', {}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]), ...bookNotes]),
           ]),
         ]);
         final opf = read('EPUB/package.opf');
@@ -320,6 +320,15 @@ class ReviewEpubExporter {
 .download-review-count { color: #9a9a9a; font-size: .75em; }
 .review-image img { max-width: 100%; height: auto; }
 .review p, .review-image { text-indent: 0; }
+''';
+
+  static const _downloadReviewCss = '''
+.chapter-reviews { border-top: 1px solid; margin-top: 2em; }
+.review-footnote { border: 0; padding: 0; margin: 1em 0; }
+.review-footnote .review { border: 0; padding: 0; }
+.review-footnote .review + .review { border-top: 1px solid rgba(128,128,128,.35); padding-top: .6em; }
+.review-reference { text-decoration: none; white-space: nowrap; text-indent: 0; }
+.review-backlink { text-indent: 0; }
 ''';
 
   static String? _imageExtension(List<int> bytes) {
