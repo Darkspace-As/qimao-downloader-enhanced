@@ -42,16 +42,28 @@ String? _parseBookIdInput(String input) {
   return null;
 }
 
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final searchController = TextEditingController();
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  final searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
 
     ref.listen<SearchState>(searchProvider, (previous, next) {
       final isMobile = MediaQuery.of(context).size.width < 600;
-      if (isMobile && (previous?.isLoading ?? false) && !next.isLoading) {
+      if (mounted && isMobile && (previous?.isLoading ?? false) && !next.isLoading && ModalRoute.of(context)?.isCurrent == true) {
         showDialog(
           context: context,
           builder: (dialogContext) => AlertDialog(
