@@ -1,0 +1,219 @@
+// SSLA v1.0 or later; non-commercial. Added 2026-12-01.
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:sqflite/sqflite.dart';
+
+import '../../ui/screens/review_tools_body.dart';
+
+const librarySourceLimit = 10 * 1024 * 1024;
+const libraryCoverLimit = 512 * 1024;
+const _chunkSize = 64 * 1024;
+
+class LibraryBook {
+  const LibraryBook({
+    required this.id, required this.title, required this.author,
+    required this.chapterCount, required this.favorite, required this.tags,
+    required this.category, required this.importedAt, required this.sourceHash,
+    required this.sourceBytes, this.lastOpened, this.cover,
+  });
+  final String id, title, author, category, sourceHash;
+  final int chapterCount, sourceBytes;
+  final bool favorite;
+  final List<String> tags;
+  final DateTime importedAt;
+  final DateTime? lastOpened;
+  final Uint8List? cover;
+
+  factory LibraryBook.fromRow(Map<String, Object?> row) => LibraryBook(
+    id: row['id'] as String, title: row['title'] as String,
+    author: row['author'] as String, category: row['category'] as String,
+    chapterCount: row['chapter_count'] as int,
+    sourceBytes: row['source_bytes'] as int,
+    sourceHash: row['source_hash'] as String,
+    favorite: row['favorite'] == 1,
+    tags: List.unmodifiable((jsonDecode(row['tags'] as String) as List).cast<String>()),
+    importedAt: DateTime.fromMillisecondsSinceEpoch(row['imported_at'] as int, isUtc: true),
+    lastOpened: row['last_opened'] == null ? null :
+      DateTime.fromMillisecondsSinceEpoch(row['last_opened'] as int, isUtc: true),
+    cover: row['cover'] as Uint8List?,
+  );
+}
+
+/// Versioned SQLite repository. Original source is stored as bounded BLOB
+/// chunks (not one large cursor row), with metadata in a separate table.
+class LibraryStore {
+  LibraryStore._(this._db);
+  final Database _db;
+
+  static Future<LibraryStore> open(DatabaseFactory factory, String path) async {
+    final db = await factory.openDatabase(path, options: OpenDatabaseOptions(
+      singleInstance: false,
+      version: 1,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+        await db.execute('PRAGMA busy_timeout = 5000');
+      },
+      onCreate: (db, version) async {
+        await db.execute('''
+          CREATE TABLE books (
+            id TEXT PRIMARY KEY NOT NULL,
+            title TEXT NOT NULL,
+            author TEXT NOT NULL,
+            chapter_count INTEGER NOT NULL,
+            source_bytes INTEGER NOT NULL,
+            source_hash TEXT NOT NULL,
+            favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0,1)),
+            tags TEXT NOT NULL DEFAULT '[]',
+            category TEXT NOT NULL DEFAULT '',
+            imported_at INTEGER NOT NULL,
+            last_opened INTEGER,
+            cover BLOB
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE source_chunks (
+            book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL,
+            bytes BLOB NOT NULL,
+            PRIMARY KEY (book_id, position)
+          )
+        ''');
+        await db.execute('CREATE INDEX books_recent ON books(last_opened, imported_at)');
+      },
+      onDowngrade: (db, oldVersion, newVersion) async {
+        throw StateError('不支持将书库从 $oldVersion 降级到 $newVersion');
+      },
+    ));
+    return LibraryStore._(db);
+  }
+
+  Future<void> close() => _db.close();
+
+  Future<List<LibraryBook>> list({String search = '', bool favoritesOnly = false,
+      String? category, String? tag}) async {
+    final rows = await _db.query('books', orderBy: 'COALESCE(last_opened, imported_at) DESC, id');
+    final query = search.trim().toLowerCase();
+    return rows.map(LibraryBook.fromRow).where((book) {
+      final fields = [book.title, book.author, book.id, book.category, ...book.tags];
+      return (!favoritesOnly || book.favorite) &&
+        (category == null || book.category == category) &&
+        (tag == null || book.tags.contains(tag)) &&
+        (query.isEmpty || fields.any((value) => value.toLowerCase().contains(query)));
+    }).toList(growable: false);
+  }
+
+  Future<LibraryBook> get(String id) async {
+    final rows = await _db.query('books', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) throw StateError('书籍不存在');
+    return LibraryBook.fromRow(rows.single);
+  }
+
+  /// Duplicate IDs are rejected, never silently replaced. The caller owns the
+  /// input or has permission to use it. Preserve the exact UTF-8 JSON.
+  Future<LibraryBook> importSource(String source) async {
+    final bytes = Uint8List.fromList(utf8.encode(source));
+    if (bytes.length > librarySourceLimit) throw const FormatException('正文超过 10 MB');
+    final body = ReviewToolsBody.parse(source);
+    if (body.bookId != body.bookId.trim() || body.bookId.length > 512) {
+      throw const FormatException('书籍 ID 不可含首尾空白或超过 512 字符');
+    }
+    if (body.chapters.length > 5000 ||
+        body.chapters.values.any((paragraphs) => paragraphs.every((s) => s.trim().isEmpty))) {
+      throw const FormatException('章节为空或超过 5000 章');
+    }
+    final title = body.title?.trim();
+    if (title == null || title.isEmpty || title.length > 512) {
+      throw const FormatException('书名须非空且不超过 512 字符');
+    }
+    final author = body.author?.trim() ?? '';
+    if (author.length > 512) throw const FormatException('作者名称过长');
+    final row = <String, Object?>{
+      'id': body.bookId, 'title': title, 'author': author,
+      'chapter_count': body.chapters.length, 'source_bytes': bytes.length,
+      'source_hash': sha256.convert(bytes).toString(),
+      'imported_at': DateTime.now().millisecondsSinceEpoch,
+      'favorite': 0, 'tags': '[]', 'category': '',
+    };
+    await _db.transaction((txn) async {
+      if ((await txn.query('books', columns: ['id'], where: 'id = ?', whereArgs: [body.bookId])).isNotEmpty) {
+        throw StateError('相同书籍 ID 已存在，原书及收藏不会被覆盖');
+      }
+      await txn.insert('books', row);
+      final batch = txn.batch();
+      for (var offset = 0; offset < bytes.length; offset += _chunkSize) {
+        final end = (offset + _chunkSize).clamp(0, bytes.length).toInt();
+        batch.insert('source_chunks', {
+          'book_id': body.bookId, 'position': offset ~/ _chunkSize,
+          'bytes': Uint8List.sublistView(bytes, offset, end),
+        });
+      }
+      await batch.commit(noResult: true);
+    });
+    return get(body.bookId);
+  }
+
+  Future<String> readSource(String id) async {
+    return _db.transaction((txn) async {
+      final meta = await txn.query('books', columns: ['source_bytes', 'source_hash'],
+        where: 'id = ?', whereArgs: [id]);
+      if (meta.isEmpty) throw StateError('书籍不存在');
+      final expected = meta.single['source_bytes'] as int;
+      if (expected <= 0 || expected > librarySourceLimit) throw const FormatException('书籍大小记录损坏');
+      final builder = BytesBuilder(copy: false);
+      var position = 0;
+      // Fetch bounded batches so no giant row or unbounded result is needed.
+      while (builder.length < expected) {
+        final rows = await txn.query('source_chunks', where: 'book_id = ? AND position >= ?',
+          whereArgs: [id, position], orderBy: 'position ASC', limit: 8);
+        if (rows.isEmpty) throw const FormatException('正文缺块');
+        for (final row in rows) {
+          final chunk = row['bytes'] as Uint8List;
+          if (row['position'] != position++ || chunk.isEmpty || chunk.length > _chunkSize ||
+              builder.length + chunk.length > expected) {
+            throw const FormatException('正文数据损坏');
+          }
+          builder.add(chunk);
+        }
+      }
+      final bytes = builder.takeBytes();
+      if (sha256.convert(bytes).toString() != meta.single['source_hash']) {
+        throw const FormatException('正文完整性校验失败');
+      }
+      return utf8.decode(bytes);
+    });
+  }
+
+  Future<void> _update(String id, Map<String, Object?> values) async {
+    if (await _db.update('books', values, where: 'id = ?', whereArgs: [id]) != 1) {
+      throw StateError('书籍不存在');
+    }
+  }
+  Future<void> setFavorite(String id, bool value) => _update(id, {'favorite': value ? 1 : 0});
+  Future<void> markOpened(String id) => _update(id, {'last_opened': DateTime.now().millisecondsSinceEpoch});
+
+  Future<void> organize(String id, String category, Iterable<String> tags) async {
+    final normalized = tags.map((tag) => tag.trim()).where((tag) => tag.isNotEmpty).toSet().toList();
+    final name = category.trim();
+    if (name.length > 64 || normalized.length > 20 || normalized.any((tag) => tag.length > 48)) {
+      throw const FormatException('分类最多 64 字符；最多 20 个标签，每个最多 48 字符');
+    }
+    await _update(id, {'category': name, 'tags': jsonEncode(normalized)});
+  }
+
+  Future<void> setCover(String id, Uint8List? cover) async {
+    if (cover != null && (cover.length < 8 || cover.length > libraryCoverLimit ||
+        cover[0] != 137 || cover[1] != 80 || cover[2] != 78 || cover[3] != 71 ||
+        cover[4] != 13 || cover[5] != 10 || cover[6] != 26 || cover[7] != 10)) {
+      throw const FormatException('封面须为优化后的 PNG，最大 512 KB');
+    }
+    await _update(id, {'cover': cover});
+  }
+
+  Future<void> remove(String id) async {
+    if (await _db.delete('books', where: 'id = ?', whereArgs: [id]) != 1) {
+      throw StateError('书籍不存在');
+    }
+  }
+}
