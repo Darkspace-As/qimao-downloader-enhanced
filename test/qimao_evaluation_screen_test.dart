@@ -9,6 +9,10 @@ import 'package:swiftcat_downloader/ui/screens/qimao_evaluation_screen.dart';
 
 void main() {
   testWidgets('evaluation preserves display counts and browses task reviews without network', (tester) async {
+    tester.view.physicalSize = const Size(900, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final book = Book(bookId: 'fixture', title: '原创书', author: '原创作者',
       intro: '', wordsNum: 0, tags: '', imgUrl: '');
     final data = DownloadReviewData(
@@ -38,10 +42,13 @@ void main() {
     await tester.ensureVisible(sort);
     await tester.tap(sort);
     await tester.pumpAndSettle();
-    final search = find.byType(TextField).last;
+    final search = find.widgetWithText(TextField, '搜索已载入评论');
     await tester.ensureVisible(search);
     await tester.enterText(search, '高赞');
     await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('匹配 1 条'));
     expect(find.text('匹配 1 条'), findsOneWidget);
     expect(find.text('原创低赞书评'), findsNothing);
     expect(tester.takeException(), isNull);
