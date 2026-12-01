@@ -31,7 +31,8 @@ class ReviewEpubExporter {
     String? css,
     EpubConfiguration? configuration,
   }) {
-    final original = engine.export(book, modified: modified, css: css,
+    final exportTime = (modified ?? DateTime.now()).toUtc();
+    final original = engine.export(book, modified: exportTime, css: css,
         configuration: configuration);
     if (mode == ReviewEpubMode.disabled) {
       return ReviewEpubResult(original, const []);
@@ -226,6 +227,9 @@ class ReviewEpubExporter {
       }
       for (final entry in replacements.entries) {
         output.addFile(ArchiveFile.string(entry.key, entry.value.toXmlString()));
+      }
+      for (final file in output.files) {
+        file.lastModTime = exportTime.millisecondsSinceEpoch ~/ 1000;
       }
       return ReviewEpubResult(Uint8List.fromList(ZipEncoder().encode(output)), warnings);
     } catch (error) {
