@@ -1,0 +1,40 @@
+name: Flutter validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, 'dev/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validation:
+    name: Analyze and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.38.3'
+      - name: Toolchain
+        run: flutter --version
+      - name: Resolve locked dependencies
+        id: deps
+        run: flutter pub get --enforce-lockfile
+      - name: Static analysis
+        run: flutter analyze
+      - name: Offline Flutter tests
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: flutter test
+      - name: Python EPUB structure checker tests
+        if: ${{ !cancelled() }}
+        run: python3 tool/test_check_epub.py
