@@ -100,12 +100,20 @@ class DownloadState {
 
 class DownloadNotifier extends StateNotifier<DownloadState> {
   final BookDownloader _downloader;
-  DownloadNotifier(this._downloader) : super(DownloadState());
+  final void Function(Map<String, Object?>)? resetMetrics;
+  final Map<String, Object?> Function()? readMetrics;
+  DownloadNotifier(this._downloader, {this.resetMetrics, this.readMetrics}) : super(DownloadState());
+  void _reset(Book book, DownloadEpubOptions options, bool epub) => resetMetrics?.call({
+    'title': book.title, 'bookId': book.bookId, 'totalChapters': book.catalog.length,
+    'bodyPhase': 'pending', 'bodyChapters': 0, 'reviewPhase': 'pending',
+    'bookEnabled': epub && options.bookReviews, 'paragraphEnabled': epub && options.paragraphReviews,
+    'bookTarget': options.bookReviewLimit, 'paragraphLimit': options.paragraphReviewLimit});
 
   Future<void> supplement(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options) async {
     if (state.isDownloading) return;
     state = DownloadState(isDownloading: true, status: '正在补充评论（不重新下载正文）');
     final book = snapshot.book;
+    _reset(book, options, true);
     final record = <String, dynamic>{'title': book.title, 'author': book.author,
       'bookId': book.bookId, 'format': 'epub', 'path': path,
       'requestedChapters': book.catalog.length, 'startedAt': DateTime.now().toUtc().toIso8601String(),
@@ -117,7 +125,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       final result = await _downloader.supplementEpub(snapshot, path, options, (s) => state = state.copyWith(status: s));
       final message = '补评副本已保存 · 书评 ${result.bookReviewCount} 条 · 已定位段评 ${result.paragraphReviewCount} 条'
         '${result.warnings.isEmpty ? '' : '；${result.warnings.join('；')}'}';
-      record.addAll({'status': result.warnings.isEmpty ? '完成' : '部分完成', 'message': message,
+      record.addAll({'metrics': readMetrics?.call(), 'status': result.warnings.isEmpty ? '完成' : '部分完成', 'message': message,
         'progress': 1.0, 'completedChapters': book.catalog.length, 'bytes': await DownloadHistory.outputBytes(path),
         'outputModified': await DownloadHistory.outputModified(path), 'finishedAt': DateTime.now().toUtc().toIso8601String()});
       await DownloadHistory.update(id, record);
@@ -147,6 +155,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
 
     // 重置数据字段，开始新的下载
     state = DownloadState(isDownloading: true, status: '开始下载...');
+    _reset(book, epubOptions, format == DownloadFormat.epub);
 
     final warnings = <String>[];
     final record = <String, dynamic>{
@@ -182,7 +191,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       checkpointProgress = progress;
       lastCheckpoint = DateTime.now();
       final snapshot = <String, dynamic>{...record,
-        'progress': progress, 'message': state.status,
+        'progress': progress, 'message': state.status, 'metrics': readMetrics?.call(),
         'updatedAt': lastCheckpoint.toUtc().toIso8601String()};
       checkpoints = checkpoints.then((_) async {
         try { await DownloadHistory.update(id, snapshot); }
@@ -226,7 +235,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
           final done = state.progress >= 1 && !state.status.startsWith('错误:');
           record.addAll({
             'status': done ? (warnings.isEmpty ? '完成' : '部分完成') : '失败',
-            'message': state.status, 'progress': state.progress,
+            'message': state.status, 'progress': state.progress, 'metrics': readMetrics?.call(),
             'finishedAt': DateTime.now().toUtc().toIso8601String(),
             if (done && format == DownloadFormat.epub) 'completedChapters': book.catalog.length,
             if (done && format != DownloadFormat.chapterTxt) 'bytes': await DownloadHistory.outputBytes(savePath),
@@ -314,11 +323,14 @@ final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provi
   };
 });
 
+final downloadMetricsProvider = StateProvider<Map<String, Object?>>((ref) => const {});
+
 // Keep the collector stable across task state updates, with an in-memory cache.
 final qimaoCollectorProvider = Provider<QimaoReviewCollector>((ref) {
   final client = QimaoReviewClient();
   return QimaoReviewCollector(
     useCheckpoints: true,
+    onMetrics: (values) { final n = ref.read(downloadMetricsProvider.notifier); n.state = {...n.state, ...values}; },
     isAuthorized: () => ref.read(reviewConsentProvider.future),
     bookPage: (id, cursor, sort) => client.fetchBook(id, nextId: cursor,
       sort: sort == ReviewSort.hot ? '0' : '1'),
@@ -336,6 +348,7 @@ final downloadProvider =
     StateNotifierProvider<DownloadNotifier, DownloadState>((ref) {
   final apiClient = ref.watch(apiClientProvider);
   return DownloadNotifier(BookDownloader(apiClient,
+    onMetrics: (values) { final n = ref.read(downloadMetricsProvider.notifier); n.state = {...n.state, ...values}; },
     contextReviewSource: (book, chapters, options, status) async {
       final source = ref.read(downloadReviewSourceProvider);
       if (source != null && options.wantsReviews) return source(book, options);
@@ -375,5 +388,6 @@ final downloadProvider =
       ...?ref.read(qimaoEvaluationCacheProvider)[book.bookId],
       ...?ref.read(qimaoReviewSessionsProvider)[book.bookId]?.bookReviews?.evaluation.fields,
     },
-  ));
+  ), resetMetrics: (values) => ref.read(downloadMetricsProvider.notifier).state = values,
+    readMetrics: () => Map.of(ref.read(downloadMetricsProvider)));
 });

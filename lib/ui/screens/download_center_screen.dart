@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../../enhanced/download/download_history.dart';
 import '../../providers/book_provider.dart';
 import 'offline_task_panel.dart';
+import 'review_diagnostics_screen.dart';
 import '../../enhanced/download/epub_source_snapshot.dart';
 import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/download_epub.dart';
@@ -168,6 +169,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('$status · ${fileKind ? exists ? "文件存在" : "文件缺失或未校验" : "不支持目录文件操作"}'),
         if (details.isNotEmpty) Text(details, style: Theme.of(context).textTheme.bodySmall),
+        if (record['metrics'] case final Map values) Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
       ]),
       onTap: _selecting || id is! String || !exists ? null : () => _open(id),
       trailing: !_selecting && id is String ? PopupMenuButton<String>(
@@ -196,6 +198,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(downloadProvider);
+    final metrics = ref.watch(downloadMetricsProvider);
     if (_wasDownloading && !state.isDownloading && !kIsWeb) _history = _load();
     _wasDownloading = state.isDownloading;
     return Scaffold(appBar: AppBar(title: const Text('任务管理'), actions: [
@@ -206,7 +209,11 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     ]), body: ListView(padding: const EdgeInsets.all(16), children: [
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('当前任务', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8), Text(state.status),
+        const SizedBox(height: 8),
+        if (metrics.isNotEmpty) _TaskMetrics(metrics: metrics),
+        const SizedBox(height: 8),
+        ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('运行状态与详细信息'), initiallyExpanded: metrics.isEmpty, children: [SelectableText(state.status)]),
+        TextButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReviewDiagnosticsScreen())), icon: const Icon(Icons.bug_report_outlined), label: const Text('查看诊断日志')),
         if (state.isDownloading) ...[
           const SizedBox(height: 8), LinearProgressIndicator(value: state.progress.clamp(0.0, 1.0).toDouble()),
           Text('${(state.progress.clamp(0.0, 1.0) * 100).round()}%'),
@@ -215,7 +222,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
               ref.read(qimaoCollectorProvider).pause();
               setState(() {});
             }, icon: const Icon(Icons.pause), label: Text(ref.read(qimaoCollectorProvider).pauseRequested ? '正在暂停评论收录' : '暂停评论收录并保存进度')),
-          const Text('恢复评论：使用相同书籍及收录设置再次下载 EPUB，自动复用有效检查点。')
+          const Text('iOS 正文传输可由系统在后台继续；评论和 EPUB 处理仍可能等待回到前台。')
         ],
       ]))),
       const SizedBox(height: 16),
@@ -255,4 +262,43 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         OutlinedButton(onPressed: _busy || _selected.isEmpty || state.isDownloading ? null : () => _remove(_selected.toList(), fileOnly: true, both: true), child: const Text('同时删除')),
       ]))) : null);
   }
+}
+
+class _TaskMetrics extends StatelessWidget {
+  const _TaskMetrics({required this.metrics});
+  final Map<String, Object?> metrics;
+  String value(String key) => metrics[key]?.toString() ?? '—';
+  Widget row(String label, String detail, [double? progress]) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [Expanded(child: Text(label)), Text(detail)]),
+      if (progress != null) ...[const SizedBox(height: 6), LinearProgressIndicator(value: progress.clamp(0.0, 1.0).toDouble())],
+    ]));
+  double? ratio(String numerator, String denominator) {
+    final a = metrics[numerator], b = metrics[denominator];
+    return a is num && b is num && b > 0 ? a / b : null;
+  }
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Text(value('title'), style: Theme.of(context).textTheme.titleMedium),
+    row('正文核验', '${value('bodyChapters')} / ${value('totalChapters')} 章', ratio('bodyChapters', 'totalChapters')),
+    if (metrics['bodyPhase'] == 'transfer')
+      row('文件传输', metrics['receivedBytes'] is num ? '${((metrics['receivedBytes'] as num) / 1048576).toStringAsFixed(2)} MiB' : '等待数据', ratio('receivedBytes', 'totalBytes')),
+    if (metrics['bookEnabled'] == true)
+      row('书评采集（上限）', '${value('bookCollected')} / ${value('bookTarget')} 条', ratio('bookCollected', 'bookTarget')),
+    if (metrics['paragraphEnabled'] == true) ...[
+      row('段评气泡核验', '${value('checkedChapters')} / ${value('totalChapters')} 章', ratio('checkedChapters', 'totalChapters')),
+      row('已采集段评', '${value('paragraphCollected')} 条'),
+    ],
+    row('实际 EPUB 写入', '书评 ${value('writtenBook')} · 段评 ${value('writtenParagraph')}'),
+    if (metrics['requests'] != null) ...[
+      const Divider(),
+      row('网络请求 / 上限', '${value('requests')} / ${value('requestLimit')}'),
+      row('复用缓存页面', value('reusedPages')),
+      row('段落未匹配 / 解析异常', '${value('unresolved')} / ${value('malformed')}'),
+      if (metrics['checkpointFailed'] == true) const Text('部分缓存保存失败'),
+    ],
+    if (metrics['transferMode'] == 'iosBackground') const Text('传输模式：iOS 系统后台 URLSession'),
+    if (metrics['transferMode'] == 'local') const Text('补评模式：复用原文快照，无须重新下载正文'),
+  ]);
 }

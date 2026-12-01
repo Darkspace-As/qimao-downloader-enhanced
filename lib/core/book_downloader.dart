@@ -25,7 +25,8 @@ class BookDownloader {
   final DownloadReviewSource? reviewSource;
   final DownloadContextReviewSource? contextReviewSource;
   final Map<String, String> Function(Book book)? evaluationSource;
-  BookDownloader(this._apiClient, {this.reviewSource, this.evaluationSource, this.contextReviewSource});
+  final void Function(Map<String, Object?>)? onMetrics;
+  BookDownloader(this._apiClient, {this.reviewSource, this.evaluationSource, this.contextReviewSource, this.onMetrics});
 
   // --- 新增: Web平台专用的下载方法 ---
   Future<Uint8List> downloadBookForWeb({
@@ -39,6 +40,7 @@ class BookDownloader {
     try {
       onStatusUpdate('正在获取缓存文件链接...');
       onProgressUpdate(0.0);
+      onMetrics?.call({'bodyPhase': 'transfer'});
       final zipLink = await _apiClient.getCacheZipLink(book.bookId);
 
       // 1. 下载ZIP文件到内存
@@ -47,7 +49,8 @@ class BookDownloader {
         zipLink,
         options: Options(responseType: ResponseType.bytes),
         onReceiveProgress: (received, total) {
-          if (total != -1) {
+          onMetrics?.call({'receivedBytes': received, 'totalBytes': total > 0 ? total : null});
+          if (total > 0) {
             onProgressUpdate((received / total) * 0.4); // 下载占40%进度
           }
           onStatusUpdate(
@@ -63,6 +66,7 @@ class BookDownloader {
       onProgressUpdate(0.5); // 解压完成，进度50%
 
       // 3. 解密章节
+      onMetrics?.call({'bodyPhase': 'decode'});
       onStatusUpdate('正在解密章节...');
       final Map<String, String> decryptedChapters = {};
       int i = 0;
@@ -80,6 +84,9 @@ class BookDownloader {
       }
 
       // 4. 根据格式生成文件内容 (返回 Uint8List)
+      final verified = book.catalog.where((c) => decryptedChapters[c.id]?.trim().isNotEmpty == true).length;
+      onMetrics?.call({'bodyPhase': 'verified', 'bodyChapters': verified});
+      if (verified != book.catalog.length || book.catalog.isEmpty) throw StateError('正文不完整：$verified/${book.catalog.length} 章');
       onStatusUpdate('正在生成文件...');
       Uint8List fileData;
       switch (format) {
@@ -128,15 +135,18 @@ class BookDownloader {
     try {
       onStatusUpdate('正在获取缓存文件链接...');
       onProgressUpdate(0.0);
+      onMetrics?.call({'bodyPhase': 'transfer'});
       final zipLink = await _apiClient.getCacheZipLink(book.bookId);
 
       // 1. 下载ZIP文件
       final zipFilePath = p.join(tempDir.path, '${book.bookId}.zip');
       void received(int received, int total) {
+        onMetrics?.call({'receivedBytes': received, 'totalBytes': total > 0 ? total : null});
         if (total > 0) onProgressUpdate((received / total).clamp(0.0, 1.0).toDouble() * 0.4);
         onStatusUpdate('正在下载缓存文件... ${(received / 1024 / 1024).toStringAsFixed(2)}MB');
       }
       if (IosBookTransfer.supported && Uri.tryParse(zipLink)?.scheme == 'https') {
+        onMetrics?.call({'transferMode': 'iosBackground'});
         onStatusUpdate('正在通过 iOS 系统后台传输正文...');
         await IosBookTransfer.download(zipLink, zipFilePath, received);
       } else {
@@ -168,6 +178,7 @@ class BookDownloader {
       onProgressUpdate(0.5); // 解压完成，进度50%
 
       // 3. 解密章节
+      onMetrics?.call({'bodyPhase': 'decode'});
       onStatusUpdate('正在解密章节...');
       final chapterFiles = await extractDir.list().toList();
       final Map<String, String> decryptedChapters = {};
@@ -184,6 +195,9 @@ class BookDownloader {
       }
 
       // 4. 根据格式生成文件
+      final verified = book.catalog.where((c) => decryptedChapters[c.id]?.trim().isNotEmpty == true).length;
+      onMetrics?.call({'bodyPhase': 'verified', 'bodyChapters': verified});
+      if (verified != book.catalog.length || book.catalog.isEmpty) throw StateError('正文不完整：$verified/${book.catalog.length} 章');
       onStatusUpdate('正在生成文件...');
       switch (format) {
         case DownloadFormat.singleTxt:
@@ -286,6 +300,7 @@ class BookDownloader {
       source: reviewSource, contextSource: contextReviewSource, cover: cover, onStatus: status,
       evaluationFields: evaluationSource?.call(book) ?? const {});
     onWarnings?.call(result.warnings);
+    onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount});
     return result.bytes;
   }
 
@@ -298,6 +313,7 @@ class BookDownloader {
       evaluationFields: evaluationSource?.call(book) ?? const {});
     onWarnings?.call(result.warnings);
     await _writeEpub(path, result.bytes);
+    onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount});
     try {
       await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(book, chapters, options, cover));
     } catch (_) { onWarnings?.call(['正文已保存，但补评快照不可用']); }
@@ -305,10 +321,12 @@ class BookDownloader {
 
   Future<DownloadEpubResult> supplementEpub(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
       void Function(String) status) async {
+    onMetrics?.call({'bodyPhase': 'verified', 'bodyChapters': snapshot.book.catalog.length, 'transferMode': 'local'});
     final result = await prepareDownloadEpub(snapshot.book, snapshot.chapters, options: options,
       source: reviewSource, contextSource: contextReviewSource, cover: snapshot.cover, onStatus: status,
       evaluationFields: evaluationSource?.call(snapshot.book) ?? const {});
     await _writeEpub(path, result.bytes);
+    onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount});
     try {
       await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(snapshot.book, snapshot.chapters, options, snapshot.cover));
     } catch (_) {

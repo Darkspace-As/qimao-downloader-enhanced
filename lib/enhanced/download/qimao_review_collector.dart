@@ -71,7 +71,7 @@ class QimaoReviewCollector {
   QimaoReviewCollector({required this.bookPage, required this.bubbles, required this.paragraphPage,
     this.maxRequests = 100, this.maxPagesPerScope = 10, this.maxRows = 10000, this.maxTextUnits = 2000000,
     this.timeBudget = const Duration(minutes: 3), this.cacheTtl = const Duration(minutes: 10),
-    this.minimumInterval = const Duration(milliseconds: 500), this.isAuthorized, this.useCheckpoints = false}) {
+    this.minimumInterval = const Duration(milliseconds: 500), this.isAuthorized, this.useCheckpoints = false, this.onMetrics}) {
     if (maxRequests < 1 || maxPagesPerScope < 1 || maxRows < 1 || maxTextUnits < 1 ||
         timeBudget <= Duration.zero || cacheTtl < Duration.zero || minimumInterval < Duration.zero) {
       throw ArgumentError('Invalid review collection budget');
@@ -84,6 +84,7 @@ class QimaoReviewCollector {
   final Duration timeBudget, cacheTtl, minimumInterval;
   final Future<bool> Function()? isAuthorized;
   final bool useCheckpoints;
+  final void Function(Map<String, Object?>)? onMetrics;
   bool _active = false, _pauseRequested = false;
   bool get isActive => _active;
   bool get pauseRequested => _pauseRequested;
@@ -117,6 +118,7 @@ class QimaoReviewCollector {
     final key = _key(book, chapters, options);
     final cached = _cache[key];
     if (cached != null && DateTime.now().difference(cached.$1) < cacheTtl) {
+      onMetrics?.call({'reviewPhase': 'cached', 'bookCollected': cached.$2.reviews.where((r) => r.chapterId == null).length, 'paragraphCollected': cached.$2.reviews.where((r) => r.chapterId != null).length, 'requests': 0, 'bookComplete': cached.$2.bookComplete, 'paragraphComplete': cached.$2.paragraphComplete});
       status?.call('使用本次会话已核验的评论缓存');
       return cached.$2;
     }
@@ -139,6 +141,18 @@ class QimaoReviewCollector {
     final bookCursors = <String>{};
     var bookComplete = !options.bookReviews;
     var paragraphComplete = !options.paragraphReviews;
+
+    var bookRows = 0, paragraphRows = 0;
+    void publish({String phase = 'collecting'}) {
+      onMetrics?.call({'reviewPhase': phase, 'bookCollected': bookRows,
+        'paragraphCollected': paragraphRows, 'checkedChapters': checkedChapters,
+        'requests': requests, 'requestLimit': maxRequests, 'reusedPages': reusedPages,
+        'unresolved': unresolvedCount, 'malformed': malformedCount,
+        'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete,
+        'checkpointFailed': checkpointFailed, 'paused': _pauseRequested,
+        'elapsedMs': clock.elapsedMilliseconds});
+    }
+    publish();
 
     Future<Map<String, dynamic>> request(Future<Map<String, dynamic>> Function() read) async {
       if (isAuthorized != null && !await isAuthorized!()) {
@@ -164,6 +178,7 @@ class QimaoReviewCollector {
         throw StateError(stopReason!);
       }
       requests++;
+      publish();
       try {
         return await read().timeout(remaining < const Duration(seconds: 20) ? remaining : const Duration(seconds: 20));
       } catch (_) {
@@ -219,7 +234,9 @@ class QimaoReviewCollector {
           textUnits += units;
           rows.add(review);
           kept++;
+          if (review.chapterId == null) { bookRows++; } else { paragraphRows++; }
         }
+        publish();
         final next = result.$2;
         if (next != null && !seen.add(next)) {
           // Do not persist a cycle as a resumable chain; keep the valid rows
@@ -291,6 +308,7 @@ class QimaoReviewCollector {
             unresolvedCount += mapping.unresolved.length;
           }
           checkedChapters++;
+          publish();
           ReviewDiagnostics.record('bubble.match', {'bookId': book.bookId, 'chapter': i + 1, 'matched': mapping.matches.length, 'unresolved': mapping.unresolved.length});
           for (var j = 0; j < mapping.matches.length; j++) {
             final match = mapping.matches[j];
@@ -353,6 +371,7 @@ class QimaoReviewCollector {
     if (firstFormatIssue != null) note('首次解析异常：$firstFormatIssue');
     if (options.paragraphReviews && !paragraphComplete) note('已核验 $checkedChapters/${book.catalog.length} 章气泡；未保证全量段评');
     ReviewDiagnostics.record('collect.end', {'bookId': book.bookId, 'requests': requests, 'elapsedMs': clock.elapsedMilliseconds, 'checked': checkedChapters, 'bookRows': rows.where((r) => r.chapterId == null).length, 'paragraphRows': rows.where((r) => r.chapterId != null).length, 'malformed': malformedCount, 'unresolved': unresolvedCount, 'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete});
+    publish(phase: _pauseRequested ? 'paused' : 'finished');
     final data = DownloadReviewData(reviews: List.unmodifiable(rows),
       evaluationFields: Map.unmodifiable(evaluation.fields), bookComplete: bookComplete,
       paragraphComplete: paragraphComplete, sourceWarnings: List.unmodifiable(notes));

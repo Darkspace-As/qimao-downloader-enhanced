@@ -52,8 +52,8 @@ import UIKit
             reply(FlutterError(code: "invalid", message: "后台传输参数无效或已有任务", details: nil))
             return
           }
-          let target = URL(fileURLWithPath: path).standardizedFileURL
-          let tempRoot = URL(fileURLWithPath: NSTemporaryDirectory()).standardizedFileURL.path
+          let target = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+          let tempRoot = URL(fileURLWithPath: NSTemporaryDirectory()).standardizedFileURL.resolvingSymlinksInPath().path
           let prefix = tempRoot.hasSuffix("/") ? tempRoot : tempRoot + "/"
           guard target.path.hasPrefix(prefix) else {
             reply(FlutterError(code: "invalid_path", message: "下载目标不在临时目录", details: nil))
@@ -131,6 +131,8 @@ import UIKit
     if error != nil || problem != nil || path == nil {
       transfer.reply(FlutterError(code: "transfer_failed", message: problem ?? "后台正文传输未完成", details: nil))
     } else {
+      // A completed OS-managed transfer can be followed by bounded local processing.
+      if UIApplication.shared.applicationState == .active { beginAssertion() }
       transfer.reply(path)
     }
   }
