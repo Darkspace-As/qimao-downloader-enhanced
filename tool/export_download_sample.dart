@@ -59,7 +59,9 @@ void main(List<String> args) {
   final pixel = EpubIllustration(bytes: fixturePng(120, 80), alt: '原创山水测试插图');
   final customMarker = fixturePng(28, 24, marker: true);
   final reviews = DownloadReviewData(bookComplete: true, paragraphComplete: true,
-    reviews: [first, second, third], images: {second: [pixel]});
+    reviews: [first, second, third], images: {second: [pixel]},
+    evaluationFields: const {'评分': '9.5', '评价人数': '1.3万人评价', '评价评论数': '12590',
+      '好评率（来源值）': '86', '中评率（来源值）': '11', '差评率（来源值）': '3'});
   for (final marker in DownloadReviewMarker.values) {
     final result = buildDownloadEpub(book, {'1': text.join('\n'), '2': '夜空中，星光闪烁。'},
       options: DownloadEpubOptions(marker: marker, preserveVolumes: marker.index.isEven,
