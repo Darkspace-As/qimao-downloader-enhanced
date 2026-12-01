@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 import '../epub3_exporter.dart';
+import '../epub_zip.dart';
 import 'review.dart';
 
 export '../epub3_exporter.dart';
@@ -301,7 +302,7 @@ class ReviewEpubExporter {
       for (final file in output.files) {
         file.lastModTime = exportTime.millisecondsSinceEpoch ~/ 1000;
       }
-      return ReviewEpubResult(Uint8List.fromList(ZipEncoder().encode(output)), warnings);
+      return ReviewEpubResult(encodeEpubZip(output), warnings);
     } catch (error) {
       warnings.add('评论导出失败，已返回未经修改的正文 EPUB：$error');
       return ReviewEpubResult(original, warnings);
