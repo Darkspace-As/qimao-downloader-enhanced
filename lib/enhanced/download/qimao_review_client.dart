@@ -42,6 +42,9 @@ class QimaoReviewClient {
       if (root['errors'] case final Map errors) {
         throw StateError('评论接口 ${errors['code']}：${errors['details']}');
       }
+      if (root['code'] != null && root['code'].toString() != '0') {
+        throw StateError('来源返回非成功状态，停止本次请求');
+      }
       if (root['data'] is! Map<String, dynamic>) throw const FormatException('评论响应缺少 data');
       return root;
     } on DioException {
