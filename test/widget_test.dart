@@ -62,7 +62,8 @@ void main() {
       await tester.tap(find.text('任务管理'));
       await tester.pumpAndSettle();
       expect(find.text('当前任务'), findsOneWidget);
-      await tester.pageBack();
+      expect(find.byType(BackButton), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       await tester.tap(find.text('书籍设置').first);
       await tester.pumpAndSettle();
