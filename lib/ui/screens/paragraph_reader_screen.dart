@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../enhanced/library/reading_state.dart';
 
 import '../../enhanced/reviews/reader_review_index.dart';
 import '../../enhanced/reviews/review.dart';
@@ -9,7 +11,10 @@ class ParagraphReaderScreen extends StatefulWidget {
   final ReviewToolsBody body;
   final List<Review> reviews;
 
-  const ParagraphReaderScreen({super.key, required this.body, required this.reviews});
+  final ReadingState? initialProgress;
+  final Future<void> Function(ReadingState)? onSave;
+  const ParagraphReaderScreen({super.key, required this.body, required this.reviews,
+    this.initialProgress, this.onSave});
 
   @override
   State<ParagraphReaderScreen> createState() => _ParagraphReaderScreenState();
@@ -21,13 +26,97 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
   final Map<String, ScrollController> _controllers = {};
   double _fontSize = 20;
   double _lineHeight = 1.7;
-  bool _settings = false;
+  bool _settings = false, _immersive = false, _showComments = true;
+  String _background = 'system', _font = 'system';
+  final Map<String, double> _bookmarks = {};
+  Timer? _saveTimer;
+  Future<void> _writes = Future.value();
+  String? _saveError;
+  double _initialOffset = 0;
   PageStorageBucket _scrollBucket = PageStorageBucket();
 
   @override
   void initState() {
     super.initState();
+    final saved = widget.initialProgress;
+    if (saved != null) {
+      _chapterId = saved.chapterId;
+      _initialOffset = saved.offset;
+      _fontSize = saved.fontSize;
+      _lineHeight = saved.lineHeight;
+      _background = saved.background;
+      _font = saved.font;
+      _showComments = saved.showComments;
+      _bookmarks.addAll(saved.bookmarks);
+    }
     _refresh();
+  }
+
+  double _offset() {
+    final controller = _controllers[_chapterId];
+    return controller != null && controller.hasClients
+        ? controller.offset.clamp(0.0, 1e9).toDouble() : _initialOffset;
+  }
+
+  Future<void> _saveNow() {
+    _saveTimer?.cancel();
+    final callback = widget.onSave;
+    final chapter = _chapterId;
+    if (callback == null || chapter == null) return Future.value();
+    final snapshot = ReadingState(chapterId: chapter, offset: _offset(),
+      fontSize: _fontSize, lineHeight: _lineHeight, background: _background,
+      font: _font, showComments: _showComments, bookmarks: Map.of(_bookmarks));
+    _writes = _writes.then((_) => callback(snapshot)).then<void>((_) {
+      if (mounted && _saveError != null) setState(() => _saveError = null);
+    }, onError: (Object error, StackTrace stack) {
+      if (mounted) setState(() => _saveError = '阅读进度保存失败：$error');
+    });
+    return _writes;
+  }
+
+  void _scheduleSave() {
+    if (widget.onSave == null) return;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 400), () {
+      unawaited(_saveNow());
+    });
+  }
+
+  void _selectChapter(String chapter, {double? offset}) {
+    if (!widget.body.chapters.containsKey(chapter)) return;
+    _saveTimer?.cancel();
+    setState(() {
+      _chapterId = chapter;
+      _initialOffset = offset ?? 0;
+      if (offset != null) {
+        final old = _controllers.remove(chapter);
+        if (old != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+        }
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final controller = _controllers[chapter];
+      if (offset != null && controller != null && controller.hasClients) {
+        controller.jumpTo(offset.clamp(0.0, controller.position.maxScrollExtent).toDouble());
+      }
+      _scheduleSave();
+    });
+  }
+
+  Future<void> _showBookmarks() async {
+    final selected = await showDialog<String>(context: context, builder: (context) => SimpleDialog(
+      title: const Text('章节书签'),
+      children: [
+        if (_bookmarks.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('暂无书签')),
+        for (final id in _bookmarks.keys.where(widget.body.chapters.containsKey))
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, id),
+            child: Text(_chapterTitle(id))),
+      ],
+    ));
+    if (!mounted || selected == null) return;
+    _selectChapter(selected, offset: _bookmarks[selected]);
   }
 
   void _refresh() {
@@ -47,6 +136,8 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
       _controllers.clear();
       _scrollBucket = PageStorageBucket();
       _chapterId = null;
+      _initialOffset = 0;
+      _bookmarks.clear();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         for (final controller in oldControllers) { controller.dispose(); }
       });
@@ -56,6 +147,7 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
 
   @override
   void dispose() {
+    _saveTimer?.cancel();
     for (final controller in _controllers.values) { controller.dispose(); }
     super.dispose();
   }
@@ -92,22 +184,42 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
     final id = _chapterId;
     final paragraphs = body.chapters[id] ?? const <String>[];
     final chapterReviews = _index.chapter[id] ?? const <Review>[];
+    final colors = Theme.of(context).colorScheme;
+    final background = _background == 'paper' ? const Color(0xFFF6EFDB) : _background == 'dark' ? const Color(0xFF202124) : colors.surface;
+    final foreground = _background == 'paper' ? const Color(0xFF463D2F) : _background == 'dark' ? const Color(0xFFE7E3DE) : colors.onSurface;
     final style = Theme.of(context).textTheme.bodyLarge!.copyWith(
       fontSize: _fontSize, height: _lineHeight,
-      color: Theme.of(context).colorScheme.onSurface,
+      color: foreground,
+      fontFamily: _font == 'system' ? null : _font,
     );
-    return Scaffold(
-      appBar: AppBar(title: Text(body.title?.trim().isNotEmpty == true
+    return PopScope(
+      onPopInvokedWithResult: (didPop, result) { if (didPop) unawaited(_saveNow()); },
+      child: Scaffold(
+      backgroundColor: background,
+      appBar: _immersive ? null : AppBar(title: Text(body.title?.trim().isNotEmpty == true
           ? body.title! : '段评阅读'), actions: [
         IconButton(tooltip: '字号与行高', constraints: const BoxConstraints(
           minWidth: 48, minHeight: 48),
           onPressed: () => setState(() => _settings = !_settings),
           icon: const Icon(Icons.text_fields)),
+        IconButton(tooltip: '书签列表', onPressed: _showBookmarks, icon: const Icon(Icons.bookmarks_outlined)),
+        if (id != null) IconButton(tooltip: _bookmarks.containsKey(id) ? '移除本章书签' : '添加本章书签',
+          onPressed: () {
+            setState(() {
+              if (_bookmarks.containsKey(id)) { _bookmarks.remove(id); } else { _bookmarks[id] = _offset(); }
+            });
+            unawaited(_saveNow());
+          }, icon: Icon(_bookmarks.containsKey(id) ? Icons.bookmark : Icons.bookmark_border)),
+        IconButton(tooltip: '沉浸阅读', onPressed: () => setState(() => _immersive = true), icon: const Icon(Icons.fullscreen)),
       ]),
       body: PageStorage(bucket: _scrollBucket,
         child: SafeArea(child: Column(children: [
         // A bounded, scrollable toolbar also works with large accessibility text.
-        ConstrainedBox(constraints: BoxConstraints(
+        if (_saveError != null) Text(_saveError!, style: TextStyle(color: colors.error)),
+        if (_immersive) Align(alignment: Alignment.centerRight, child: IconButton(
+          tooltip: '退出沉浸阅读', icon: const Icon(Icons.fullscreen_exit),
+          onPressed: () => setState(() => _immersive = false))),
+        if (!_immersive) ConstrainedBox(constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * .38),
           child: SingleChildScrollView(child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -123,7 +235,7 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
                     ),
                   )).toList(),
                   onChanged: (value) {
-                    if (value != null) setState(() => _chapterId = value);
+                    if (value != null) _selectChapter(value);
                   },
                 )),
               Wrap(spacing: 8, children: [
@@ -140,12 +252,25 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
                 Slider(value: _fontSize, min: 14, max: 32, divisions: 18,
                   label: '字号 ${_fontSize.round()}',
                   semanticFormatterCallback: (v) => '字号 ${v.round()}',
-                  onChanged: (v) => setState(() => _fontSize = v)),
+                  onChanged: (v) { setState(() => _fontSize = v); _scheduleSave(); }),
                 Text('行高 ${_lineHeight.toStringAsFixed(1)}'),
                 Slider(value: _lineHeight, min: 1.2, max: 2.4, divisions: 12,
                   label: '行高 ${_lineHeight.toStringAsFixed(1)}',
                   semanticFormatterCallback: (v) => '行高 ${v.toStringAsFixed(1)}',
-                  onChanged: (v) => setState(() => _lineHeight = v)),
+                  onChanged: (v) { setState(() => _lineHeight = v); _scheduleSave(); }),
+                Wrap(spacing: 8, children: [
+                  for (final entry in const {'system':'系统','paper':'纸张','dark':'夜间'}.entries)
+                    ChoiceChip(label: Text(entry.value), selected: _background == entry.key,
+                      onSelected: (_) { setState(() => _background = entry.key); _scheduleSave(); }),
+                ]),
+                Wrap(spacing: 8, children: [
+                  for (final entry in const {'system':'默认字体','serif':'衬线','sans-serif':'无衬线'}.entries)
+                    ChoiceChip(label: Text(entry.value), selected: _font == entry.key,
+                      onSelected: (_) { setState(() => _font = entry.key); _scheduleSave(); }),
+                ]),
+                SwitchListTile(title: const Text('显示段评'), value: _showComments,
+                  onChanged: (value) { setState(() => _showComments = value); _scheduleSave(); }),
+                if (widget.onSave != null) TextButton(onPressed: _saveNow, child: const Text('立即保存进度')),
               ],
             ]),
           )),
@@ -153,11 +278,13 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
         const Divider(height: 1),
         Expanded(child: id == null || paragraphs.isEmpty
           ? const Center(child: Text('本章暂无正文'))
-          : ListView.builder(
+          : NotificationListener<ScrollEndNotification>(
+              onNotification: (notification) { _scheduleSave(); return false; },
+              child: ListView.builder(
               key: PageStorageKey((body.bookId, id)),
               controller: _controllers.putIfAbsent(id,
-                  () => ScrollController()),
-              padding: const EdgeInsets.all(20),
+                  () => ScrollController(initialScrollOffset: _initialOffset)),
+              padding: EdgeInsets.symmetric(vertical: 20, horizontal: MediaQuery.sizeOf(context).width > 760 ? (MediaQuery.sizeOf(context).width - 720) / 2 : 20),
               itemCount: paragraphs.length,
               itemBuilder: (context, i) {
                 final reviews = _index.reviewsAt(id, i);
@@ -165,7 +292,7 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
                 return Padding(padding: const EdgeInsets.only(bottom: 16),
                   child: Text.rich(TextSpan(children: [
                     TextSpan(text: paragraphs[i]),
-                    if (reviews.isNotEmpty)
+                    if (_showComments && reviews.isNotEmpty)
                     WidgetSpan(alignment: PlaceholderAlignment.middle,
                       child: Semantics(button: true, label: label,
                         onTap: () => _showReviews('第 ${i + 1} 段评论', reviews),
@@ -188,9 +315,9 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
                   ]), style: style),
                 );
               },
-            )),
+            ))),
       ]))),
-    );
+    ));
   }
 }
 
