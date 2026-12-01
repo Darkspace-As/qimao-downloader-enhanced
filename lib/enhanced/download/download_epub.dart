@@ -71,11 +71,14 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   final config = options.typography;
   final epub = EpubBook(identifier: book.bookId, title: book.title, author: book.author,
     description: book.intro, coverBytes: options.cover ? cover : null,
+    infoFields: {'书名': book.title, '作者': book.author, '书籍 ID': book.bookId,
+      '章节数': '${book.catalog.length}', if (book.wordsNum > 0) '字数': '${book.wordsNum}',
+      if (book.tags.trim().isNotEmpty) '标签': book.tags},
     chapters: book.catalog.map((c) => EpubChapter(id: c.id, title: c.title,
       content: chapters[c.id]!)).toList());
   final css = Epub3Exporter.stylesheet + config.toCss() + '''
 h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
-.review p, .review-backlink { text-indent: 0; }
+.review p, .review-backlink, .no-indent { text-indent: 0; }
 ''';
   final result = ReviewEpubExporter().export(epub, reviews: selected,
     mode: selected.isEmpty ? ReviewEpubMode.disabled : ReviewEpubMode.groupedFootnotes,
