@@ -158,6 +158,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
       try {
         _epubOptions = await DownloadSettings.load();
         final metadata = await DownloadSettings.loadBookMetadata(book.bookId);
+        _epubOptions = _epubOptions.withBookTags(book.bookId, metadata['titleTags']);
         book = book.copyWith(category: metadata['category'], publishedDate: metadata['publishedDate'], publicationStatus: metadata['publicationStatus']);
       }
       catch (_) {
