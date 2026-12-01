@@ -5,7 +5,8 @@ import 'review_checkpoint_storage_stub.dart' if (dart.library.io) 'review_checkp
 /// One task's bounded, locally stored, validated response pages. Never stores
 /// headers, request parameters, credentials, or arbitrary source fields.
 class ReviewCheckpoint {
-  ReviewCheckpoint(this.key, this.pages);
+  ReviewCheckpoint(this.key, this.pages, this.createdAt);
+  final DateTime createdAt;
   final String key;
   final Map<String, dynamic> pages;
   static const maxBytes = 8 * 1024 * 1024;
@@ -20,16 +21,16 @@ class ReviewCheckpoint {
         final root = jsonDecode(raw);
         if (root is Map<String, dynamic> && root['version'] == 1 && root['key'] == key &&
             root['pages'] is Map<String, dynamic>) {
-          final stamp = DateTime.tryParse(root['savedAt']?.toString() ?? '');
+          final stamp = DateTime.tryParse(root['createdAt']?.toString() ?? '');
           final age = stamp == null ? null : DateTime.now().toUtc().difference(stamp);
           final pages = root['pages'] as Map<String, dynamic>;
           if (age != null && !age.isNegative && age < ttl && pages.length <= maxPages) {
-            return ReviewCheckpoint(key, pages);
+            return ReviewCheckpoint(key, pages, stamp!);
           }
         }
       }
     } catch (_) { /* invalid/unavailable cache is not trusted */ }
-    return ReviewCheckpoint(key, {});
+    return ReviewCheckpoint(key, {}, DateTime.now().toUtc());
   }
   static String pageKey(List<Object?> parts) =>
     sha256.convert(utf8.encode(jsonEncode(parts))).toString();
@@ -64,7 +65,7 @@ class ReviewCheckpoint {
     pages[id] = projected;
     try {
       final encoded = jsonEncode({'version': 1, 'key': key,
-        'savedAt': DateTime.now().toUtc().toIso8601String(), 'pages': pages});
+        'createdAt': createdAt.toIso8601String(), 'savedAt': DateTime.now().toUtc().toIso8601String(), 'pages': pages});
       if (utf8.encode(encoded).length > maxBytes) throw StateError('checkpoint capacity');
       await storage.write(key, encoded);
       return true;

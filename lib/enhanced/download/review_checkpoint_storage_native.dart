@@ -38,7 +38,8 @@ Future<void> write(String key, String value) async {
   final times = <String, DateTime>{};
   for (final entry in entries) { times[entry.path] = await entry.lastModified(); }
   entries.sort((a, b) => times[b.path]!.compareTo(times[a.path]!));
-  for (final entry in entries.skip(4)) { if (entry.path != file.path) await entry.delete(); }
+  final others = entries.where((entry) => entry.path != file.path);
+  for (final entry in others.skip(3)) { await entry.delete(); }
 }
 Future<void> clearAll() async {
   _memory.clear();

@@ -125,6 +125,7 @@ class QimaoReviewCollector {
     var reusedPages = 0;
     var checkpointFailed = false;
     var bookIssue = false;
+    String? stopReason;
     ReviewDiagnostics.record('collect.start', {'bookId': book.bookId, 'chapters': book.catalog.length, 'target': options.bookReviewLimit, 'paragraphLimit': options.paragraphReviewLimit, 'requestLimit': maxRequests});
     var requests = 0;
     var textUnits = 0;
@@ -135,6 +136,7 @@ class QimaoReviewCollector {
     final rows = <Review>[];
     final notes = <String>[];
     var evaluation = const BookEvaluation();
+    final bookCursors = <String>{};
     var bookComplete = !options.bookReviews;
     var paragraphComplete = !options.paragraphReviews;
 
@@ -145,7 +147,8 @@ class QimaoReviewCollector {
       }
       if (_pauseRequested) { stopped = true; throw StateError('已暂停评论收录'); }
       if (stopped || requests >= maxRequests || clock.elapsed >= timeBudget) {
-        throw StateError('评论收录达到本次请求或时间上限');
+        stopReason = requests >= maxRequests ? '达到请求预算' : clock.elapsed >= timeBudget ? '达到时间预算' : '评论收录已停止';
+        throw StateError(stopReason!);
       }
       if (requests > 0) {
         final delay = minimumInterval - (clock.elapsed - lastRequest);
@@ -156,7 +159,10 @@ class QimaoReviewCollector {
         throw StateError('评论收录已暂停或授权已关闭');
       }
       final remaining = timeBudget - clock.elapsed;
-      if (remaining <= Duration.zero) throw StateError('评论收录达到时间上限');
+      if (remaining <= Duration.zero) {
+        stopReason = '达到时间预算';
+        throw StateError(stopReason!);
+      }
       requests++;
       try {
         return await read().timeout(remaining < const Duration(seconds: 20) ? remaining : const Duration(seconds: 20));
@@ -215,7 +221,12 @@ class QimaoReviewCollector {
           kept++;
         }
         final next = result.$2;
-        if (next != null && !seen.add(next)) throw const FormatException('重复分页游标');
+        if (next != null && !seen.add(next)) {
+          // Do not persist a cycle as a resumable chain; keep the valid rows
+          // already obtained this run. Clearing a cycle's task is explicit.
+          note('来源重复分页游标，已停止当前范围');
+          return false;
+        }
         if (!retain || kept >= limit) return true;
         if (next == null) {
           final expected = expectedCount?.call();
@@ -233,7 +244,11 @@ class QimaoReviewCollector {
           () => bookPage(book.bookId, cursor, options.sort),
           (raw) => QimaoReviewImport.book(book.bookId, raw),
           (parsed) => !parsed.cursorInvalid && parsed.skippedRows == 0 &&
-            (parsed.nextId != null || parsed.reviews.isNotEmpty || parsed.evaluation.commentCount == 0));
+            (parsed.nextId != null ? !bookCursors.contains(parsed.nextId) :
+              !options.bookReviews || parsed.reviews.length >= options.bookReviewLimit ||
+              (cursor == null && parsed.evaluation.commentCount != null &&
+                parsed.reviews.length >= parsed.evaluation.commentCount!)));
+        if (parsed.nextId != null) bookCursors.add(parsed.nextId!);
         if (cursor == null) evaluation = parsed.evaluation;
         if (parsed.cursorInvalid) { bookIssue = true; note('书评分页游标格式异常，已保留有效书评'); }
         if (parsed.skippedRows > 0) { bookIssue = true; note('部分书评记录格式异常，已跳过'); }
@@ -246,7 +261,7 @@ class QimaoReviewCollector {
       }
     } catch (_) {
       stopped = true;
-      note('书籍评价请求失败或响应异常，停止后续联网收录');
+      note(_pauseRequested ? '书评收录已暂停' : stopReason ?? '书籍评价请求失败或响应异常，停止后续联网收录');
     }
     if (options.paragraphReviews) {
       paragraphComplete = true;
@@ -281,6 +296,7 @@ class QimaoReviewCollector {
             final match = mapping.matches[j];
             status?.call('段评 ${i + 1}/${book.catalog.length} 章 · ${j + 1}/${mapping.matches.length} 段');
             final limit = match.count < options.paragraphReviewLimit ? match.count : options.paragraphReviewLimit;
+            final paragraphCursors = <String>{};
             try {
             final complete = await collectPages(limit, (cursor) async {
               final parsed = await verifiedPage(['paragraph', chapter.id, match.id, cursor],
@@ -288,7 +304,8 @@ class QimaoReviewCollector {
                 (raw) => QimaoReviewImport.paragraph(book: book, chapterId: chapter.id,
                   paragraphId: match.id, anchor: match.anchor, preferTimeZone: options.sort == ReviewSort.newest, root: raw),
                 (parsed) => !parsed.cursorInvalid && parsed.skippedRows == 0 &&
-                  (parsed.nextId != null || parsed.reviews.length >= limit));
+                  (parsed.nextId != null ? !paragraphCursors.contains(parsed.nextId) : parsed.reviews.length >= limit));
+              if (parsed.nextId != null) paragraphCursors.add(parsed.nextId!);
               if (parsed.cursorInvalid) { paragraphComplete = false; note('部分段评分页游标格式异常'); }
               if (parsed.skippedRows > 0) {
                 malformedCount += parsed.skippedRows;

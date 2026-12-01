@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/enhanced/download/qimao_review_collector.dart';
+import 'package:swiftcat_downloader/enhanced/download/review_checkpoint.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 
 const hash = '0123456789abcdef0123456789abcdef';
@@ -37,6 +38,67 @@ Map<String, dynamic> paragraphPage(String? cursor) => {
 const options = DownloadEpubOptions(authorizedOnlineReviews: true,
   bookReviewLimit: 2, paragraphReviewLimit: 2, allowWithoutReviews: true);
 void main() {
+  test('budget stops network but next explicit run reuses verified pages', () async {
+    await ReviewCheckpoint.clearAll();
+    addTearDown(ReviewCheckpoint.clearAll);
+    final calls = <String>[];
+    QimaoReviewCollector make() => QimaoReviewCollector(useCheckpoints: true,
+      maxRequests: 3, minimumInterval: Duration.zero,
+      bookPage: (_, cursor, _) async { calls.add('book:$cursor'); return bookPage(cursor); },
+      bubbles: (_, _, _) async { calls.add('bubble'); return bubbleResponse([{'p': pid(' 原创正文 '), 'c': 2}]); },
+      paragraphPage: (_, _, _, cursor, _) async { calls.add('paragraph:$cursor'); return paragraphPage(cursor); });
+    final first = await make().collect(book, chapters, options, null);
+    expect(calls, ['book:null', 'book:cursor-1', 'bubble']);
+    expect(first.reviews.length, 2);
+    expect(first.paragraphComplete, isFalse);
+    calls.clear();
+    final second = await make().collect(book, chapters, options, null);
+    expect(calls, ['paragraph:null', 'paragraph:p-next']);
+    expect(second.reviews.length, 4);
+    expect(second.paragraphComplete, isTrue);
+    calls.clear();
+    await make().collect(book, {...chapters, 'c1': 'changed'}, options, null);
+    expect(calls.first, 'book:null');
+  });
+
+  test('cooperative pause preserves first response, explicit resume uses its cursor', () async {
+    await ReviewCheckpoint.clearAll();
+    addTearDown(ReviewCheckpoint.clearAll);
+    final calls = <String>[];
+    late QimaoReviewCollector first;
+    first = QimaoReviewCollector(useCheckpoints: true, minimumInterval: Duration.zero,
+      bookPage: (_, cursor, _) async {
+        calls.add('book:$cursor');
+        first.pause();
+        return bookPage(cursor);
+      },
+      bubbles: (_, _, _) async => throw StateError('unexpected'),
+      paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected'));
+    final partial = await first.collect(book, chapters, options, null);
+    expect(calls, ['book:null']);
+    expect(partial.reviews.single.body, '原创书评一');
+    expect(partial.sourceWarnings.any((v) => v.contains('暂停')), isTrue);
+    expect(first.isActive, isFalse);
+    calls.clear();
+    final second = QimaoReviewCollector(useCheckpoints: true, minimumInterval: Duration.zero,
+      bookPage: (_, cursor, _) async { calls.add('book:$cursor'); return bookPage(cursor); },
+      bubbles: (_, _, _) async => bubbleResponse([]),
+      paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected'));
+    final resumed = await second.collect(book, chapters, options, null);
+    expect(calls, ['book:cursor-1']);
+    expect(resumed.bookComplete, isTrue);
+  });
+
+  test('invalid cursor without reported total cannot mark incomplete book reviews complete', () async {
+    final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
+      bookPage: (_, _, _) async => {'data': {'list': [{'content': '原创'}], 'next_id': []}},
+      bubbles: (_, _, _) async => throw StateError('unexpected'),
+      paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected'));
+    final result = await collector.collect(book, chapters, const DownloadEpubOptions(
+      authorizedOnlineReviews: true, paragraphReviews: false, bookReviewLimit: 20), null);
+    expect(result.reviews.length, 1);
+    expect(result.bookComplete, isFalse);
+  });
   test('raw whitespace and duplicate paragraph IDs do not guess a match', () {
     final result = BubbleMapping.parse('c1', chapters['c1']!, bubbleResponse([
       {'p': pid(' 原创正文 '), 'c': 2},
