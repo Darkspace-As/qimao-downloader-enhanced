@@ -14,6 +14,7 @@ import '../../core/book_downloader.dart';
 import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/chapter_selection.dart';
+import 'download_epub_dialog.dart';
 import '../../models/book.dart';
 import '../../providers/book_provider.dart';
 
@@ -73,10 +74,12 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     var advanced = false;
     String? error;
     final epub = _selectedFormat == DownloadFormat.epub;
-    final unavailable = epub && _epubOptions.wantsReviews && ref.read(downloadReviewSourceProvider) == null;
+    final sourceAvailable = ref.read(downloadReviewSourceProvider) != null;
     var partial = false;
     return showModalBottomSheet<Book>(context: context, isScrollControlled: true, useSafeArea: true,
-      builder: (context) => StatefulBuilder(builder: (context, update) => Padding(
+      builder: (context) => StatefulBuilder(builder: (context, update) {
+      final unavailable = epub && _epubOptions.wantsReviews && !sourceAvailable;
+      return Padding(
         padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
         child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('下载任务', style: Theme.of(context).textTheme.titleLarge),
@@ -93,6 +96,17 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
             TextFormField(initialValue: last, onChanged: (v) => last = v, keyboardType: TextInputType.number,
               decoration: const InputDecoration(labelText: '结束章序号')),
             if (epub) ...[
+              const SizedBox(height: 12),
+              const Text('本次 EPUB 设置（不修改默认值）'),
+              Wrap(spacing: 8, runSpacing: 6, children: [
+                for (final item in [('title', '扉页'), ('layout', '排版'), ('content', '收录'), ('marker', '气泡')])
+                  OutlinedButton(onPressed: () async {
+                    final options = await showDownloadEpubOptions(context, _epubOptions,
+                      sourceAvailable: sourceAvailable, section: item.$1, book: book);
+                    if (!context.mounted || options == null) return;
+                    update(() { _epubOptions = options; partial = false; });
+                  }, child: Text(item.$2)),
+              ]),
               const SizedBox(height: 12),
               const Text('本书资料 · 可留空（显示未知）'),
               TextFormField(initialValue: category, maxLength: 80, onChanged: (v) => category = v,
@@ -117,7 +131,8 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
             } catch (_) { update(() => error = '章节范围无效'); }
           }, child: const Text('开始下载')),
         ])),
-      )));
+      );
+      }));
   }
 
   Future<void> _startDownload(Book book) async {
