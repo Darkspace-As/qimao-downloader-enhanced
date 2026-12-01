@@ -30,6 +30,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -123,6 +125,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -264,3 +268,63 @@ jobs:
         with:
           name: linux-build-arm64
           path: build/linux/arm64/release/bundle/ # Arm64 的输出路径
+  # One explicitly requested RC2 release; never publish from fork PRs,
+  # other branches, other PRs, failed validation or failed iOS packaging.
+  publish_rc2:
+    name: Publish v3.0.0-rc.2 unsigned IPA
+    needs: [validation, build_ios]
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 1 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dev/v1.1.1-stabilization' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-unsigned-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: release-assets
+      - name: Verify exact source and checksum, publish one immutable prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          tag=v3.0.0-rc.2
+          cd release-assets
+          sha256sum -c SHA256SUMS
+          python3 - <<'PY'
+          import os, json, pathlib, hashlib, zipfile
+          p = pathlib.Path("qimao-ios-unsigned.ipa")
+          m = json.loads(pathlib.Path("manifest.json").read_text())
+          assert m["commit"] == os.environ["HEAD_SHA"], "Source commit mismatch"
+          assert m["bytes"] == p.stat().st_size
+          assert m["sha256"] == hashlib.sha256(p.read_bytes()).hexdigest()
+          assert m["status"] == "unsigned-candidate"
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              assert "Payload/Runner.app/Info.plist" in z.namelist()
+          PY
+          current=$(gh api "repos/$GH_REPO/git/ref/heads/dev/v1.1.1-stabilization" --jq .object.sha)
+          test "$current" = "$HEAD_SHA" || { echo "Branch advanced; refusing stale publication"; exit 1; }
+          if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace it."
+            exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "Tag already exists; refusing to reuse it."
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          ## EPUB First · UI 重构候选版
+          - 单页固定版式扉页，缩小字号及三栏元信息，缺失日期显示未知。
+          - 独立书籍设置与可视化气泡预览，任务管理移入工作台。
+          - 默认下载配置、本书资料、历史筛选、打开、另存与独立删除。
+          - 自动化测试、EPUBCheck、iOS 编译及 IPA 封装必须通过后才能发布。
+          
+          **预发行版：** IPA 未签名，需自行合法签名安装；尚未进行本版真机验收。混合固定版式依赖阅读器支持，真实在线书评、段评与插图来源尚未接通。版本标签为候选发行编号，包内版本以 manifest.json 为准。
+          EOF
+          gh release create "$tag" qimao-ios-unsigned.ipa SHA256SUMS manifest.json \
+            --repo "$GH_REPO" --target "$HEAD_SHA" --prerelease --latest=false \
+            --title "v3.0.0-rc.2 | EPUB First · UI 优化版" --notes-file notes.md
+          gh release view "$tag" --repo "$GH_REPO" --json url,isPrerelease,assets
