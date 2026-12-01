@@ -1,46 +1,38 @@
-// lib/ui/screens/home_screen.dart
+// SSLA v1.0 or later; non-commercial. Updated 2026-12-01.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:flutter/gestures.dart';
-import '../../providers/book_provider.dart';
-import '../../providers/theme_provider.dart';
-import '../../providers/search_provider.dart';
-import '../widgets/book_detail_view.dart';
-import '../widgets/responsive_layout.dart';
-import '../widgets/status_bar.dart';
-import '../widgets/search_result_view.dart';
+
 import '../../globals.dart';
+import '../../providers/book_provider.dart';
+import '../../providers/search_provider.dart';
+import '../../providers/theme_provider.dart';
+import '../widgets/book_detail_view.dart';
+import '../widgets/search_result_view.dart';
+import '../widgets/status_bar.dart';
 import 'enhanced_export_screen.dart';
 import 'review_tools_screen.dart';
 
 String? _parseBookIdInput(String input) {
-  // 预编译正则表达式以提高效率
-  final pureDigitsRegex = RegExp(r'^\d+$');
-  final qimaoUrlRegex = RegExp(r'www\.qimao\.com/shuku/(\d+)');
-  final wtzwUrlRegex = RegExp(r'app-share\.wtzw\.com/article-detail/(\d+)');
-
-  // 1. 检查是否为纯数字
-  if (pureDigitsRegex.hasMatch(input)) {
-    return input;
-  }
-
-  // 2. 检查是否为七猫网站链接
-  RegExpMatch? qimaoMatch = qimaoUrlRegex.firstMatch(input);
-  if (qimaoMatch != null) {
-    // group(0)是整个匹配，group(1)是第一个括号内的捕获组
-    return qimaoMatch.group(1);
-  }
-
-  // 3. 检查是否为分享链接
-  RegExpMatch? wtzwMatch = wtzwUrlRegex.firstMatch(input);
-  if (wtzwMatch != null) {
-    return wtzwMatch.group(1);
-  }
-
-  // 4. 如果都不是，返回 null
-  return null;
+  if (RegExp(r'^\d+$').hasMatch(input)) return input;
+  final uri = Uri.tryParse(input);
+  if (uri == null || !['http', 'https'].contains(uri.scheme)) return null;
+  final pattern = switch (uri.host.toLowerCase()) {
+    'www.qimao.com' => RegExp(r'^/shuku/(\d+)/?$'),
+    'app-share.wtzw.com' => RegExp(r'^/article-detail/(\d+)/?$'),
+    _ => null,
+  };
+  return pattern?.firstMatch(uri.path)?.group(1);
 }
+
+const _labels = ['发现', '工作台', '任务', '设置'];
+const _icons = [
+  Icons.explore_outlined, Icons.library_books_outlined,
+  Icons.task_alt_outlined, Icons.settings_outlined,
+];
+const _selectedIcons = [
+  Icons.explore, Icons.library_books, Icons.task_alt, Icons.settings,
+];
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -51,6 +43,8 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final searchController = TextEditingController();
+  final _detailKey = GlobalKey();
+  int _page = 0;
 
   @override
   void dispose() {
@@ -58,212 +52,315 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     super.dispose();
   }
 
+  void _select(int index) {
+    FocusScope.of(context).unfocus();
+    setState(() => _page = index);
+  }
+
+  void _performSearch() {
+    final input = searchController.text.trim();
+    if (input.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text('请输入小说ID、链接或关键词'),
+      ));
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final id = _parseBookIdInput(input);
+    if (id != null) {
+      searchController.text = id;
+      ref.read(searchKeywordProvider.notifier).state = '';
+      ref.read(searchProvider.notifier).clearSearch();
+      ref.read(selectedBookIdProvider.notifier).state = id;
+      ref.read(bookProvider.notifier).fetchBook(id);
+    } else {
+      ref.read(searchKeywordProvider.notifier).state = input;
+      ref.read(searchProvider.notifier).searchBooks(input);
+    }
+  }
+
+  void _openExport() => Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => const EnhancedExportScreen()),
+  );
+
+  void _openReviews() => Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => const ReviewToolsScreen()),
+  );
+
+  Widget _searchField() => TextField(
+    controller: searchController,
+    textInputAction: TextInputAction.search,
+    onSubmitted: (_) => _performSearch(),
+    decoration: InputDecoration(
+      labelText: '搜索',
+      hintText: '输入小说ID、链接或关键词',
+      prefixIcon: const Icon(Icons.search),
+      suffixIcon: IconButton(
+        tooltip: '开始搜索',
+        onPressed: _performSearch,
+        icon: const Icon(Icons.arrow_forward),
+      ),
+    ),
+  );
+
+  Widget _discover() {
+    final state = ref.watch(searchProvider);
+    final keyword = ref.watch(searchKeywordProvider);
+    final hasResults = state.isLoading || state.error != null ||
+        state.searchResults.isNotEmpty || keyword.isNotEmpty;
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('发现下一本书', style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 8),
+        const Text('搜索书籍，或在工作台整理有权使用的本地资料。'),
+        const SizedBox(height: 20),
+        _searchField(),
+      ],
+    );
+    return LayoutBuilder(builder: (context, constraints) {
+      if (constraints.maxWidth >= 720) {
+        return Padding(
+          padding: const EdgeInsets.all(24),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: Column(children: [
+              header,
+              const SizedBox(height: 16),
+              const Expanded(child: Card(child: SearchResultView())),
+            ])),
+            const SizedBox(width: 20),
+            Expanded(flex: 2, child: SingleChildScrollView(
+              child: Card(child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: BookDetailView(key: _detailKey),
+              )),
+            )),
+          ]),
+        );
+      }
+      return ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          header,
+          if (hasResults) ...[
+            const SizedBox(height: 16),
+            SizedBox(height: 300, child: Card(child: SearchResultView(
+              onResultSelected: () {
+                final detail = _detailKey.currentContext;
+                if (detail != null) {
+                  Scrollable.ensureVisible(detail, duration: const Duration(milliseconds: 250));
+                }
+              },
+            ))),
+          ],
+          const SizedBox(height: 20),
+          Card(child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: BookDetailView(key: _detailKey),
+          )),
+        ],
+      );
+    });
+  }
+
+  Widget _workspace() => ListView(
+    padding: const EdgeInsets.all(24),
+    children: [
+      const _SectionHeading(title: '阅读工作台', subtitle: '本地导入、阅读、评论与电子书导出'),
+      _ToolCard(icon: Icons.menu_book_outlined, title: '高级离线导出',
+        subtitle: 'TXT / EPUB3 · 排版 · 封面', onTap: _openExport),
+      const SizedBox(height: 12),
+      _ToolCard(icon: Icons.comment_outlined, title: '独立评论工具',
+        subtitle: '导入正文和评论 JSON，进入段评阅读器', onTap: _openReviews),
+      const SizedBox(height: 12),
+      const Card(child: ListTile(
+        leading: Icon(Icons.shelves),
+        title: Text('我的书库'),
+        subtitle: Text('持久化书库将在后续版本实现；当前可从评论工具导入正文阅读。'),
+      )),
+    ],
+  );
+
+  Widget _tasks() {
+    final state = ref.watch(downloadProvider);
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const _SectionHeading(title: '任务中心', subtitle: '查看当前任务的实时状态'),
+        Card(child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('当前任务', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            Text(state.status),
+            if (state.isDownloading) ...[
+              const SizedBox(height: 12),
+              LinearProgressIndicator(value: state.progress.clamp(0.0, 1.0).toDouble()),
+            ],
+          ]),
+        )),
+        const SizedBox(height: 16),
+        const Text('当前仅展示原有单任务状态。任务队列、暂停、恢复和历史记录将在后续版本实现。'),
+      ],
+    );
+  }
+
+  Widget _settings() {
+    final mode = ref.watch(themeProvider);
+    final palette = ref.watch(paletteProvider);
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const _SectionHeading(title: '设置', subtitle: '外观与应用信息'),
+        Card(child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('显示模式', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final option in ThemeMode.values)
+                ChoiceChip(
+                  label: Text(switch (option) {
+                    ThemeMode.system => '跟随系统',
+                    ThemeMode.light => '浅色',
+                    ThemeMode.dark => '深色',
+                  }),
+                  selected: mode == option,
+                  onSelected: (_) => ref.read(themeProvider.notifier).setMode(option),
+                ),
+            ]),
+            const SizedBox(height: 24),
+            Text('主题配色', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final option in AppPalette.values)
+                ChoiceChip(
+                  avatar: CircleAvatar(backgroundColor: option.seed),
+                  label: Text(option.label),
+                  selected: palette == option,
+                  onSelected: (_) => ref.read(paletteProvider.notifier).state = option,
+                ),
+            ]),
+            const SizedBox(height: 12),
+            const Text('外观设置当前仅在应用会话内保留。'),
+          ]),
+        )),
+        const SizedBox(height: 16),
+        Card(child: Column(children: [
+          ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: const Text('关于灵猫'),
+            subtitle: Text(globalPackageInfo?.version ?? '开发候选'),
+            onTap: () => showAboutDialog(
+              context: context,
+              applicationName: '灵猫小说下载器',
+              applicationVersion: globalPackageInfo?.version,
+              applicationIcon: Image.asset('assets/logo.png', width: 48),
+              applicationLegalese: '© 2025 StarEdge Studio\nSSLA 1.0 · 仅限非商业用途',
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.code),
+            title: const Text('项目源码'),
+            onTap: () => _openLink('https://github.com/Darkspace-As/qimao-downloader-enhanced'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.description_outlined),
+            title: const Text('上游项目与许可'),
+            onTap: () => _openLink('https://github.com/shing-yu/swiftcat-downloader'),
+          ),
+        ])),
+      ],
+    );
+  }
+
+  Future<void> _openLink(String url) async {
+    try {
+      if (await launchUrl(Uri.parse(url))) return;
+    } catch (_) {
+      // Keep failures visible to the user.
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('无法打开链接')));
+  }
+
   @override
   Widget build(BuildContext context) {
-
-    ref.listen<SearchState>(searchProvider, (previous, next) {
-      final isMobile = MediaQuery.of(context).size.width < 600;
-      if (mounted && isMobile && (previous?.isLoading ?? false) && !next.isLoading && ModalRoute.of(context)?.isCurrent == true) {
-        showDialog(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('搜索结果'),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: SearchResultView(
-                onResultSelected: () {
-                  Navigator.of(dialogContext).pop();
-                },
-              ),
-            ),
-            actions: [
-              TextButton(
-                child: const Text('关闭'),
-                onPressed: () => Navigator.of(dialogContext).pop(),
-              ),
-            ],
-          ),
-        );
-      }
-    });
-
-    // --- 核心修改点: 重构 performSearch 方法 ---
-    void performSearch() {
-      final rawInput = searchController.text.trim();
-      if (rawInput.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(behavior: SnackBarBehavior.floating, content: Text('请输入小说ID、链接或关键词')),
-        );
-        return;
-      }
-
-      final String? parsedId = _parseBookIdInput(rawInput);
-
-      if (parsedId != null) {
-        if (parsedId != rawInput) {
-          searchController.text = parsedId;
-        }
-        ref.read(bookProvider.notifier).fetchBook(parsedId);
-        ref.read(searchProvider.notifier).clearSearch();
-      } else {
-        ref.read(searchKeywordProvider.notifier).state = rawInput;
-        ref.read(searchProvider.notifier).searchBooks(rawInput);
-      }
-    }
-
-    // --- 修改点 4: 增大输入框圆角 ---
-    final searchBar = Padding(
-      padding: const EdgeInsets.all(16.0),
-      child: TextField(
-        controller: searchController,
-        decoration: InputDecoration(
-          labelText: '搜索',
-          hintText: '输入小说ID、链接或关键词',
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(24.0),
-          ),
-          suffixIcon: IconButton(
-            icon: const Icon(Icons.search),
-            onPressed: performSearch,
-          ),
-        ),
-        onSubmitted: (_) => performSearch(),
-      ),
-    );
-
-    final Brightness currentBrightness = Theme.of(context).brightness;
-
+    final wide = MediaQuery.sizeOf(context).width >= 800;
+    final pages = IndexedStack(index: _page, children: [
+      _discover(), _workspace(), _tasks(), _settings(),
+    ]);
     return Scaffold(
       appBar: AppBar(
         title: const Text('灵猫小说下载器'),
-        elevation: 2,
-        // --- 修改点 2: 添加“关于”按钮 ---
         actions: [
-          IconButton(
-            icon: const Icon(Icons.comment_outlined),
-            tooltip: '独立评论工具',
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => const ReviewToolsScreen(),
-            )),
-          ),
-          IconButton(
-            icon: const Icon(Icons.menu_book_outlined),
-            tooltip: '高级离线导出',
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => const EnhancedExportScreen(),
-            )),
-          ),
-          IconButton(
-            // 根据当前主题模式显示不同的图标
-            icon: Icon(
-                currentBrightness == Brightness.dark
-                    ? Icons.light_mode_outlined // 在暗色模式下显示太阳
-                    : Icons.dark_mode_outlined  // 在亮色/系统模式下显示月亮
-            ),
-            tooltip: '切换模式',
-            onPressed: () {
-              // 调用 Notifier 中的方法来切换主题
-              // 这里使用 ref.read 是因为我们不需要在按钮按下时重建这个小部件
-              ref.read(themeProvider.notifier).toggleTheme(currentBrightness);
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.info_outline),
-            tooltip: '关于',
-            onPressed: () {
-              showAboutDialog(
-                context: context,
-                applicationName: '灵猫小说下载器 flutter',
-                applicationVersion: 'v${globalPackageInfo?.version} (build ${globalPackageInfo?.buildNumber})',
-                applicationIcon: Image.asset('assets/logo.png', width: 35, height: 35),
-                applicationLegalese: '© 2025 StarEdge Studio\n基于原Python项目重构',
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: RichText(
-                      textAlign: TextAlign.center, // 文本居中
-                      text: TextSpan(
-                        style: Theme.of(context).textTheme.bodyMedium,
-                        children: <TextSpan>[
-                          const TextSpan(text: 'flutter版本是技术测试版本\n'),
-                          const TextSpan(text: '此应用为学习和技术演示目的而创建\n基于 '),
-                          TextSpan(
-                            text: 'SSLA 1.0',
-                            style: const TextStyle(
-                              color: Colors.blue,
-                            ),
-                            recognizer: TapGestureRecognizer()
-                              ..onTap = () {
-                                // 在此处替换为您要打开的SSLA 1.0许可的URL
-                                launchUrl(Uri.parse('https://staredges.cn/ssla-1.0/'));
-                              },
-                          ),
-                          const TextSpan(text: ' 许可发布\n禁止用于商业用途或盈利性活动\n'),
-                          const TextSpan(text: '本软件免费提供，谨防上当受骗\n'),
-                          TextSpan(
-                            text: '源代码仓库',
-                            style: const TextStyle(color: Colors.blue),
-                            recognizer: TapGestureRecognizer()
-                              ..onTap = () {
-                                // 在此处替换为您的GitHub仓库URL
-                                launchUrl(Uri.parse('https://github.com/shing-yu/swiftcat-downloader-flutter'));
-                              },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
+          IconButton(tooltip: '高级离线导出', onPressed: _openExport,
+            icon: const Icon(Icons.menu_book_outlined)),
+          IconButton(tooltip: '独立评论工具', onPressed: _openReviews,
+            icon: const Icon(Icons.comment_outlined)),
         ],
       ),
-      body: Column(
-        children: [
-          Expanded(
-            // --- 修改点 1: 优化桌面布局 ---
-            child: ResponsiveLayout(
-              // 移动端布局：搜索框和详情视图垂直排列
-              mobileBody: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    searchBar,
-                    const BookDetailView(),
-                  ],
-                ),
-              ),
-              // 桌面端布局：左右分栏
-              desktopBody: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 左侧栏
-                  Expanded(
-                    flex: 2,
-                    child: Column(
-                      children: [
-                        searchBar,
-                        const Expanded(
-                          child: SearchResultView(),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const VerticalDivider(width: 1, thickness: 1),
-                  // 右侧栏
-                  Expanded(
-                    flex: 3,
-                    child: SingleChildScrollView( // 保证右侧内容过多时可以滚动
-                      child: const BookDetailView(),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+      body: SafeArea(child: Row(children: [
+        if (wide) ...[
+          NavigationRail(
+            selectedIndex: _page,
+            onDestinationSelected: _select,
+            labelType: NavigationRailLabelType.all,
+            destinations: [
+              for (var i = 0; i < _labels.length; i++)
+                NavigationRailDestination(icon: Icon(_icons[i]),
+                  selectedIcon: Icon(_selectedIcons[i]), label: Text(_labels[i])),
+            ],
           ),
+          const VerticalDivider(width: 1),
+        ],
+        Expanded(child: Column(children: [
+          Expanded(child: pages),
           const StatusBar(),
+        ])),
+      ])),
+      bottomNavigationBar: wide ? null : NavigationBar(
+        selectedIndex: _page,
+        onDestinationSelected: _select,
+        destinations: [
+          for (var i = 0; i < _labels.length; i++)
+            NavigationDestination(icon: Icon(_icons[i]),
+              selectedIcon: Icon(_selectedIcons[i]), label: _labels[i]),
         ],
       ),
     );
   }
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.title, required this.subtitle});
+  final String title;
+  final String subtitle;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 20),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(title, style: Theme.of(context).textTheme.headlineSmall),
+      const SizedBox(height: 8),
+      Text(subtitle),
+    ]),
+  );
+}
+
+class _ToolCard extends StatelessWidget {
+  const _ToolCard({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Card(child: ListTile(
+    contentPadding: const EdgeInsets.all(16),
+    leading: Icon(icon),
+    title: Text(title),
+    subtitle: Text(subtitle),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: onTap,
+  ));
 }
