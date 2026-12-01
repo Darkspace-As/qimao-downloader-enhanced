@@ -5,6 +5,10 @@ import 'package:file_picker/file_picker.dart';
 import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/epub_configuration.dart';
 
+Widget _titleField(String label, String text, ValueChanged<String> onChanged) =>
+  TextFormField(key: ValueKey(label), initialValue: text, maxLength: 500, maxLines: 2,
+    decoration: InputDecoration(labelText: label, counterText: ''), onChanged: onChanged);
+
 Color _color(String value) => Color(int.parse('ff${value.substring(1)}', radix: 16));
 Widget _slider(String label, double value, double min, double max, int divisions, ValueChanged<double> onChanged) => Column(
   crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -33,6 +37,26 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     var markerScale = initial.markerScale;
     var customMarker = initial.customMarkerBase64;
     var illustrations = initial.illustrations;
+    final initialTitle = initial.titlePage;
+    var titleEnabled = initialTitle.enabled;
+    var titleStyle = initialTitle.style;
+    var titlePlatform = initialTitle.showPlatform;
+    var titleCover = initialTitle.showCover;
+    var titleMetadata = initialTitle.showMetadata;
+    var titleContents = initialTitle.showInContents;
+    var titleMessage = initialTitle.showMessage;
+    var titleFooter = initialTitle.showFooter;
+    var platform = initialTitle.platform;
+    var message = initialTitle.message;
+    var signature = initialTitle.signature;
+    var footer1 = initialTitle.footer1;
+    var footer2 = initialTitle.footer2;
+    EpubTitlePageOptions titleOptions() => EpubTitlePageOptions(
+      enabled: titleEnabled, style: titleStyle, showPlatform: titlePlatform,
+      showCover: titleCover, showMetadata: titleMetadata, showInContents: titleContents,
+      showMessage: titleMessage, showFooter: titleFooter, platform: platform,
+      message: message, signature: signature, footer1: footer1, footer2: footer2);
+
     String? imageError;
     bool picking = false;
     return showDialog<DownloadEpubOptions>(context: context, builder: (context) =>
@@ -60,6 +84,42 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               ChoiceChip(label: Text(item == 'start' ? '左对齐' : item == 'justify' ? '两端对齐' : '居中'),
                 selected: alignment == item, onSelected: (_) => update(() => alignment = item))]),
           ],
+          const Divider(),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('封面前加入扉页'),
+            subtitle: const Text('独立书籍展示页，位于正式封面之前'),
+            value: titleEnabled, onChanged: (v) => update(() => titleEnabled = v)),
+          if (titleEnabled) ...[
+            Wrap(spacing: 8, children: [for (final item in TitlePageStyle.values)
+              ChoiceChip(label: Text(switch (item) {
+                TitlePageStyle.classic => '参考图风格',
+                TitlePageStyle.simple => '简洁',
+                TitlePageStyle.minimal => '极简',
+              }), selected: titleStyle == item, onSelected: (_) => update(() => titleStyle = item))]),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('显示平台文字标签'),
+              value: titlePlatform, onChanged: (v) => update(() => titlePlatform = v)),
+            if (titlePlatform) _titleField('平台名称', platform, (v) => update(() => platform = v)),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('显示扉页封面'),
+              value: titleCover, onChanged: (v) => update(() => titleCover = v)),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('显示真实书籍信息'),
+              subtitle: const Text('未知类型、上架日期、连载状态不编造'),
+              value: titleMetadata, onChanged: (v) => update(() => titleMetadata = v)),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('目录显示扉页'),
+              value: titleContents, onChanged: (v) => update(() => titleContents = v)),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('显示中间导语与署名'),
+              value: titleMessage, onChanged: (v) => update(() => titleMessage = v)),
+            if (titleMessage) ...[
+              _titleField('中间导语', message, (v) => update(() => message = v)),
+              _titleField('署名', signature, (v) => update(() => signature = v)),
+            ],
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('显示底部说明'),
+              value: titleFooter, onChanged: (v) => update(() => titleFooter = v)),
+            if (titleFooter) ...[
+              _titleField('底部第一行', footer1, (v) => update(() => footer1 = v)),
+              _titleField('底部第二行', footer2, (v) => update(() => footer2 = v)),
+            ],
+            const Text('可使用 {title}、{author} 自动替换；留空则隐藏。请勿冒称未经授权的官方发行或作者留言。'),
+          ],
+          const Divider(),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('包含正文插图'),
             value: illustrations, onChanged: (v) => update(() => illustrations = v)),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('包含封面'),
@@ -167,7 +227,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               cover: cover, commentImages: commentImages, allowWithoutReviews: allowWithoutReviews,
               bookReviewLimit: bookReviewLimit, paragraphReviewLimit: paragraphReviewLimit, sort: sort,
               markerColor: markerColor, markerScale: markerScale, customMarkerBase64: customMarker,
-              illustrations: illustrations, customTypography: EpubConfiguration(fontSize: fontSize,
+              illustrations: illustrations, titlePage: titleOptions(), customTypography: EpubConfiguration(fontSize: fontSize,
                 lineHeight: lineHeight, paragraphSpacing: spacing, textIndent: indent, alignment: alignment,
                 marginTop: margin, marginBottom: margin, marginLeft: margin, marginRight: margin))),
             child: Text(settingsOnly ? '保存默认设置' : '确认下载')),
