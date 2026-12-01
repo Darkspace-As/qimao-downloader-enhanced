@@ -173,8 +173,11 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
   }
 }
 
+// Override only with a verified, authorized review source. Null means unsupported.
+final downloadReviewSourceProvider = Provider<DownloadReviewSource?>((ref) => null);
+
 final downloadProvider =
     StateNotifierProvider<DownloadNotifier, DownloadState>((ref) {
   final apiClient = ref.watch(apiClientProvider);
-  return DownloadNotifier(BookDownloader(apiClient));
+  return DownloadNotifier(BookDownloader(apiClient, reviewSource: ref.watch(downloadReviewSourceProvider)));
 });
