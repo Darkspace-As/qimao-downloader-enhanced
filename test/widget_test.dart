@@ -4,10 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/main.dart';
 import 'package:swiftcat_downloader/providers/theme_provider.dart';
+import 'package:swiftcat_downloader/providers/book_provider.dart';
 
 void main() {
   testWidgets('Home exposes offline tools without network requests', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: MyApp()));
+    await tester.pumpWidget(ProviderScope(overrides: [downloadHistoryLoaderProvider.overrideWithValue(() async => [])], child: const MyApp()));
     await tester.pumpAndSettle();
 
     expect(find.text('灵猫小说下载器'), findsOneWidget);
@@ -18,7 +19,7 @@ void main() {
   });
 
   testWidgets('Search draft survives a theme change', (tester) async {
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: [downloadHistoryLoaderProvider.overrideWithValue(() async => [])]);
     addTearDown(container.dispose);
     await tester.pumpWidget(
       UncontrolledProviderScope(container: container, child: const MyApp()),
@@ -35,7 +36,7 @@ void main() {
   });
 
   testWidgets('Empty search shows validation rather than a request', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: MyApp()));
+    await tester.pumpWidget(ProviderScope(overrides: [downloadHistoryLoaderProvider.overrideWithValue(() async => [])], child: const MyApp()));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('开始搜索'));
     await tester.pump();
@@ -47,7 +48,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = Size(width, 844);
       addTearDown(tester.view.reset);
-      final container = ProviderContainer();
+      final container = ProviderContainer(overrides: [downloadHistoryLoaderProvider.overrideWithValue(() async => [])]);
       addTearDown(container.dispose);
       await tester.pumpWidget(UncontrolledProviderScope(
         container: container, child: const MyApp(),
