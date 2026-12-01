@@ -188,7 +188,7 @@ a { text-decoration: none; }
       if (titlePage.showInContents) {
         links.add(_element('li', {}, [_element('a', {'href': 'title-page.xhtml'}, [XmlText('扉页')])]));
       }
-      addText('EPUB/styles/title-page.css', _titlePageCss);
+      addText('EPUB/styles/title-page.css', _titlePageCss(titlePage.layout));
       addText('EPUB/title-page.xhtml', _buildTitlePage(book, titlePage, imagePath));
     }
     if (imagePath != null && (book.includeCoverPage || (titleEnabled && titlePage.showCover))) {
@@ -344,18 +344,10 @@ a { text-decoration: none; }
 
   static String _buildTitlePage(EpubBook book, EpubTitlePageOptions options, String? imagePath) {
     String render(String text) => options.render(text, title: book.title, author: book.author);
-    String fit(String text, int max) {
-      final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-      final chars = flat.runes.toList();
-      return chars.length <= max ? flat : '${String.fromCharCodes(chars.take(max - 1))}…';
-    }
+    final layout = options.layout;
     XmlElement paragraph(String text, String css) {
       _validateXml(text, 'title page');
-      final max = switch (css) {
-        'meta-value' => 20, 'platform-label' => 28, 'author' => 35,
-        'message-text' => 100, 'signature' => 40, 'footer-line' => 52, _ => 48,
-      };
-      return _element('p', {'class': css}, [XmlText(fit(text, max))]);
+      return _element('p', {'class': css}, [XmlText(layout.fit(text, css))]);
     }
     final fields = book.titlePageMetadata.entries.where((e) => e.value.trim().isNotEmpty).toList();
     return _page(book, '扉页', [
@@ -364,7 +356,7 @@ a { text-decoration: none; }
           _element('div', {'class': 'platform'}, [paragraph(render(options.platform), 'platform-label')]),
         if (options.showCover && imagePath != null)
           _element('div', {'class': 'title-cover'}, [_element('img', {'src': imagePath, 'alt': book.title})]),
-        _element('h1', {}, [XmlText(fit(book.title, 36))]),
+        _element('h1', {}, [XmlText(layout.fit(book.title, 'title'))]),
         paragraph(book.author, 'author'),
         if (options.showMetadata && fields.isNotEmpty)
           _element('div', {'class': 'metadata'}, [
@@ -391,27 +383,27 @@ a { text-decoration: none; }
 
   // Only the title page is pre-paginated; ordinary chapters remain reflowable.
   // Fixed pixel typography is isolated from the body stylesheet.
-  static const _titlePageCss = '''
+  static String _titlePageCss(TitlePageLayout l) => '''
 html, body { width: 600px; height: 1300px; margin: 0; padding: 0; }
-body { font-family: sans-serif; color: #292929; background: #ffffff; font-size: 18px; line-height: 1.4; }
+body { font-family: sans-serif; color: #292929; background: #ffffff; font-size: 18px; line-height: 1.25; }
 .title-page { position: relative; width: 600px; height: 1300px; text-align: center; }
-.title-page p { text-indent: 0; margin: 0; white-space: pre-wrap; overflow-wrap: break-word; }
-.platform { position: absolute; top: 20px; left: 60px; width: 480px; }
-.platform-label { color: #8d5149; font-size: 22px; font-weight: 600; }
-.title-cover { position: absolute; top: 108px; left: 203px; width: 194px; height: 260px; }
+.title-page p { text-indent: 0; margin: 0; white-space: normal; overflow-wrap: break-word; overflow: hidden; }
+.platform { position: absolute; top: ${l.platformTop}px; left: 60px; width: 480px; }
+.platform-label { color: #8d5149; font-size: ${l['platformSize']}px; font-weight: 600; max-height: 2.5em; }
+.title-cover { position: absolute; top: ${l.coverTop}px; left: 203px; width: 194px; height: 260px; }
 .title-cover img { width: 100%; height: 100%; object-fit: contain; }
-.title-page h1 { position: absolute; top: 389px; left: 48px; width: 504px; font-size: 27px; font-weight: normal; line-height: 1.25; margin: 0; overflow-wrap: break-word; }
-.author { position: absolute; top: 466px; left: 48px; width: 504px; font-size: 17px; }
-.metadata { position: absolute; top: 525px; left: 36px; width: 528px; display: table; table-layout: fixed; }
+.title-page h1 { position: absolute; top: ${l.titleTop}px; left: 48px; width: 504px; font-size: ${l['titleSize']}px; font-weight: normal; line-height: 1.25; margin: 0; overflow-wrap: break-word; overflow: hidden; max-height: 80px; }
+.author { position: absolute; top: ${l.authorTop}px; left: 48px; width: 504px; font-size: ${l['authorSize']}px; max-height: 2.5em; }
+.metadata { position: absolute; top: ${l.metadataTop}px; left: 36px; width: 528px; display: table; table-layout: fixed; }
 .meta-row { display: table-row; }
 .meta-cell { display: table-cell; vertical-align: middle; padding: 0 7px; }
-.meta-value { font-size: 20px; font-weight: 600; line-height: 1.25; }
-.meta-label { color: #555; font-size: 15px; font-weight: 600; margin-top: 7px !important; }
-.message { position: absolute; top: 735px; left: 75px; width: 450px; border-top: 1px dashed #aaa; border-bottom: 1px dashed #aaa; padding: 14px 0; font-size: 18px; }
-.message-text { text-align: left; }
-.signature { text-align: right; margin-top: 12px !important; }
-.footer { position: absolute; top: 1135px; left: 48px; width: 504px; font-size: 13px; line-height: 1.5; }
-.footer-line { margin-bottom: 6px !important; }
+.meta-value { font-size: ${l['valueSize']}px; font-weight: 600; line-height: 1.25; max-height: 2.5em; }
+.meta-label { color: #555; font-size: ${l['labelSize']}px; font-weight: 600; margin-top: 7px !important; max-height: 2.5em; }
+.message { position: absolute; top: ${l.messageTop}px; left: 75px; width: 450px; box-sizing: border-box; max-height: ${l['messageHeight']}px; overflow: hidden; border-top: 1px dashed #aaa; border-bottom: 1px dashed #aaa; padding: 14px 0; }
+.message-text { text-align: left; font-size: ${l['messageSize']}px; max-height: ${l.messageLines * 1.25}em; }
+.signature { text-align: right; font-size: ${l['signatureSize']}px; max-height: 2.5em; margin-top: 12px !important; }
+.footer { position: absolute; top: ${l.footerTop}px; left: 48px; width: 504px; font-size: ${l['footerSize']}px; line-height: 1.25; }
+.footer-line { margin-bottom: 6px !important; max-height: 2.5em; }
 .simple .message, .minimal .message { border: 0; }
 .minimal .platform-label { color: #555; }
 ''';
