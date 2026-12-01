@@ -57,7 +57,7 @@ class TitlePageLayout {
   int get coverTop => 153 + this['upperOffset'];
   int get titleTop => coverTop + 260 + this['coverGap'];
   int get authorTop => titleTop + 80 + this['authorGap'];
-  int get metadataTop => authorTop + 56 + this['metadataGap'] + this['metadataOffset'];
+  int get metadataTop => authorTop + 56 + (this['metadataGap'] + this['metadataOffset']).clamp(4, 47).toInt();
   int get messageTop => 810 + this['messageOffset'];
   int get footerTop => 1120 + this['footerOffset'];
   int get messageLines => ((this['messageHeight'] - 42 - 2 * this['signatureSize'] * 1.25) /
