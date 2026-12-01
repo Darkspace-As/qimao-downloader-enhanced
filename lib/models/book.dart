@@ -71,8 +71,10 @@ class BookChapter {
   final String id;
   final String title;
   final int sort;
+  /// Optional volume label supplied by a verified catalog source.
+  final String? volume;
 
-  BookChapter({required this.id, required this.title, required this.sort});
+  BookChapter({required this.id, required this.title, required this.sort, this.volume});
 
   factory BookChapter.fromJson(Map<String, dynamic> json) {
     return BookChapter(
