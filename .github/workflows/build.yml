@@ -38,6 +38,12 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: python3 tool/test_check_epub.py
+      - name: Require real EPUB sample structure checks before native builds
+        run: |
+          dart run tool/export_download_sample.dart build/epub-samples
+          for sample in build/epub-samples/*.epub; do
+            python3 tool/check_epub.py "$sample"
+          done
 
   #-------------------------------------------------
   # Android (Unchanged, as it builds a universal app)
