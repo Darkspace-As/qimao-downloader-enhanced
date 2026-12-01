@@ -84,7 +84,10 @@ void main() {
     // Scroll the panel itself to verify every record, including lazy-built rows.
     for (final text in ['changed review', 'ambiguous review', 'anchorless review']) {
       await tester.scrollUntilVisible(find.text(text), 150,
-        scrollable: find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)));
+        scrollable: find.descendant(
+          of: find.byKey(const ValueKey('reader-review-panel-list')),
+          matching: find.byWidgetPredicate((widget) => widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down)).first);
       expect(find.text(text), findsOneWidget);
     }
     await click(tester, find.byTooltip('关闭评论，返回正文'));
