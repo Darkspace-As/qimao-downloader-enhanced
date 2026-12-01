@@ -68,7 +68,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     final errors = <String>[];
     for (final id in ids) {
       try {
-        if (both) { await DownloadHistory.deleteOutput(id); await DownloadHistory.removeRecord(id); }
+        if (both) { await DownloadHistory.deleteOutputAndRecord(id); }
         else if (fileOnly) { await DownloadHistory.deleteOutput(id); }
         else { await DownloadHistory.removeRecord(id); }
         succeeded++;
