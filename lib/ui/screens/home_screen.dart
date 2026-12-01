@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../globals.dart';
+import '../../enhanced/download/download_epub.dart';
+import '../../enhanced/download/download_settings.dart';
+import '../widgets/download_epub_dialog.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import '../../providers/book_provider.dart';
 import '../../providers/search_provider.dart';
@@ -258,13 +261,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
+  Future<void> _openDownloadSettings() async {
+    DownloadEpubOptions initial;
+    try { initial = await DownloadSettings.load(); }
+    catch (_) { initial = const DownloadEpubOptions(); }
+    if (!mounted) return;
+    final options = await showDownloadEpubOptions(context, initial, settingsOnly: true,
+      sourceAvailable: ref.read(downloadReviewSourceProvider) != null);
+    if (options == null || !mounted) return;
+    try {
+      await DownloadSettings.save(options);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('默认 EPUB 配置已保存')));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('默认 EPUB 配置保存失败')));
+    }
+  }
+
   Widget _settings() {
     final mode = ref.watch(themeProvider);
     final palette = ref.watch(paletteProvider);
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const _SectionHeading(title: '设置', subtitle: '外观与应用信息'),
+        const _SectionHeading(title: '设置', subtitle: '下载配置、排版与应用外观'),
+        Card(child: ListTile(leading: const Icon(Icons.settings_outlined), title: const Text('默认 EPUB 下载配置'),
+          subtitle: const Text('排版、图片、书评、段评、气泡样式'), trailing: const Icon(Icons.chevron_right), onTap: _openDownloadSettings)),
         Card(child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
