@@ -6,10 +6,19 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../../enhanced/cover_optimizer.dart';
 import '../../enhanced/library/library_platform.dart';
 import '../../enhanced/library/library_store.dart';
+import '../../enhanced/library/library_export.dart';
+import '../../enhanced/export_store.dart';
+import '../../enhanced/reviews/review.dart';
+import '../../enhanced/reviews/review_exporter.dart';
+import '../../enhanced/reviews/review_epub_exporter.dart';
+import '../../enhanced/reviews/reader_review_index.dart';
+import '../../enhanced/txt_exporter.dart';
 import 'paragraph_reader_screen.dart';
 import 'review_tools_body.dart';
 
@@ -129,18 +138,123 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _read(LibraryBook book) async {
     final source = await _store!.readSource(book.id);
     final body = ReviewToolsBody.parse(source);
+    final reviews = await _store!.readReviews(book.id);
     await _store!.markOpened(book.id);
     await _refresh();
     if (!mounted) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => ParagraphReaderScreen(body: body, reviews: const []),
+      builder: (_) => ParagraphReaderScreen(body: body, reviews: reviews),
     ));
+  }
+
+
+  Future<void> _saveBytes(String name, Uint8List bytes) async {
+    if (!mounted) return;
+    final path = await FilePicker.platform.saveFile(
+      dialogTitle: '保存到文件', fileName: name, bytes: bytes,
+      type: FileType.custom, allowedExtensions: [p.extension(name).substring(1)],
+    );
+    if (path != null && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+      await File(path).writeAsBytes(bytes, flush: true);
+    }
+    if (mounted && path != null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已保存导出文件')));
+    }
+  }
+
+  Future<bool> _confirm(String title, String message, String action) async {
+    if (!mounted) return false;
+    return await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: Text(title), content: SingleChildScrollView(child: Text(message)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
+      ],
+    )) == true;
+  }
+
+  Future<void> _reviews(LibraryBook book) async {
+    final reviews = await _store!.readReviews(book.id);
+    final body = ReviewToolsBody.parse(await _store!.readSource(book.id));
+    final index = ReaderReviewIndex(bookId: book.id, chapters: body.chapters, reviews: reviews);
+    final counts = {for (final type in ReviewType.values) type: reviews.where((r) => r.type == type).length};
+    if (!mounted) return;
+    final action = await showDialog<String>(context: context, builder: (context) => SimpleDialog(
+      title: Text('《${book.title}》评论'),
+      children: [
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+          child: Text('共 ${reviews.length} 条本地评论\n'
+            '书评 ${counts[ReviewType.book]} · 章评 ${counts[ReviewType.chapter]} · 段评 ${counts[ReviewType.paragraph]}\n'
+            '未定位 ${index.unlocated.length} 条（保留记录，不猜测位置）')),
+        const Padding(padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+          child: Text('仅导入有权使用的评论 JSON，bookId 必须与当前书籍完全一致，最多 5 MB / 10000 条。')),
+        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'import'), child: const Text('导入 / 替换评论 JSON')),
+        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'json'), child: const Text('导出评论 JSON')),
+        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'md'), child: const Text('导出评论 Markdown')),
+        if (reviews.isNotEmpty)
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'clear'), child: const Text('清空本书评论')),
+        SimpleDialogOption(onPressed: () => Navigator.pop(context), child: const Text('关闭')),
+      ],
+    ));
+    if (!mounted || action == null) return;
+    if (action == 'import') {
+      final bytes = await _pick(['json'], libraryReviewLimit);
+      if (!mounted || bytes == null) return;
+      if (reviews.isNotEmpty && !await _confirm('替换评论？',
+          '新文件验证通过后将替换本书原有 ${reviews.length} 条评论，不影响正文或其他书籍。', '替换')) return;
+      if (!mounted) return;
+      final count = await _store!.replaceReviews(book.id, utf8.decode(bytes));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已保存 $count 条评论')));
+    } else if (action == 'clear') {
+      if (await _confirm('清空评论？', '仅删除本书已保存的评论，不删除正文。', '清空') && mounted) {
+        await _store!.clearReviews(book.id);
+      }
+    } else if (action == 'json' || action == 'md') {
+      final text = action == 'json' ? ReviewExporter.toJson(reviews) : ReviewExporter.toMarkdown(reviews);
+      await _saveBytes('${safeExportName(book.title)}-reviews.$action', Uint8List.fromList(utf8.encode(text)));
+    }
+  }
+
+  Future<void> _export(LibraryBook book) async {
+    final selection = await showDialog<String>(context: context, builder: (context) => SimpleDialog(
+      title: const Text('导出电子书'),
+      children: [
+        const Padding(padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+          child: Text('沿用高级离线导出中已保存的排版及 CSS，EPUB 使用书库封面；TXT 仅导出正文。')),
+        for (final entry in const {
+          'txt': 'TXT 正文',
+          'disabled': 'EPUB3 · 仅正文',
+          'appendix': 'EPUB3 · 评论附录',
+          'linked': 'EPUB3 · 双向评论链接',
+          'groupedFootnotes': 'EPUB3 · 分组段评脚注',
+        }.entries)
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, entry.key), child: Text(entry.value)),
+        SimpleDialogOption(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+      ],
+    ));
+    if (selection == null || !mounted) return;
+    final format = selection == 'txt' ? LibraryExportFormat.txt : LibraryExportFormat.epub;
+    final mode = selection == 'txt' ? ReviewEpubMode.disabled : ReviewEpubMode.values.byName(selection);
+    final source = await _store!.readSource(book.id);
+    final reviews = mode == ReviewEpubMode.disabled ? const <Review>[] : await _store!.readReviews(book.id);
+    final support = await getApplicationSupportDirectory();
+    final settings = ExportStore(Directory(p.join(support.path, 'enhanced-export')));
+    final prefs = await settings.loadPreferences();
+    final cssEnabled = prefs['customCssEnabled'] as bool? ?? prefs.containsKey('css');
+    final result = await exportLibraryBook(book: book, source: source, format: format,
+      reviews: reviews, reviewMode: mode, txt: await settings.loadTxt(), epub: await settings.loadEpub(),
+      css: cssEnabled ? prefs['css'] as String? : null);
+    if (!mounted) return;
+    if (result.warnings.isNotEmpty && !await _confirm('导出警告',
+      '${result.warnings.take(10).join('\n')}\n共 ${result.warnings.length} 条警告。请确认是否仍保存当前结果。', '仍然保存')) return;
+    if (!mounted) return;
+    await _saveBytes(result.name, result.bytes);
   }
 
   Future<void> _remove(LibraryBook book) async {
     final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('删除书籍？'),
-      content: Text('从本地书库删除《${book.title}》及其正文、封面和分类标签。原始导入文件与任务记录不受影响。'),
+      content: Text('从本地书库删除《${book.title}》及其正文、评论、封面和分类标签。原始导入文件与任务记录不受影响。'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
         FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('删除')),
@@ -191,6 +305,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
         Text(book.lastOpened == null ? '尚未打开' : '最近阅读：${book.lastOpened!.toLocal().toString().split('.').first}'),
         Wrap(spacing: 4, children: [
           FilledButton.tonal(onPressed: _busy ? null : () => _run(() => _read(book)), child: const Text('阅读')),
+          TextButton(onPressed: _busy ? null : () => _run(() => _reviews(book)), child: const Text('评论')),
+          TextButton(onPressed: _busy ? null : () => _run(() => _export(book)), child: const Text('导出')),
           TextButton(onPressed: _busy ? null : () => _run(() => _organize(book)), child: const Text('整理')),
           TextButton(onPressed: _busy ? null : () => _run(() => _cover(book)), child: const Text('换封面')),
           if (cover != null) TextButton(onPressed: _busy ? null : () => _run(() async {
@@ -224,7 +340,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         const SizedBox(height: 12),
         Text('本地书架', style: Theme.of(context).textTheme.headlineSmall),
         Text('共 ${_books.length} 本 · 当前 ${visible.length} 本'),
-        const Text('导入自有或获授权的正文 JSON，最多 10 MB、5000 章；当前阅读入口不自动加载评论。'),
+        const Text('导入自有或获授权的正文 JSON，最多 10 MB、5000 章；阅读时自动加载该书已导入的本地评论。'),
         const SizedBox(height: 16),
         if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (_store == null && !_busy)
