@@ -4,165 +4,92 @@
 
 # 灵猫小说下载器 · 增强版
 
-**Qimao Downloader Enhanced**
+**Qimao Downloader Enhanced — EPUB First**
 
-本地优先的小说整理、电子书导出、评论管理与阅读工作台。
+以可配置、精美且可离线阅读的 EPUB3 电子书为核心；本地书架与阅读器仅为辅助。
 
 ![Flutter](https://img.shields.io/badge/Flutter-3.38.3-02569B?style=flat-square&logo=flutter)
-![SQLite](https://img.shields.io/badge/SQLite-Local%20library-527DAE?style=flat-square&logo=sqlite)
-![EPUB](https://img.shields.io/badge/Export-TXT%20%2F%20EPUB3-4B8E87?style=flat-square)
+![EPUB](https://img.shields.io/badge/EPUB-3-4B8E87?style=flat-square)
 ![License](https://img.shields.io/badge/License-SSLA%201.0-orange?style=flat-square)
 ![Status](https://img.shields.io/badge/Status-Development%20candidate-yellow?style=flat-square)
 
-[功能](#功能概览) · [iOS 候选包](#ios-候选包) · [使用指南](#使用指南) · [构建](#本地构建) · [开发路线图](docs/ROADMAP.md) · [开发日志](docs/CHANGELOG.md)
+[使用说明](#使用说明) · [验收产物](#验收产物) · [项目结构](#项目结构) · [核心规范](docs/EPUB_FIRST.md) · [验收清单](docs/RELEASE_CHECKLIST.md) · [历史开发记录](docs/CHANGELOG.md)
 
 </div>
 
----
+## 项目定位
 
-## 项目介绍
+基于 [swiftcat-downloader-flutter](https://github.com/shing-yu/swiftcat-downloader-flutter) 增强开发，保留原作者署名和 SSLA 许可。以正常下载入口生成 EPUB3 为目标：封面、扉页、正文、书评、段评、图片、目录和自由排版。仅处理有权获取和使用的内容，不声称官方出版或平台授权。
 
-本项目基于 [swiftcat-downloader-flutter](https://github.com/shing-yu/swiftcat-downloader-flutter) 源码快照开展增强开发，保留原作者署名及 SSLA 许可。增强功能以个人有权使用的本地正文和评论为核心，不依赖未验证的在线评论服务。
-
-当前是 v2.0.0 开发路线图的稳定化候选，**不是已发布的 v2.0.0 正式版**。实际候选包内版本仍为 1.1.0+202602050。
+**当前为 v3.0.0 开发验收候选，不是正式发行。** 真实在线书评、段评及插图来源尚未完成授权核验；测试评论仅为原创夹具。未连接来源时明确显示不可用，不能把不含评论的成品冒称完整评论版。
 
 ## 功能概览
 
-| 模块 | 当前实现 | 限制 |
-| --- | --- | --- |
-| 发现 | 原有搜索、书籍详情及基础下载入口 | 联网内容访问和授权未完成核验 |
-| 工作台 | 离线导出、独立评论工具、本地书库 | 原生文件功能在 Web 受限 |
-| 任务中心 | 本地 JSON 转 TXT/EPUB3 队列、暂停、取消、重试、历史 | 前台任务；安全检查点暂停，恢复时重做；未整合原联网下载 |
-| 本地书库 | SQLite、搜索、分类、标签、收藏、封面、最近阅读 | JSON/TXT 导入，TXT 按单章处理；尚不支持 EPUB 直接导入 |
-| 评论管理 | 书评、章评、段评、可靠段落定位、JSON/Markdown 导出 | 仅本地授权数据；不提供在线评论获取 |
-| 阅读器 | 章节切换、书签、滚动位置、字号、行高、背景、段评开关、沉浸布局 | 跨屏幕/字号恢复为近似位置；真机及长篇性能待验收 |
-| 电子书 | TXT 排版、EPUB3 卷目录、元数据、本地图片、封面、评论附录/双向链接/分组脚注 | Apple Books、独立 EPUBCheck 待验收 |
-| 文件与备份 | 原文导出、单书/整库备份、事务恢复、跳过已有 ID | 未加密；不含全局设置及任务记录；不支持云同步 |
-| 外观 | Material 3、淡青/淡蓝/淡粉/淡黄、手机底部导航及宽屏侧栏 | 全局配色当前为会话设置 |
-
-## iOS 候选包
-
-2026-12-01 的 [Flutter validation #138](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46604364347) 和 [Build candidate apps #8](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46604364294) 已全部通过（iOS 候选构建；其他平台未执行）。
-
-| 验证 | 实际结果 |
+| 模块 | 开发范围 |
 | --- | --- |
-| 官方依赖锁文件 | 严格校验通过 |
-| Flutter analyze | 0 issues |
-| Flutter test | 157 通过 |
-| Python EPUB 结构检查器测试 | 3 通过 |
-| iPhoneOS Runner.app | 编译通过 |
-| 无签名 IPA | 包装及 ZIP 完整性校验通过，已上传 |
-| 真机安装、签名、Apple Books | 未验证 |
+| 下载 | EPUB 为默认，保留 TXT；整本或指定章节导出 |
+| 扉页 | 封面之前的独立展示页；参考图/简洁/极简三种模板；平台文字、实际书名作者、封面、可用元数据、自定义导语、署名及底部两行 |
+| 排版 | 样本/紧凑/宽松/自定义；字号、行高、缩进、段距、页边距及对齐 |
+| 评论 | 书评和段评独立开关；数量、排序、可靠段落定位及双向脚注；来源尚未连接 |
+| 气泡 | 五种内置样式和自定义 PNG，颜色与大小可配 |
+| 图片 | 封面、已提供的正文插图、评论图片和本地标记；不伪造来源 |
+| 下载中心 | 实时进度、历史检查点、完成/部分完成/失败、文件大小、章节数 |
+| 设置 | 原生端持久化，Web 暂为会话；部分导出许可每次确认 |
+| 辅助工具 | 原有本地书库、阅读器、授权正文/评论导入、离线导出与备份 |
 
-[下载 Actions 候选产物](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46604364294/artifacts/15464833721)（需 GitHub 登录与仓库访问权限；产物预计 2026-12-15 到期）。
+## 使用说明
 
-ZIP 内包含 `qimao-ios-unsigned.ipa`、`SHA256SUMS` 和 `manifest.json`。IPA 大小 21,071,912 字节，SHA-256：
+1. 在发现页选择有权下载的小说，选择 EPUB 和导出章节范围。章节范围仅约束输出，原来源可能仍提供整本缓存。
+2. 在本次扉页资料中补充已知类型、上架时间和连载状态。缺失字段留空，不用导出时间代替上架日期。
+3. 在下载设置中选择前置扉页、排版、气泡、图片及评论选项；扉页的 `{title}`、`{author}` 自动替换；文案留空隐藏对应行。
+4. 评论来源不可用时，取消下载或明确接受部分输出；仅在用户有权使用的数据可用时收录真实评论。
+5. 保存 EPUB，查看下载中心，并使用独立 EPUB 阅读器打开。移动端同名文件会自动编号，EPUB 先临时写入后重命名。
 
-```text
-8fce7ae9b958d69abf058452a96809d9a8574c5e98a4b8202a21227322af1693
-```
+默认扉页说明为“来源：七猫小说 · 个人电子书导出”，不是官方发行声明；可编辑、关闭。类别、上架日期和状态只采用明确提供的值或用户本次补充的资料。上架日期并非当前时间；标签不等同分类。独立封面与扉页图片开关互不依赖。
 
-原 Bundle ID 为 `cn.staredges.swiftcat`；包内实际版本 1.1.0，build 202602050。普通 iPhone/iPad 无法直接安装未签名 IPA。请先检查来源、文件哈希，并使用有权控制的 Bundle ID 与合法匹配的签名配置。此产物不是公开 Release，也不是已验收正式发行版。
+## 验收产物
 
-## 使用指南
+以下是**加入前置扉页之前**、已验证的基线 `81ffbd7`，不是含新扉页的最终包。
 
-### 本地正文与评论
+- [CI #288](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164814)：178 项 Flutter 测试、0 静态分析问题、六本实际 EPUB 及官方 EPUBCheck 5.4.0 零错误/警告。
+- [六本原创 EPUB 样本](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164814/artifacts/15472035421)
+- [EPUBCheck JSON 报告](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164814/artifacts/15472150202)
+- [iOS 未签名候选包 #73](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164930/artifacts/15470883630)：构建及归档成功，需合法签名；未完成新版本真机验证。包内版本号仍按 pubspec。
+- [当前 PR #1](https://github.com/Darkspace-As/qimao-downloader-enhanced/pull/1) · [最新 CI / 构建](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions)
 
-从「工作台 → 我的书库」选择右上角文件管理入口，导入自有或获授权的 UTF-8 TXT 或正文 JSON。例如：
+Actions 产物需要 GitHub 登录并按保留期下载，以上电子书采用原创测试内容。新扉页候选需重新通过全部门禁。
 
-```json
-{
-  "bookId": "local-example",
-  "title": "我的示例",
-  "author": "原创作者",
-  "chapters": [
-    {
-      "id": "chapter-1",
-      "title": "第一章",
-      "paragraphs": ["自有测试正文。", "第二段。"]
-    }
-  ]
-}
-```
+## 项目结构
 
-书籍卡片可阅读、收藏、整理、换封面、管理评论、导出与备份。评论文件必须使用 version 1 reviews envelope，且 bookId 与本书一致。详细结构和锚点见 [评论使用说明](docs/REVIEW_USAGE.md)。
-
-### 电子书与任务
-
-通过书库的「导出」选择 TXT 或 EPUB3 正文、附录、双向链接、分组脚注；复用高级离线导出已保存的排版和 CSS。对未定位评论或导出降级，应用显示警告。高级离线导出仍可独立使用。
-
-在「任务」中加载队列，添加本地 JSON 任务并启动。暂停/取消于生成后写入前生效，重启不自动继续。完成任务可另存、打开或将原始正文加入书库。
-
-### 备份与恢复
-
-在书库文件管理中备份整库，或在书籍卡片上单独备份。备份包含正文、哈希、元数据、封面、评论及阅读状态。恢复先验证，再执行事务；已有 ID 跳过。备份未加密，建议保存在受保护的位置。
-
-| 数据限制 | 上限 |
+| 路径 | 责任 |
 | --- | --- |
-| 本地正文 | 10 MB、5000 章 |
-| 评论 | 5 MB、10000 条 |
-| 本地任务记录 | 100 条 |
-| 书库备份 | 50 MB |
+| `lib/core/book_downloader.dart` | 原有获取流程、调用统一 EPUB 导出、文件保存 |
+| `lib/providers/book_provider.dart` | 下载状态、进度、来源注入与历史 |
+| `lib/enhanced/download/` | 下载选项、章节选择、授权来源契约、配置与历史存储 |
+| `lib/enhanced/epub3_exporter.dart` | EPUB3 主生成器、资源清单、目录和阅读顺序 |
+| `lib/enhanced/epub_title_page.dart` | 扉页配置、模板和文案替换 |
+| `lib/enhanced/epub_zip.dart` | 符合 EPUB mimetype 约束的 ZIP32 封装 |
+| `lib/enhanced/reviews/` | 评论数据、定位、筛选与资源打包 |
+| `lib/ui/widgets/download_epub_dialog.dart` | 下载与全局默认设置共用界面 |
+| `lib/enhanced/library/` | 辅助本地书库，不是 EPUB 下载必经流程 |
+| `test/`、`tool/` | 自动化测试、真实样本、结构检查和 IPA 打包 |
+| `docs/` | 核心规范、来源审计、路线图、验收与开发记录 |
 
 ## 本地构建
 
-开发统一使用 `dev/v1.1.1-stabilization`，main 保留稳定基线。使用 Flutter 3.38.3（Dart 3.10.1），官方 pub.dev 锁文件。
+使用 Flutter 3.38.3、Dart 3.10.1，严格保留依赖锁。
 
 ```sh
-git clone https://github.com/Darkspace-As/qimao-downloader-enhanced.git
-cd qimao-downloader-enhanced
-git switch dev/v1.1.1-stabilization
 flutter pub get --enforce-lockfile
 flutter analyze
 flutter test
 python3 tool/test_check_epub.py
+dart run tool/export_download_sample.dart build/epub-samples
+sh tool/validate_epub_samples.sh build/epub-samples
 ```
 
-macOS + Xcode + CocoaPods 环境可执行：
+iOS 在 macOS/Xcode 环境构建，见 [iOS 构建说明](docs/IOS_BUILD.md)。独立 EPUBCheck 校验必须通过后才允许候选 App 构建。没有设备验证、真实授权内容来源及完整许可审核，不发布正式稳定版。
 
-```sh
-flutter build ios --release --no-codesign
-sh tool/package_ios_candidate.sh
-```
+## 许可与致谢
 
-iOS 工程最低部署目标现为 13.0；这不是最低系统真机兼容性保证。其他平台构建与签名要求见 [CI 构建文档](docs/CI_BUILD.md)。
-
-## 架构与目录
-
-```mermaid
-flowchart TD
-    UI[Flutter / Riverpod] --> LIB[SQLite v3 书库]
-    UI --> QUEUE[本地任务队列]
-    UI --> LEGACY[保留的上游功能]
-    LIB --> READER[阅读器与书签]
-    LIB --> REV[本地评论与锚点]
-    LIB --> BACKUP[书库备份与恢复]
-    LIB --> EXPORT[TXT / EPUB3 导出]
-    REV --> EXPORT
-    QUEUE --> EXPORT
-```
-
-| 路径 | 用途 |
-| --- | --- |
-| lib/enhanced/library/ | 书库、评论、阅读进度、备份与导出 |
-| lib/enhanced/tasks/ | 本地任务队列 |
-| lib/enhanced/reviews/ | 评论模型、锚点、脚注与导出 |
-| lib/ui/ | 自适应界面与阅读器 |
-| lib/core/ | 原有核心模块 |
-| test/ | 离线测试及自有测试夹具 |
-| tool/ | 构建、导出及结构检查工具 |
-| docs/ | 审计、使用指南及独立开发日志 |
-| .github/workflows/ | 严格 CI 与候选构建 |
-
-## 开发文档
-
-- [路线图](docs/ROADMAP.md) · [开发日志](docs/CHANGELOG.md)
-- [构建说明](docs/CI_BUILD.md) · [iOS 验收](docs/IOS_BUILD.md)
-- [稳定版验收清单](docs/RELEASE_CHECKLIST.md) · [来源与安全审计](docs/AUDIT.md)
-- [EPUB3](README_epub3.md) · [评论工具](docs/REVIEW_USAGE.md) · [分组脚注](docs/GROUPED_FOOTNOTES.md)
-
-## 原作者、许可与使用范围
-
-原作者：shing-yu / 星缘工作室（StarEdge Studio）。本作品按 [SSLA v1.0 或后续版本](LICENSE.md) 授权，禁止商业使用；SSLA 不是 OSI 定义的开源许可证。复制、修改与分发必须遵守完整许可、原作者署名及相同方式共享条款。
-
-仅处理有权访问、复制及使用的内容，不得绕过付费、版权或访问限制。保留原 README 关于下载后 24 小时内删除小说文件的使用说明。来源比对、第三方依赖和素材许可仍需完整审查，联网功能授权未核实；不得因本地功能测试通过即认定线上功能可用或分发合规。软件按原样提供，责任限制以完整许可证为准。
+保留上游 [swiftcat-downloader-flutter](https://github.com/shing-yu/swiftcat-downloader-flutter) 作者署名及 [LICENSE.md](LICENSE.md) 的 SSLA 1.0 约束。项目并非七猫官方客户端；不提供版权许可或绕过访问控制的保证。请仅处理拥有合法使用权的内容。
