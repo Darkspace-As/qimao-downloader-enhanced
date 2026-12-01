@@ -125,12 +125,13 @@ class DownloadEpubOptions {
 class DownloadReviewData {
   const DownloadReviewData({
     this.reviews = const [], this.bookComplete = false,
-    this.paragraphComplete = false, this.images = const {},
+    this.paragraphComplete = false, this.images = const {}, this.evaluationFields = const {},
   });
   final List<Review> reviews;
   /// Keys are the same Review instances as the reviews list; bytes are local, authorized assets.
   final Map<Review, List<EpubIllustration>> images;
   final bool bookComplete, paragraphComplete;
+  final Map<String, String> evaluationFields;
 }
 
 typedef DownloadReviewSource = Future<DownloadReviewData> Function(
@@ -205,7 +206,9 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
       if (book.category?.trim().isNotEmpty == true) '类型': book.category!,
       '上架日期': book.publishedDate?.trim().isNotEmpty == true ? book.publishedDate! : '未知',
       '连载状态': book.publicationStatus?.trim().isNotEmpty == true ? book.publicationStatus! : '未知',
-      if (book.tags.trim().isNotEmpty) '标签': book.tags},
+      if (book.tags.trim().isNotEmpty) '标签': book.tags,
+      for (final key in ['评分', '评价人数', '评价评论数', '好评率（来源值）'])
+        if (reviews.evaluationFields[key] != null) key: reviews.evaluationFields[key]!},
     chapters: book.catalog.map((c) => EpubChapter(id: c.id, title: c.title,
       content: chapters[c.id]!, volume: c.volume,
       illustrations: options.illustrations ? chapterImages[c.id] ?? const [] : const [])).toList());
@@ -248,12 +251,13 @@ Map<String, String> downloadTitleMetadata(Book book, EpubTitlePageOptions option
 Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> chapters, {
   required DownloadEpubOptions options, DownloadReviewSource? source,
   List<int>? cover, void Function(String)? onStatus,
+  Map<String, String> evaluationFields = const {},
 }) async {
   options.validate();
   if (book.catalog.isEmpty || book.catalog.any((c) => chapters[c.id]?.trim().isNotEmpty != true)) {
     throw StateError('正文不完整，无法生成完整 EPUB');
   }
-  var data = const DownloadReviewData();
+  var data = DownloadReviewData(evaluationFields: evaluationFields);
   if (options.wantsReviews && source != null) {
     onStatus?.call('正在收录书评和段评...');
     try {
@@ -263,6 +267,10 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
         throw StateError('评论来源获取失败，未生成完整评论版');
       }
     }
+  }
+  if (evaluationFields.isNotEmpty) {
+    data = DownloadReviewData(reviews: data.reviews, images: data.images, bookComplete: data.bookComplete,
+      paragraphComplete: data.paragraphComplete, evaluationFields: {...evaluationFields, ...data.evaluationFields});
   }
   onStatus?.call('正在生成 EPUB3...');
   return buildDownloadEpub(book, chapters, options: options, reviews: data, cover: cover);
