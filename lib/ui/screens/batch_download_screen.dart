@@ -45,7 +45,7 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
     setState(() { _busy = true; _stop = false; _error = null; _results.clear(); });
     try {
       final defaults = await DownloadSettings.load();
-      final onlineReviews = await ref.read(reviewConsentProvider.future);
+      final onlineReviews = await ref.read(reviewConsentProvider.future).catchError((Object _) => false);
       if (!mounted) return;
       final root = await bookDownloadDirectory(epub: _format == DownloadFormat.epub);
       final api = ref.read(apiClientProvider);
