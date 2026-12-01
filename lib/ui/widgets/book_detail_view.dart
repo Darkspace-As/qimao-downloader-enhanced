@@ -13,6 +13,7 @@ import 'package:device_info_plus/device_info_plus.dart'; // 新增: 用于获取
 import '../../core/book_downloader.dart';
 import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/download/download_settings.dart';
+import '../../enhanced/download/chapter_selection.dart';
 import 'download_epub_dialog.dart';
 import '../../models/book.dart';
 import '../../providers/book_provider.dart';
@@ -63,7 +64,47 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
       sourceAvailable: ref.read(downloadReviewSourceProvider) != null);
   }
 
+  Future<Book?> _chooseChapters(Book book) async {
+    if (book.catalog.isEmpty) return null;
+    final first = TextEditingController(text: '1');
+    final last = TextEditingController(text: '${book.catalog.length}');
+    String? error;
+    try {
+      return await showDialog<Book>(context: context, builder: (context) =>
+        StatefulBuilder(builder: (context, update) => AlertDialog(
+          title: const Text('选择导出章节'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('共 ${book.catalog.length} 章，默认整本。'),
+            const Text('选择范围仅影响导出内容，原来源仍可能提供整本缓存。'),
+            TextField(controller: first, keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: '起始章序号')),
+            TextField(controller: last, keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: '结束章序号')),
+            if (error != null) Text(error!),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+            FilledButton(onPressed: () {
+              try {
+                Navigator.pop(context, selectDownloadChapters(book,
+                  int.parse(first.text.trim()), int.parse(last.text.trim())));
+              } catch (_) {
+                update(() => error = '请输入有效的起止序号');
+              }
+            }, child: const Text('确定')),
+          ],
+        )));
+    } finally {
+      first.dispose();
+      last.dispose();
+    }
+  }
+
   Future<void> _startDownload(Book book) async {
+    final originalCount = book.catalog.length;
+    final selection = await _chooseChapters(book);
+    if (!mounted || selection == null) return;
+    book = selection;
     if (_selectedFormat == DownloadFormat.epub) {
       final options = await _configureEpub();
       if (!mounted || options == null) return;
@@ -73,7 +114,8 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
       if (!mounted) return;
     }
     String? outputPath;
-    final fileName = book.title.replaceAll(RegExp(r'[/:*?"<>|]'), '_');
+    final fileName = book.title.replaceAll(RegExp(r'[/:*?"<>|]'), '_') +
+      (book.catalog.length == originalCount ? '' : '-${book.catalog.first.sort}-${book.catalog.last.sort}');
 
     try {
       if (kIsWeb) {
@@ -179,6 +221,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
       return;
     }
 
+    if (!mounted) return;
     if (outputPath != null) {
       setState(() {
         _lastDownloadedPath = outputPath;
