@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:open_file/open_file.dart';
 import 'package:flutter/foundation.dart';
-import 'dart:io' show Platform, Directory, FileSystemEntity, FileSystemEntityType;
+import 'dart:io' show Platform, Directory;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -13,6 +13,7 @@ import 'package:device_info_plus/device_info_plus.dart'; // 新增: 用于获取
 import '../../core/book_downloader.dart';
 import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/download/download_settings.dart';
+import '../../enhanced/download/download_paths.dart';
 import '../../enhanced/download/chapter_selection.dart';
 import 'download_epub_dialog.dart';
 import '../../models/book.dart';
@@ -33,24 +34,11 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
   DownloadEpubOptions _epubOptions = const DownloadEpubOptions();
   String? _lastDownloadedPath;
 
-  Future<String> _unusedMobilePath(String path) async {
-    final extension = p.extension(path);
-    final base = extension.isEmpty ? path : p.withoutExtension(path);
-    for (var i = 0; i < 10000; i++) {
-      final candidate = i == 0 ? path : '$base ($i)$extension';
-      if (await FileSystemEntity.type(candidate, followLinks: false) == FileSystemEntityType.notFound) {
-        return candidate;
-      }
-    }
-    throw StateError('同名文件过多');
-  }
-
   Future<String?> _getMobileDownloadsDirectory() async {
     Directory? directory;
     try {
       if (Platform.isIOS) {
-        final documents = await getApplicationDocumentsDirectory();
-        directory = await Directory(p.join(documents.path, '下载书籍', _selectedFormat == DownloadFormat.epub ? 'EPUB' : 'TXT')).create(recursive: true);
+        directory = await bookDownloadDirectory(epub: _selectedFormat == DownloadFormat.epub);
       } else {
         directory = Directory('/storage/emulated/0/Download');
         if (!await directory.exists()) {
@@ -174,7 +162,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     if (!mounted || selection == null) return;
     book = selection;
     String? outputPath;
-    final fileName = book.title.replaceAll(RegExp(r'[/:*?"<>|]'), '_') +
+    final fileName = safeBookFileName(book.title, book.bookId) +
       (book.catalog.length == originalCount ? '' : '-${originalCatalog.indexOf(book.catalog.first) + 1}-${originalCatalog.indexOf(book.catalog.last) + 1}');
 
     try {
@@ -236,7 +224,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
               outputPath = '$downloadsPath/$fileName.$extension';
             }
             if (_selectedFormat != DownloadFormat.chapterTxt) {
-              outputPath = await _unusedMobilePath(outputPath);
+              outputPath = await unusedBookPath(outputPath);
             }
           } else {
             throw Exception("无法获取下载目录。");
