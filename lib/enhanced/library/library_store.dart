@@ -7,6 +7,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../ui/screens/review_tools_body.dart';
 import '../reviews/review.dart';
+import 'reading_state.dart';
 
 const librarySourceLimit = 10 * 1024 * 1024;
 const libraryCoverLimit = 512 * 1024;
@@ -53,7 +54,7 @@ class LibraryStore {
   static Future<LibraryStore> open(DatabaseFactory factory, String path) async {
     final db = await factory.openDatabase(path, options: OpenDatabaseOptions(
       singleInstance: false,
-      version: 2,
+      version: 3,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
         await db.execute('PRAGMA busy_timeout = 5000');
@@ -85,9 +86,11 @@ class LibraryStore {
         ''');
         await db.execute('CREATE INDEX books_recent ON books(last_opened, imported_at)');
         await _createReviews(db);
+        await _createReading(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createReviews(db);
+        if (oldVersion < 3) await _createReading(db);
       },
       onDowngrade: (db, oldVersion, newVersion) async {
         throw StateError('不支持将书库从 $oldVersion 降级到 $newVersion');
@@ -105,6 +108,25 @@ class LibraryStore {
         PRIMARY KEY (book_id, position)
       )
     ''');
+  }
+
+  static Future<void> _createReading(Database db) => db.execute('''
+    CREATE TABLE reading_state (
+      book_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+      payload TEXT NOT NULL
+    )
+  ''');
+
+  Future<ReadingState?> readProgress(String id) async {
+    final rows = await _db.query('reading_state', where: 'book_id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return null;
+    return ReadingState.fromJson(jsonDecode(rows.single['payload'] as String) as Map<String, dynamic>);
+  }
+
+  Future<void> saveProgress(String id, ReadingState progress) async {
+    final validated = ReadingState.fromJson(progress.toJson());
+    await _db.insert('reading_state', {'book_id': id, 'payload': jsonEncode(validated.toJson())},
+      conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<void> close() => _db.close();
