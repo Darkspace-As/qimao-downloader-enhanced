@@ -22,7 +22,6 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
   final _before = TextEditingController();
   final _after = TextEditingController();
   bool _busy = false;
-  bool _authorized = false;
   String? _message;
   String? _onlineBookCursor;
   final _seenBookCursors = <String>{};
@@ -51,7 +50,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
   }
 
   Future<void> _perform(Future<void> Function() task) async {
-    if (_busy || !_authorized) return;
+    if (_busy || !(await ref.read(reviewConsentProvider.future)) || !mounted) return;
     setState(() { _busy = true; _message = null; });
     try { await task(); }
     catch (e) { if (mounted) setState(() => _message = e.toString()); }
@@ -178,21 +177,28 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
     final session = ref.watch(qimaoReviewSessionsProvider)[widget.book.bookId];
     final evaluations = {...?ref.watch(qimaoEvaluationCacheProvider)[widget.book.bookId], ...?session?.bookReviews?.evaluation.fields};
     final paragraphs = session?.paragraphs ?? const <(String, String), QimaoParagraphReviews>{};
-    final enabled = _authorized && !_busy && !ref.watch(downloadProvider).isDownloading;
+    final authorized = ref.watch(reviewConsentProvider).asData?.value ?? false;
+    final enabled = authorized && !_busy && !ref.watch(downloadProvider).isDownloading;
+    final autoStatus = ref.watch(autoReviewStatusProvider)[widget.book.bookId];
     final task = ref.watch(qimaoTaskReviewsProvider)[widget.book.bookId];
     final rows = _showTaskResults ? (task?.reviews ?? const <Review>[]) : (session?.toDownload(widget.book).reviews ?? const <Review>[]);
     final filtered = ReviewExporter.select(rows.where((row) =>
       row.type == (_showParagraphs ? ReviewType.paragraph : ReviewType.book) &&
       ('${row.nickname ?? ''} ${row.body ?? ''}').toLowerCase().contains(_search)), sort: _displaySort);
     final autoCount = task?.reviews.length ?? 0;
+    final autoParagraphs = task?.reviews.where((row) => row.type == ReviewType.paragraph).toList() ?? const <Review>[];
+    final byChapter = <String, int>{};
+    for (final row in autoParagraphs) {
+      if (row.chapterId != null) byChapter.update(row.chapterId!, (n) => n + 1, ifAbsent: () => 1);
+    }
     return Scaffold(appBar: AppBar(title: const Text('书评与段评资料')),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         Text(widget.book.title, style: Theme.of(context).textTheme.titleLarge),
         Text('书籍 ID：${widget.book.bookId}'),
         const SizedBox(height: 12),
-        const Text('按页读取书评与短评，或查询指定段落的评论。资料保存于本次会话，下载 EPUB 时读取。'),
-        CheckboxListTile(title: const Text('确认拥有访问及使用这些评论数据的权限'),
-          value: _authorized, onChanged: _busy ? null : (v) => setState(() => _authorized = v ?? false)),
+        Text(authorized ? '自动评论已启用 · 书评随书籍加载，段评随下载正文匹配。'
+          : '自动评论未启用，请在「设置」中确认合法访问权限。'),
+        if (autoStatus != null) Text(autoStatus),
         if (_busy) const LinearProgressIndicator(),
         Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('整本书评价', style: Theme.of(context).textTheme.titleMedium),
@@ -211,7 +217,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
               ])),
           const Text('来源统计与已载入数量不同；评价人数可能是近似展示值。'),
           const Divider(),
-          Text('手动书评：${session?.bookReviews?.reviews.length ?? 0} 条'),
+          Text('已载入书评：${session?.bookReviews?.reviews.length ?? 0} 条'),
           Wrap(spacing: 8, children: [
             ChoiceChip(label: const Text('来源最新'), selected: !_hot, onSelected: enabled ? (_) =>
               setState(() { _hot = false; _onlineBookCursor = null; _seenBookCursors.clear(); }) : null),
@@ -227,7 +233,18 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
         const SizedBox(height: 12),
         Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('段评资料', style: Theme.of(context).textTheme.titleMedium),
-          Text('已载入 ${paragraphs.length} 个段落 · ${paragraphs.values.fold<int>(0, (sum, item) => sum + item.reviews.length)} 条评论'),
+          Text('自动匹配：${byChapter.length} 个章节 · ${autoParagraphs.length} 条段评'),
+          Text(task == null ? '下载 EPUB 时自动读取正文并匹配段评，无需填写段落 ID。'
+            : task.paragraphComplete ? '最近任务已满足本次段评设置（或未请求段评）。' : '最近任务部分收录；未匹配的段落不会插入正文。'),
+          if (autoParagraphs.isNotEmpty) OutlinedButton(onPressed: () => setState(() {
+            _showTaskResults = true; _showParagraphs = true; _visible = 10;
+          }), child: const Text('浏览自动匹配段评')),
+          if (byChapter.isNotEmpty) ExpansionTile(title: const Text('按章节查看收录数量'), children: [
+            for (final chapter in widget.book.catalog.where((ch) => byChapter.containsKey(ch.id)))
+              ListTile(dense: true, title: Text(chapter.title), trailing: Text('${byChapter[chapter.id]} 条')),
+          ]),
+          ExpansionTile(title: const Text('高级：手动导入或指定段落'), children: [
+          Text('手动资料：${paragraphs.length} 个段落 · ${paragraphs.values.fold<int>(0, (sum, item) => sum + item.reviews.length)} 条评论'),
           const Text('必须使用来源提供的 paragraph_id，不是章节序号或段落行号。'),
           ExpansionTile(title: const Text('添加实际段落及评论'), children: [
             _field(_chapter, '章节 ID'),
@@ -243,13 +260,14 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
           for (final entry in paragraphs.entries.take(10))
             ListTile(dense: true, title: Text('${entry.key.$1} / ${entry.key.$2}'),
               subtitle: Text('收录 ${entry.value.reviews.length} 条 · 来源报告 ${entry.value.reportedCount ?? "未知"} 条')),
+          ]),
         ]))),
         const SizedBox(height: 12),
         Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text('评论浏览', style: Theme.of(context).textTheme.titleMedium),
             Wrap(spacing: 8, children: [
-              ChoiceChip(label: const Text('手动资料'), selected: !_showTaskResults,
+              ChoiceChip(label: const Text('已载入书评/导入资料'), selected: !_showTaskResults,
                 onSelected: (_) => setState(() { _showTaskResults = false; _visible = 10; })),
               ChoiceChip(label: Text('最近下载任务（$autoCount）'), selected: _showTaskResults,
                 onSelected: task == null ? null : (_) => setState(() { _showTaskResults = true; _visible = 10; })),
@@ -276,7 +294,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
             if (filtered.length > _visible) TextButton(onPressed: () => setState(() => _visible += 10), child: const Text('显示更多')),
           ]))),
         if (_message != null) Padding(padding: const EdgeInsets.all(12), child: Text(_message!)),
-        const Text('首批接口未证明全量覆盖。下载时开启对应收录项，并同意部分导出；评分与人数会独立写入书籍信息。'),
+        const Text('评论收录默认允许部分结果；评分和人数独立写入书籍信息。')
         TextButton(onPressed: _busy || (session == null && task == null && evaluations.isEmpty) || ref.watch(downloadProvider).isDownloading ? null : () {
           final provider = ref.read(qimaoReviewSessionsProvider.notifier);
           provider.state = Map.of(provider.state)..remove(widget.book.bookId);
