@@ -130,6 +130,39 @@ class QimaoReviewImport {
     return QimaoParagraphReviews(_rows(rows, book.bookId, chapterId: chapterId,
       paragraphId: paragraphId, anchor: anchor), timeCount ?? hotCount);
   }
+  /// One explicit bundle; all entries must validate before replacing a session.
+  static QimaoReviewSession bundle(Book current, Map<String, dynamic> root) {
+    if (root['bookId']?.toString() != current.bookId) {
+      throw const FormatException('导入资料不属于当前书籍');
+    }
+    var result = const QimaoReviewSession();
+    if (root['bookResponse'] != null) {
+      result = result.withBook(book(current.bookId, object(root['bookResponse'])));
+    }
+    final paragraphs = root['paragraphs'] ?? const [];
+    if (paragraphs is! List || paragraphs.length > 1000) {
+      throw const FormatException('段落资料超限');
+    }
+    var total = result.bookReviews?.reviews.length ?? 0;
+    final seen = <(String, String)>{};
+    for (final raw in paragraphs) {
+      final row = object(raw);
+      final chapter = row['chapterId'], id = row['paragraphId'], index = row['index'];
+      final text = _text(row['text']);
+      if (chapter is! String || id is! String || index is! int || index < 0 || text == null) {
+        throw const FormatException('段落资料缺少真实 ID、原文或位置');
+      }
+      if (!seen.add((chapter, id))) throw const FormatException('重复段落 ID');
+      final anchor = ReviewAnchor(index: index, text: text,
+        previousText: _text(row['previousText']), nextText: _text(row['nextText']));
+      final parsed = paragraph(book: current, chapterId: chapter, paragraphId: id,
+        anchor: anchor, root: object(row['response']));
+      total += parsed.reviews.length;
+      if (total > 10000) throw const FormatException('评论数量超限');
+      result = result.withParagraph(chapter, id, parsed);
+    }
+    return result;
+  }
 }
 
 /// Explicitly imported data, scoped to the selected book. First-page response
