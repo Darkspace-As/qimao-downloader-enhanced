@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
+import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
 import 'package:xml/xml.dart';
 
 Book sample() => Book(bookId: 'sample', title: '原创测试书', author: '测试作者',
@@ -76,5 +77,48 @@ void main() {
       reviews: const DownloadReviewData(bookComplete: true, paragraphComplete: true));
     expect(result.warnings, isEmpty);
     expect(result.bookReviewCount, 0);
+  });
+
+  test('SVG markers and comment images are registered and use correct relative paths', () {
+    final image = EpubIllustration(bytes: base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5XkAAAAASUVORK5CYII='));
+    final supplied = DownloadReviewData(bookComplete: true, paragraphComplete: true,
+      reviews: data.reviews, images: {data.reviews[0]: [image], data.reviews[1]: [image]});
+    for (final marker in DownloadReviewMarker.values) {
+      final result = buildDownloadEpub(sample(), chapters, reviews: supplied,
+        options: DownloadEpubOptions(marker: marker));
+      expect(result.warnings, isEmpty);
+      final zip = ZipDecoder().decodeBytes(result.bytes, verify: true);
+      expect(zip.findFile('EPUB/images/review-1-1.png')!.content, image.bytes);
+      expect(zip.findFile('EPUB/images/review-2-1.png')!.content, image.bytes);
+      expect(read(zip, 'EPUB/reviews.xhtml'), contains('src="images/review-1-1.png"'));
+      final chapter = read(zip, 'EPUB/text/chapter-1.xhtml');
+      expect(chapter, contains('src="../images/review-2-1.png"'));
+      final opf = read(zip, 'EPUB/package.opf');
+      expect(opf, contains('href="images/review-1-1.png"'));
+      if (marker == DownloadReviewMarker.bubble) {
+        expect(read(zip, 'EPUB/images/comment-marker-1.svg'), contains('>1</text>'));
+        expect(opf, contains('media-type="image/svg+xml"'));
+      }
+      if (marker == DownloadReviewMarker.topRight || marker == DownloadReviewMarker.bottomRight) {
+        expect(zip.findFile('EPUB/images/comment-marker-empty.svg'), isNotNull);
+        expect(chapter, contains(marker == DownloadReviewMarker.topRight ? '<sup ' : '<sub '));
+      }
+    }
+    final without = buildDownloadEpub(sample(), chapters, reviews: supplied,
+      options: const DownloadEpubOptions(commentImages: false));
+    final zip = ZipDecoder().decodeBytes(without.bytes);
+    expect(zip.files.any((f) => f.name.startsWith('EPUB/images/review-')), isFalse);
+    expect(read(zip, 'EPUB/text/chapter-1.xhtml'), contains('原创测试段评'));
+  });
+
+  test('invalid comment image produces warning, not a false successful export', () {
+    final supplied = DownloadReviewData(bookComplete: true, paragraphComplete: true,
+      reviews: data.reviews, images: {data.reviews[0]: [EpubIllustration(bytes: [1, 2, 3])]});
+    expect(() => buildDownloadEpub(sample(), chapters, reviews: supplied,
+      options: const DownloadEpubOptions()), throwsStateError);
+    final partial = buildDownloadEpub(sample(), chapters, reviews: supplied,
+      options: const DownloadEpubOptions(allowWithoutReviews: true));
+    expect(partial.warnings, isNotEmpty);
   });
 }
