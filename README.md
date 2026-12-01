@@ -37,7 +37,7 @@
 ### 电子书输出
 
 - 前置扉页采用独立固定版式（600 × 1300）；普通正文可重排，保留字号调节能力。
-- 顶部平台文字略加大、居中封面、标题作者、三栏资料加重、导语与底部说明；无大边框。长屏比例减少手机上下留白。
+- 顶部平台文字、居中封面、标题作者、三栏资料、导语与底部说明；支持独立调整字号、区域纵向偏移、封面与资料间距，实时预览。长屏比例减少手机上下留白。
 - 类型或标签、上架日期、字数及状态；缺失日期与状态显示未知。
 - 可编辑导语、署名和底部说明，支持 `{title}`、`{author}`；过长扉页内容缩短以适应固定页面，完整书名及可用资料保存在书籍信息页。
 - EPUB 3、卷章目录、封面、正文插图、独立书评、段评脚注及评论图片（取决于合法输入数据）。
@@ -75,7 +75,7 @@
 
 | 二级页面 | 配置 |
 | :--- | :--- |
-| 扉页与书籍资料 | 三种模板、显示开关、封面、可编辑文案与整页预览 |
+| 扉页与书籍资料 | 三种模板、显示开关、封面、文案、字号预设、高级布局微调与整页预览 |
 | 本书默认资料 | 选定书籍的类型、上架日期、连载状态 |
 | 正文排版 | 默认、紧凑、宽松、自定义字体和间距 |
 | 内容收录 | 封面、插图、书评、段评、评论图片、数量与排序 |
@@ -83,9 +83,9 @@
 
 ## 下载与验收
 
-- [Release 发行中心](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases)：rc.3 由 Actions 在完整测试、EPUBCheck 和 IPA 完整性验证成功后自动创建预发行版。
+- [Release 发行中心](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases)：rc.4 由 Actions 在完整测试、EPUBCheck 和 IPA 完整性验证成功后自动创建预发行版。
 
-以下为用户真机反馈前的已验证基线 `f868634`（v3.0.0-rc.1），**历史验收基线，不包含本轮 rc.3 调整**。
+以下为用户真机反馈前的已验证基线 `f868634`（v3.0.0-rc.1），**历史验收基线，不包含本轮 rc.4 调整**。
 
 - [iOS 未签名候选 #85](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46620569016/artifacts/15472334321)
 - [六本带旧扉页的 EPUB 样本](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46620569068/artifacts/15471349644)
@@ -127,7 +127,7 @@ dart run tool/export_download_sample.dart build/epub-samples
 sh tool/validate_epub_samples.sh build/epub-samples
 ```
 
-[核心规范](docs/EPUB_FIRST.md) · [结构审计](docs/PROJECT_STRUCTURE_AUDIT.md) · [验收清单](docs/RELEASE_CHECKLIST.md) · [开发记录](docs/CHANGELOG.md)
+[扉页微调计划](docs/TITLE_PAGE_LAYOUT_PLAN.md) · [核心规范](docs/EPUB_FIRST.md) · [结构审计](docs/PROJECT_STRUCTURE_AUDIT.md) · [验收清单](docs/RELEASE_CHECKLIST.md) · [开发记录](docs/CHANGELOG.md)
 
 ## 许可
 
