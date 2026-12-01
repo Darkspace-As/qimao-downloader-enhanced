@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 import 'epub_configuration.dart';
+import 'epub_zip.dart';
 export 'epub_configuration.dart';
 
 /// Local encoded PNG/JPEG bytes, never URLs, paths or base64 strings.
@@ -314,7 +315,7 @@ a { text-decoration: none; }
     for (final file in archive.files) {
       file.lastModTime = time.millisecondsSinceEpoch ~/ 1000;
     }
-    return ZipEncoder().encodeBytes(archive);
+    return encodeEpubZip(archive);
   }
 
   static XmlElement _element(String name, Map<String, String> attributes,
