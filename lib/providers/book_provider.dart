@@ -6,6 +6,7 @@ import '../models/book.dart';
 import '../core/book_downloader.dart';
 import '../enhanced/download/download_epub.dart';
 import '../enhanced/download/download_history.dart';
+import '../enhanced/download/qimao_review_data.dart';
 
 // API Client 的单例 Provider
 final apiClientProvider = Provider((ref) => ApiClient());
@@ -206,8 +207,18 @@ final downloadHistoryLoaderProvider = Provider<Future<List<Map<String, dynamic>>
 
 final downloadReviewSourceProvider = Provider<DownloadReviewSource?>((ref) => null);
 
+// Imported or explicitly retrieved response data stays in this app session.
+final qimaoReviewSessionsProvider = StateProvider<Map<String, QimaoReviewSession>>((ref) => const {});
+
 final downloadProvider =
     StateNotifierProvider<DownloadNotifier, DownloadState>((ref) {
   final apiClient = ref.watch(apiClientProvider);
-  return DownloadNotifier(BookDownloader(apiClient, reviewSource: ref.watch(downloadReviewSourceProvider)));
+  return DownloadNotifier(BookDownloader(apiClient,
+    reviewSource: (book, options) async {
+      final source = ref.read(downloadReviewSourceProvider);
+      if (source != null) return source(book, options);
+      return ref.read(qimaoReviewSessionsProvider)[book.bookId]?.toDownload(book) ?? const DownloadReviewData();
+    },
+    evaluationSource: (book) => ref.read(qimaoReviewSessionsProvider)[book.bookId]?.bookReviews?.evaluation.fields ?? const {},
+  ));
 });
