@@ -80,25 +80,40 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     if (book.catalog.isEmpty) return null;
     var first = '1';
     var last = '${book.catalog.length}';
+    var category = book.category ?? '';
+    var publishedDate = book.publishedDate ?? '';
+    var publicationStatus = book.publicationStatus ?? '';
     String? error;
     return showDialog<Book>(context: context, builder: (context) =>
         StatefulBuilder(builder: (context, update) => AlertDialog(
           title: const Text('选择导出章节'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text('共 ${book.catalog.length} 章，默认整本。'),
             const Text('选择范围仅影响导出内容，原来源仍可能提供整本缓存。'),
             TextFormField(initialValue: first, onChanged: (v) => first = v,
               keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '起始章序号')),
             TextFormField(initialValue: last, onChanged: (v) => last = v,
               keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '结束章序号')),
+            if (_selectedFormat == DownloadFormat.epub) ...[
+              const Divider(),
+              const Text('本书扉页资料（可选手动补充，仅本次导出）'),
+              const Text('来源未提供的资料可以留空；标签不当作分类，上架时间不使用导出日期代替。'),
+              TextFormField(initialValue: category, maxLength: 80, onChanged: (v) => category = v,
+                decoration: const InputDecoration(labelText: '类型', counterText: '')),
+              TextFormField(initialValue: publishedDate, maxLength: 40, onChanged: (v) => publishedDate = v,
+                decoration: const InputDecoration(labelText: '实际已知的上架日期', counterText: '')),
+              TextFormField(initialValue: publicationStatus, maxLength: 40, onChanged: (v) => publicationStatus = v,
+                decoration: const InputDecoration(labelText: '连载 / 完结等状态', counterText: '')),
+            ],
             if (error != null) Text(error!),
-          ]),
+          ])),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
             FilledButton(onPressed: () {
               try {
                 Navigator.pop(context, selectDownloadChapters(book,
-                  int.parse(first.trim()), int.parse(last.trim())));
+                  int.parse(first.trim()), int.parse(last.trim())).copyWith(
+                    category: category.trim(), publishedDate: publishedDate.trim(), publicationStatus: publicationStatus.trim()));
               } catch (_) {
                 update(() => error = '请输入有效的起止序号');
               }
