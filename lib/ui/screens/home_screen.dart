@@ -12,6 +12,7 @@ import '../widgets/search_result_view.dart';
 import '../widgets/status_bar.dart';
 import 'enhanced_export_screen.dart';
 import 'review_tools_screen.dart';
+import 'offline_task_panel.dart';
 
 String? _parseBookIdInput(String input) {
   if (RegExp(r'^\d+$').hasMatch(input)) return input;
@@ -201,7 +202,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ]),
         )),
         const SizedBox(height: 16),
-        const Text('当前仅展示原有单任务状态。任务队列、暂停、恢复和历史记录将在后续版本实现。'),
+        const Text('上方为原有单任务状态；下方队列独立处理本地授权正文。'),
+        const OfflineTaskPanel(),
       ],
     );
   }
