@@ -137,7 +137,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(qimaoReviewSessionsProvider)[widget.book.bookId];
-    final evaluations = session?.bookReviews?.evaluation.fields ?? const <String, String>{};
+    final evaluations = {...?ref.watch(qimaoEvaluationCacheProvider)[widget.book.bookId], ...?session?.bookReviews?.evaluation.fields};
     final paragraphs = session?.paragraphs ?? const <(String, String), QimaoParagraphReviews>{};
     final enabled = _authorized && !_busy;
     return Scaffold(appBar: AppBar(title: const Text('书评与段评资料')),
