@@ -41,6 +41,12 @@ class QimaoBookReviews {
   final List<Review> reviews;
 }
 
+class QimaoParagraphReviews {
+  const QimaoParagraphReviews(this.reviews, this.reportedCount);
+  final List<Review> reviews;
+  final int? reportedCount;
+}
+
 class QimaoReviewImport {
   static Map<String, dynamic> object(Object? value) {
     if (value is! Map<String, dynamic>) throw const FormatException('响应必须是 JSON 对象');
@@ -97,7 +103,7 @@ class QimaoReviewImport {
     return QimaoBookReviews(BookEvaluation.fromJson(info), rows);
   }
 
-  static List<Review> paragraph({required Book book, required String chapterId,
+  static QimaoParagraphReviews paragraph({required Book book, required String chapterId,
     required String paragraphId, required ReviewAnchor anchor,
     required Map<String, dynamic> root}) {
     if (!book.catalog.any((c) => c.id == chapterId) || paragraphId.trim().isEmpty ||
@@ -116,22 +122,32 @@ class QimaoReviewImport {
     if (data['hot_zone'] == null && data['time_zone'] == null) {
       throw const FormatException('缺少评论分区');
     }
-    return _rows(rows, book.bookId, chapterId: chapterId, paragraphId: paragraphId, anchor: anchor);
+    final time = data['time_zone'];
+    final hot = data['hot_zone'];
+    final timeCount = time is Map<String, dynamic> ? BookEvaluation._count(time['comment_count']) : null;
+    final hotCount = hot is Map<String, dynamic> ? BookEvaluation._count(hot['comment_count']) : null;
+    // These zones can overlap. Never add their totals.
+    return QimaoParagraphReviews(_rows(rows, book.bookId, chapterId: chapterId,
+      paragraphId: paragraphId, anchor: anchor), timeCount ?? hotCount);
   }
 }
 
 /// Explicitly imported data, scoped to the selected book. First-page response
 /// examples do not prove pagination or complete paragraph coverage.
 class QimaoReviewSession {
-  QimaoBookReviews? bookReviews;
-  final Map<(String, String), List<Review>> paragraphs = {};
+  const QimaoReviewSession({this.bookReviews, this.paragraphs = const {}});
+  final QimaoBookReviews? bookReviews;
+  final Map<(String, String), QimaoParagraphReviews> paragraphs;
+  QimaoReviewSession withBook(QimaoBookReviews value) => QimaoReviewSession(bookReviews: value, paragraphs: paragraphs);
+  QimaoReviewSession withParagraph(String chapterId, String paragraphId, QimaoParagraphReviews value) =>
+    QimaoReviewSession(bookReviews: bookReviews, paragraphs: Map.unmodifiable({...paragraphs, (chapterId, paragraphId): value}));
   DownloadReviewData toDownload(Book book) {
     final ids = book.catalog.map((c) => c.id).toSet();
     return DownloadReviewData(
       reviews: List.unmodifiable([
         ...?bookReviews?.reviews,
         for (final entry in paragraphs.entries)
-          if (ids.contains(entry.key.$1)) ...entry.value,
+          if (ids.contains(entry.key.$1)) ...entry.value.reviews,
       ]),
       evaluationFields: bookReviews?.evaluation.fields ?? const {},
       bookComplete: false, paragraphComplete: false,
