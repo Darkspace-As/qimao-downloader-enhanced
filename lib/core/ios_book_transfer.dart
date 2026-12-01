@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import '../enhanced/download/review_diagnostics.dart';
 
@@ -7,7 +7,7 @@ import '../enhanced/download/review_diagnostics.dart';
 /// and EPUB generation still require a live Flutter process.
 class IosBookTransfer {
   static const _channel = MethodChannel('lingmao/book_transfer');
-  static bool get supported => !kIsWeb && Platform.isIOS;
+  static bool get supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
   static void Function(int, int)? _progress;
   static Future<void> begin() async {
     if (!supported) return;

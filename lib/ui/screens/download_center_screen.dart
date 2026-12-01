@@ -271,7 +271,7 @@ class _TaskMetrics extends StatelessWidget {
   Widget row(String label, String detail, [double? progress]) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [Expanded(child: Text(label)), Text(detail)]),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Text(label)), const SizedBox(width: 8), Flexible(child: Text(detail, textAlign: TextAlign.end))]),
       if (progress != null) ...[const SizedBox(height: 6), LinearProgressIndicator(value: progress.clamp(0.0, 1.0).toDouble())],
     ]));
   double? ratio(String numerator, String denominator) {
@@ -291,6 +291,8 @@ class _TaskMetrics extends StatelessWidget {
       row('已采集段评', '${value('paragraphCollected')} 条'),
     ],
     row('实际 EPUB 写入', '书评 ${value('writtenBook')} · 段评 ${value('writtenParagraph')}'),
+    if (metrics['bookEnabled'] == true && metrics['bookComplete'] != null) row('书评完整性', metrics['bookComplete'] == true ? '达到来源可用范围' : '部分收录'),
+    if (metrics['paragraphEnabled'] == true && metrics['paragraphComplete'] != null) row('段评完整性', metrics['paragraphComplete'] == true ? '本次范围完成' : '部分收录'),
     if (metrics['requests'] != null) ...[
       const Divider(),
       row('网络请求 / 上限', '${value('requests')} / ${value('requestLimit')}'),

@@ -47,7 +47,9 @@ class EpubSourceSnapshot {
   static Future<EpubSourceSnapshot> load(String epubPath) async {
     final source = File(epubPath);
     if (await FileSystemEntity.type(epubPath, followLinks: false) != FileSystemEntityType.file ||
-      await source.length() > 100 * 1024 * 1024) throw StateError('原 EPUB 不可用或超出大小限制');
+      await source.length() > 100 * 1024 * 1024) {
+      throw StateError('原 EPUB 不可用或超出大小限制');
+    }
     final digest = _digest(await source.readAsBytes());
     final root = await _root();
     if (root == null) throw StateError('本地正文快照目录不可用');
@@ -62,7 +64,9 @@ class EpubSourceSnapshot {
       title: v['title'] as String, sort: v['sort'] as int, volume: v['volume'] as String?, contentMd5: v['md5'] as String?)).toList();
     final chapters = Map<String, String>.from(data['chapters'] as Map);
     if (catalog.isEmpty || catalog.map((c) => c.id).toSet().length != catalog.length ||
-        catalog.any((c) => chapters[c.id]?.trim().isNotEmpty != true)) throw StateError('快照正文不完整');
+        catalog.any((c) => chapters[c.id]?.trim().isNotEmpty != true)) {
+      throw StateError('快照正文不完整');
+    }
     final book = Book(bookId: raw['id'] as String, title: raw['title'] as String, author: raw['author'] as String,
       intro: raw['intro'] as String, wordsNum: raw['words'] as int, tags: raw['tags'] as String, imgUrl: '',
       category: raw['category'] as String?, publishedDate: raw['published'] as String?, publicationStatus: raw['status'] as String?, catalog: catalog);

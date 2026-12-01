@@ -194,7 +194,7 @@ class QimaoReviewImport {
     for (final key in preferTimeZone ? ['time_zone', 'hot_zone'] : ['hot_zone', 'time_zone']) {
       final value = data[key];
       if (value == null) continue;
-      if (value is List && value.isEmpty) continue;
+      if ((value is List && value.isEmpty) || (value is Map && value.isEmpty)) continue;
       if (value is! Map<String, dynamic>) { skipped++; continue; }
       addList(value['comment_list']);
     }

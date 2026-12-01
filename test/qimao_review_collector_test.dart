@@ -99,6 +99,22 @@ void main() {
     expect(result.reviews.length, 1);
     expect(result.bookComplete, isFalse);
   });
+  test('task metrics report actual checked chapters, requests and acquired rows', () async {
+    final events = <Map<String, Object?>>[];
+    final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
+      onMetrics: events.add,
+      bookPage: (_, cursor, _) async => bookPage(cursor),
+      bubbles: (_, _, _) async => bubbleResponse([{'p': pid(' 原创正文 '), 'c': 2}]),
+      paragraphPage: (_, _, _, cursor, _) async => paragraphPage(cursor));
+    final result = await collector.collect(book, chapters, options, null);
+    expect(events.first['checkedChapters'], 0);
+    expect(events.last['reviewPhase'], 'finished');
+    expect(events.last['requests'], 5);
+    expect(events.last['checkedChapters'], 1);
+    expect(events.last['bookCollected'], 2);
+    expect(events.last['paragraphCollected'], 2);
+    expect(result.reviews.length, 4);
+  });
   test('raw whitespace and duplicate paragraph IDs do not guess a match', () {
     final result = BubbleMapping.parse('c1', chapters['c1']!, bubbleResponse([
       {'p': pid(' 原创正文 '), 'c': 2},

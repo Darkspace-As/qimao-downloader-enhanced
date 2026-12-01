@@ -149,6 +149,10 @@ jobs:
         run: |
           xcodebuild -version
           pod --version
+      - name: Validate native background bridge source
+        run: |
+          xcrun swiftc -frontend -parse ios/Runner/AppDelegate.swift
+          plutil -lint ios/Runner/Info.plist
       - name: Build unsigned .app bundle
         run: flutter build ios --release --no-codesign
 
@@ -276,12 +280,12 @@ jobs:
         with:
           name: linux-build-arm64
           path: build/linux/arm64/release/bundle/ # Arm64 的输出路径
-  # Explicitly requested RC7 push or manual release on main; ordinary commits never publish.
+  # Explicitly requested RC8 push or manual release on main; ordinary commits never publish.
   publish_prerelease:
     name: Publish requested unsigned iOS prerelease
     needs: [validation, build_ios]
     if: >-
-      ${{ github.ref == 'refs/heads/main' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' && ((github.event_name == 'workflow_dispatch' && inputs.prerelease_tag != '') || (github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.7')) }}
+      ${{ github.ref == 'refs/heads/main' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' && ((github.event_name == 'workflow_dispatch' && inputs.prerelease_tag != '') || (github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.8')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -296,7 +300,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.sha }}
-          RELEASE_TAG: ${{ github.event_name == 'push' && 'v3.0.0-rc.7' || inputs.prerelease_tag }}
+          RELEASE_TAG: ${{ github.event_name == 'push' && 'v3.0.0-rc.8' || inputs.prerelease_tag }}
         run: |
           set -eu
           tag="$RELEASE_TAG"
@@ -330,7 +334,7 @@ jobs:
 
           本候选从 main 的确切提交构建，已通过静态分析、Flutter 测试、EPUBCheck 和 IPA 文件完整性校验。详见项目开发日志与附件 manifest.json。
 
-          RC7：设置中一次授权并持久保存，选中书籍自动加载评价与首批书评，下载时自动匹配段评，默认允许部分评论收录以保留完整正文。无分卷小说支持正文目录及自定义章数、字数自动分卷。评论来源仍受请求预算及授权限制；未验证全书覆盖、评论图片及设备联网效果。
+          RC8：评论分页与局部异常兼容、本地诊断日志、检查点暂停与恢复、原文快照补评、实际 EPUB 链接审计及任务统计。iOS HTTPS 正文文件由后台 URLSession 传输；评论与 EPUB 处理仍受系统执行时间限制。不保证被强制结束进程后恢复。真实来源、完整段评覆盖及后台真机行为尚未验收。
 
           IPA 未签名，需要合法签名安装。设备兼容性及真实在线评论来源仍需独立验收。
           EOF
