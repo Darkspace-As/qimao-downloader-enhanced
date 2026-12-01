@@ -113,4 +113,20 @@ void main() {
     expect(loaded.titlePage.layout.toJson(), options.titlePage.layout.toJson());
     expect(loaded.typography.toJson(), defaults.typography.toJson());
   });
+
+  test('combined deletion removes verified file and record, refuses changed file', () async {
+    final file = File(p.join(root.path, 'combined.epub'));
+    await file.writeAsString('original');
+    final record = <String, dynamic>{'path': file.path, 'format': 'epub', 'status': '完成',
+      'bytes': await file.length(), 'outputModified': await DownloadHistory.outputModified(file.path)};
+    final first = await DownloadHistory.begin(record, supportDirectory: root);
+    await DownloadHistory.deleteOutputAndRecord(first, supportDirectory: root);
+    expect(await file.exists(), isFalse);
+    expect(await DownloadHistory.list(supportDirectory: root), isEmpty);
+    await file.writeAsString('different size content');
+    final second = await DownloadHistory.begin(record, supportDirectory: root);
+    await expectLater(DownloadHistory.deleteOutputAndRecord(second, supportDirectory: root), throwsStateError);
+    expect(await file.exists(), isTrue);
+    expect((await DownloadHistory.list(supportDirectory: root)).single['recordId'], second);
+  });
 }
