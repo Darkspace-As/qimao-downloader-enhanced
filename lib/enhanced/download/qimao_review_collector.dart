@@ -215,7 +215,7 @@ class QimaoReviewCollector {
             final limit = match.count < options.paragraphReviewLimit ? match.count : options.paragraphReviewLimit;
             final complete = await collectPages(limit, (cursor) async {
               final parsed = QimaoReviewImport.paragraph(book: book, chapterId: chapter.id,
-                paragraphId: match.id, anchor: match.anchor,
+                paragraphId: match.id, anchor: match.anchor, preferTimeZone: options.sort == ReviewSort.newest,
                 root: await request(() => paragraphPage(book.bookId, chapter.id, match.id, cursor, options.sort)));
               return (parsed.reviews, parsed.nextId);
             }, retain: true, expectedCount: () => match.count);
