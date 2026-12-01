@@ -19,9 +19,37 @@ class TitlePageLayout {
     'messageOffset': (-20, 0, 20), 'footerOffset': (-20, 0, 20),
     'coverGap': (12, 22, 32), 'authorGap': (6, 12, 18),
     'metadataGap': (12, 22, 32), 'messageHeight': (190, 210, 230),
+    'footerAlign': (0, 1, 2),
+    'titleBold': (0, 0, 1), 'authorBold': (0, 0, 1),
+    'valueBold': (0, 1, 1), 'labelBold': (0, 1, 1),
+    'messageBold': (0, 0, 1), 'signatureBold': (0, 0, 1), 'footerBold': (0, 0, 1),
+    'topLineStyle': (0, 0, 4), 'bottomLineStyle': (0, 0, 4),
+    'topLineColor': (0, 0xaaaaaa, 0xffffff), 'bottomLineColor': (0, 0xaaaaaa, 0xffffff),
+    'topLineWidth': (1, 1, 3), 'bottomLineWidth': (1, 1, 3),
+    'topLineLength': (40, 100, 100), 'bottomLineLength': (40, 100, 100),
   };
   static const fontKeys = ['platformSize', 'titleSize', 'authorSize', 'valueSize',
     'labelSize', 'messageSize', 'signatureSize', 'footerSize'];
+
+  static const positionKeys = ['upperOffset', 'metadataOffset', 'messageOffset', 'footerOffset',
+    'coverGap', 'authorGap', 'metadataGap', 'messageHeight'];
+  static const boldKeys = <String, String>{
+    'titleBold': '书名', 'authorBold': '作者', 'valueBold': '三栏数值', 'labelBold': '三栏说明',
+    'messageBold': '中间导语', 'signatureBold': '署名', 'footerBold': '底部说明',
+  };
+  String get footerAlignment => ['left', 'center', 'right'][this['footerAlign']];
+  bool bold(String region) => switch (region) {
+    'platform-label' => true, 'title' => this['titleBold'] == 1, 'author' => this['authorBold'] == 1,
+    'meta-value' => this['valueBold'] == 1, 'meta-label' => this['labelBold'] == 1,
+    'message-text' => this['messageBold'] == 1, 'signature' => this['signatureBold'] == 1,
+    'footer-line' => this['footerBold'] == 1, _ => false,
+  };
+  String lineStyle(String edge, TitlePageStyle template) => switch (this['${edge}LineStyle']) {
+    0 => template == TitlePageStyle.classic ? 'dashed' : 'none',
+    1 => 'none', 2 => 'solid', 3 => 'dashed', _ => 'dotted',
+  };
+  String lineColor(String edge) => '#${this['${edge}LineColor'].toRadixString(16).padLeft(6, '0')}';
+  String cssWeight(String region) => bold(region) ? '600' : 'normal';
 
   int operator [](String key) => _values[key] ?? limits[key]!.$2;
   Map<String, int> toJson() => {for (final key in limits.keys) key: this[key]};
