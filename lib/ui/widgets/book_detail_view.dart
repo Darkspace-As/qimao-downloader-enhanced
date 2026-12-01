@@ -14,7 +14,6 @@ import '../../core/book_downloader.dart';
 import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/chapter_selection.dart';
-import 'download_epub_dialog.dart';
 import '../../models/book.dart';
 import '../../providers/book_provider.dart';
 
@@ -65,77 +64,77 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     return directory?.path;
   }
 
-  Future<DownloadEpubOptions?> _configureEpub() async {
-    try {
-      _epubOptions = await DownloadSettings.load();
-    } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('下载设置读取失败，使用当前配置')));
-    }
-    if (!mounted) return null;
-    return showDownloadEpubOptions(context, _epubOptions,
-      sourceAvailable: ref.read(downloadReviewSourceProvider) != null);
-  }
-
-  Future<Book?> _chooseChapters(Book book) async {
-    if (book.catalog.isEmpty) return null;
+  Future<Book?> _chooseTask(Book book) async {
     var first = '1';
     var last = '${book.catalog.length}';
     var category = book.category ?? '';
     var publishedDate = book.publishedDate ?? '';
     var publicationStatus = book.publicationStatus ?? '';
+    var advanced = false;
     String? error;
-    return showDialog<Book>(context: context, builder: (context) =>
-        StatefulBuilder(builder: (context, update) => AlertDialog(
-          title: const Text('选择导出章节'),
-          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('共 ${book.catalog.length} 章，默认整本。'),
-            const Text('选择范围仅影响导出内容，原来源仍可能提供整本缓存。'),
-            TextFormField(initialValue: first, onChanged: (v) => first = v,
-              keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '起始章序号')),
-            TextFormField(initialValue: last, onChanged: (v) => last = v,
-              keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '结束章序号')),
-            if (_selectedFormat == DownloadFormat.epub) ...[
-              const Divider(),
-              const Text('本书扉页资料（可选手动补充，仅本次导出）'),
-              const Text('来源未提供的资料可以留空；标签不当作分类，上架时间不使用导出日期代替。'),
+    final epub = _selectedFormat == DownloadFormat.epub;
+    final unavailable = epub && _epubOptions.wantsReviews && ref.read(downloadReviewSourceProvider) == null;
+    var partial = false;
+    return showModalBottomSheet<Book>(context: context, isScrollControlled: true, useSafeArea: true,
+      builder: (context) => StatefulBuilder(builder: (context, update) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('下载任务', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 8),
+          Text(book.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+          Text('默认整本 · ${book.catalog.length} 章 · ${epub ? "EPUB" : "TXT"}'),
+          if (epub) const Text('使用书籍设置中的默认配置'),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('自定义本次任务'),
+            value: advanced, onChanged: (v) => update(() => advanced = v)),
+          if (advanced) ...[
+            const Text('导出范围（含起止章；来源可能仍提供整本缓存）'),
+            TextFormField(initialValue: first, onChanged: (v) => first = v, keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: '起始章序号')),
+            TextFormField(initialValue: last, onChanged: (v) => last = v, keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: '结束章序号')),
+            if (epub) ...[
+              const SizedBox(height: 12),
+              const Text('本书资料 · 可留空（显示未知）'),
               TextFormField(initialValue: category, maxLength: 80, onChanged: (v) => category = v,
                 decoration: const InputDecoration(labelText: '类型', counterText: '')),
               TextFormField(initialValue: publishedDate, maxLength: 40, onChanged: (v) => publishedDate = v,
-                decoration: const InputDecoration(labelText: '实际已知的上架日期', counterText: '')),
+                decoration: const InputDecoration(labelText: '上架日期', counterText: '')),
               TextFormField(initialValue: publicationStatus, maxLength: 40, onChanged: (v) => publicationStatus = v,
-                decoration: const InputDecoration(labelText: '连载 / 完结等状态', counterText: '')),
+                decoration: const InputDecoration(labelText: '连载状态', counterText: '')),
             ],
-            if (error != null) Text(error!),
-          ])),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-            FilledButton(onPressed: () {
-              try {
-                Navigator.pop(context, selectDownloadChapters(book,
-                  int.parse(first.trim()), int.parse(last.trim())).copyWith(
-                    category: category.trim(), publishedDate: publishedDate.trim(), publicationStatus: publicationStatus.trim()));
-              } catch (_) {
-                update(() => error = '请输入有效的起止序号');
-              }
-            }, child: const Text('确定')),
           ],
-        )));
+          if (unavailable) CheckboxListTile(contentPadding: EdgeInsets.zero,
+            title: const Text('评论来源未接通，允许仅导出可用内容'),
+            value: partial, onChanged: (v) => update(() => partial = v ?? false)),
+          if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          const SizedBox(height: 12),
+          FilledButton(onPressed: unavailable && !partial ? null : () {
+            try {
+              final selected = advanced ? selectDownloadChapters(book, int.parse(first.trim()), int.parse(last.trim()))
+                .copyWith(category: category.trim(), publishedDate: publishedDate.trim(), publicationStatus: publicationStatus.trim()) : book;
+              _epubOptions = DownloadEpubOptions.fromJson(_epubOptions.toJson(), allowWithoutReviews: partial);
+              Navigator.pop(context, selected);
+            } catch (_) { update(() => error = '章节范围无效'); }
+          }, child: const Text('开始下载')),
+        ])),
+      )));
   }
 
   Future<void> _startDownload(Book book) async {
+    if (book.catalog.isEmpty) return;
+    if (_selectedFormat == DownloadFormat.epub) {
+      try { _epubOptions = await DownloadSettings.load(); }
+      catch (_) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('无法读取书籍设置，请检查后重试')));
+        return;
+      }
+    }
+    if (!mounted) return;
     final originalCatalog = book.catalog;
     final originalCount = originalCatalog.length;
-    final selection = await _chooseChapters(book);
+    final selection = await _chooseTask(book);
     if (!mounted || selection == null) return;
     book = selection;
-    if (_selectedFormat == DownloadFormat.epub) {
-      final options = await _configureEpub();
-      if (!mounted || options == null) return;
-      setState(() => _epubOptions = options);
-      try { await DownloadSettings.save(options); }
-      catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('无法保存默认下载配置'))); }
-      if (!mounted) return;
-    }
     String? outputPath;
     final fileName = book.title.replaceAll(RegExp(r'[/:*?"<>|]'), '_') +
       (book.catalog.length == originalCount ? '' : '-${originalCatalog.indexOf(book.catalog.first) + 1}-${originalCatalog.indexOf(book.catalog.last) + 1}');
@@ -341,8 +340,8 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     }
 
     return Card(
-      margin: const EdgeInsets.all(16),
-      elevation: 2,
+      margin: EdgeInsets.zero,
+      elevation: 0,
       child: Padding(
         padding: const EdgeInsets.all(16.0),
         child: Column(
@@ -356,11 +355,11 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
                     borderRadius: BorderRadius.circular(8),
                     child: Image.network(
                       book.imgUrl,
-                      width: 120,
-                      height: 160,
+                      width: 88,
+                      height: 124,
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stackTrace) =>
-                      const Icon(Icons.book, size: 120),
+                      const Icon(Icons.book, size: 88),
                     ),
                   ),
                 const SizedBox(width: 16),
@@ -370,11 +369,11 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
                     children: [
                       Text(
                         book.title,
-                        style: Theme.of(context).textTheme.headlineSmall,
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
                       Text(
                         '作者: ${book.author}',
-                        style: Theme.of(context).textTheme.titleMedium,
+                        style: Theme.of(context).textTheme.bodyMedium,
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -410,13 +409,13 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
       const ButtonSegment(
         value: DownloadFormat.singleTxt,
         icon: Icon(Icons.description_outlined), // 未选中图标
-        label: Text('单文件'),
+        label: Text('TXT'),
       ),
       if (!kIsWeb)
         const ButtonSegment(
           value: DownloadFormat.chapterTxt,
           icon: Icon(Icons.format_list_numbered),
-          label: Text('按章节'),
+          label: Text('分章 TXT'),
         ),
       const ButtonSegment(
         value: DownloadFormat.epub,
