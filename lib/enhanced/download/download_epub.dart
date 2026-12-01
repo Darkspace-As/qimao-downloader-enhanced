@@ -25,6 +25,7 @@ class DownloadEpubOptions {
     this.markerColor = '#9a9a9a', this.markerScale = 1,
     this.customMarkerBase64, this.illustrations = true,
     this.titlePage = const EpubTitlePageOptions(),
+    this.preserveVolumes = true,
   });
   final DownloadEpubLayout layout;
   final DownloadReviewMarker marker;
@@ -35,7 +36,7 @@ class DownloadEpubOptions {
   final String markerColor;
   final double markerScale;
   final String? customMarkerBase64;
-  final bool illustrations;
+  final bool illustrations, preserveVolumes;
   final EpubTitlePageOptions titlePage;
   bool get needsCover => cover || (titlePage.enabled && titlePage.showCover);
   List<int>? get customMarkerBytes => customMarkerBase64 == null ? null : base64Decode(customMarkerBase64!);
@@ -89,7 +90,7 @@ class DownloadEpubOptions {
   Map<String, dynamic> toJson() => {
     'version': 1, 'layout': layout.name, 'marker': marker.name,
     'bookReviews': bookReviews, 'paragraphReviews': paragraphReviews,
-    'cover': cover, 'commentImages': commentImages, 'illustrations': illustrations,
+    'cover': cover, 'commentImages': commentImages, 'illustrations': illustrations, 'preserveVolumes': preserveVolumes,
     'bookReviewLimit': bookReviewLimit, 'paragraphReviewLimit': paragraphReviewLimit,
     'sort': sort.name, 'customTypography': customTypography.toJson(),
     'markerColor': markerColor, 'markerScale': markerScale,
@@ -106,7 +107,7 @@ class DownloadEpubOptions {
       marker: DownloadReviewMarker.values.byName(read<String>('marker')),
       bookReviews: read<bool>('bookReviews'), paragraphReviews: read<bool>('paragraphReviews'),
       cover: read<bool>('cover'), commentImages: read<bool>('commentImages'),
-      illustrations: read<bool>('illustrations'),
+      illustrations: read<bool>('illustrations'), preserveVolumes: read<bool>('preserveVolumes'),
       bookReviewLimit: read<int>('bookReviewLimit'), paragraphReviewLimit: read<int>('paragraphReviewLimit'),
       sort: ReviewSort.values.byName(read<String>('sort')),
       customTypography: EpubConfiguration.fromJson(read<Map<String, dynamic>>('customTypography')),
@@ -206,7 +207,7 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
       '连载状态': book.publicationStatus?.trim().isNotEmpty == true ? book.publicationStatus! : '未知',
       if (book.tags.trim().isNotEmpty) '标签': book.tags},
     chapters: book.catalog.map((c) => EpubChapter(id: c.id, title: c.title,
-      content: chapters[c.id]!, volume: c.volume,
+      content: chapters[c.id]!, volume: options.preserveVolumes ? c.volume : null,
       illustrations: options.illustrations ? chapterImages[c.id] ?? const [] : const [])).toList());
   final css = '''${Epub3Exporter.stylesheet}${config.toCss()}
 h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
