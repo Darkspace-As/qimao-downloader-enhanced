@@ -181,16 +181,11 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
     throw StateError(warnings.join('；'));
   }
   final config = options.typography;
+  final titleMetadata = downloadTitleMetadata(book, options.titlePage);
   final epub = EpubBook(identifier: book.bookId, title: book.title, author: book.author,
     description: book.intro, coverBytes: options.needsCover ? cover : null,
     includeCoverPage: options.cover, titlePage: options.titlePage,
-    titlePageMetadata: {
-      book.category?.trim().isNotEmpty == true ? '类型' : '标签':
-        book.category?.trim().isNotEmpty == true ? book.category! : book.tags.trim().isEmpty ? '未知' : book.tags,
-      '上架': book.publishedDate?.trim().isNotEmpty == true ? book.publishedDate! : '未知',
-      '${book.wordsNum >= 10000 ? '万字' : '字数'} / ${book.publicationStatus?.trim().isNotEmpty == true ? book.publicationStatus! : '未知'}':
-        book.wordsNum <= 0 ? '未知' : book.wordsNum >= 10000 ? (book.wordsNum / 10000).toStringAsFixed(1) : '${book.wordsNum}',
-    },
+    titlePageMetadata: titleMetadata,
     infoFields: {'书名': book.title, '作者': book.author, '书籍 ID': book.bookId,
       '章节数': '${book.catalog.length}', if (book.wordsNum > 0) '字数': '${book.wordsNum}',
       if (book.category?.trim().isNotEmpty == true) '类型': book.category!,
@@ -220,6 +215,19 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
   return DownloadEpubResult(result.bytes, List.unmodifiable(warnings),
     result.warnings.isEmpty ? selected.where((r) => r.type == ReviewType.book).length : 0,
     result.warnings.isEmpty ? selected.where((r) => r.type == ReviewType.paragraph).length : 0);
+}
+
+/// Shared metadata for the EPUB and the visual preview.
+Map<String, String> downloadTitleMetadata(Book book, EpubTitlePageOptions options) {
+  final custom = options.tagBookId == book.bookId;
+  final tags = options.tagsFor(book.bookId, book.tags);
+  final category = !custom && book.category?.trim().isNotEmpty == true;
+  return {
+    category ? '类型' : '标签': category ? book.category! : tags.isEmpty ? '未知' : tags.join('、'),
+    '上架': book.publishedDate?.trim().isNotEmpty == true ? book.publishedDate! : '未知',
+    '${book.wordsNum >= 10000 ? '万字' : '字数'} / ${book.publicationStatus?.trim().isNotEmpty == true ? book.publicationStatus! : '未知'}':
+      book.wordsNum <= 0 ? '未知' : book.wordsNum >= 10000 ? (book.wordsNum / 10000).toStringAsFixed(1) : '${book.wordsNum}',
+  };
 }
 
 /// The normal download and offline integration test share this exact source-to-export path.
