@@ -19,7 +19,7 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
   final _input = TextEditingController();
   BatchInput? _parsed;
   final _results = <String, String>{};
-  bool _busy = false, _stop = false, _partial = false, _authorized = false;
+  bool _busy = false, _stop = false, _partial = false, _authorized = false, _onlineReviews = false;
   String? _error;
   DownloadFormat _format = DownloadFormat.epub;
 
@@ -46,7 +46,7 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
     try {
       final defaults = await DownloadSettings.load();
       final hasSource = ref.read(downloadReviewSourceProvider) != null;
-      if (_format == DownloadFormat.epub && defaults.wantsReviews && !hasSource && !_partial) {
+      if (_format == DownloadFormat.epub && defaults.wantsReviews && !hasSource && !_partial && !_onlineReviews) {
         throw StateError('评论来源不可用，请允许部分导出或关闭评论收录。');
       }
       final root = await bookDownloadDirectory(epub: _format == DownloadFormat.epub);
@@ -62,7 +62,7 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
           book = book.copyWith(catalog: chapters, category: metadata['category'],
             publishedDate: metadata['publishedDate'], publicationStatus: metadata['publicationStatus']);
           final options = DownloadEpubOptions.fromJson(
-            defaults.withBookTags(book.bookId, metadata['titleTags']).toJson(), allowWithoutReviews: _partial);
+            defaults.withBookTags(book.bookId, metadata['titleTags']).toJson(), allowWithoutReviews: _partial, authorizedOnlineReviews: _format == DownloadFormat.epub && _onlineReviews);
           final extension = _format == DownloadFormat.epub ? 'epub' : 'txt';
           final path = await unusedBookPath(p.join(root.path, '${safeBookFileName(book.title, id)}.$extension'));
           if (!mounted || _stop) break;
@@ -109,6 +109,9 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
           ], selected: {_format}, onSelectionChanged: _busy ? null : (v) => setState(() => _format = v.single)),
           CheckboxListTile(title: const Text('确认拥有内容的合法使用权'), value: _authorized,
             onChanged: _busy ? null : (v) => setState(() => _authorized = v ?? false)),
+          if (_format == DownloadFormat.epub) CheckboxListTile(title: const Text('自动获取评分、书评与段评'),
+            subtitle: const Text('仅在有权访问评论来源时开启；每本书有独立请求预算。'),
+            value: _onlineReviews, onChanged: _busy ? null : (v) => setState(() => _onlineReviews = v ?? false)),
           if (_format == DownloadFormat.epub) CheckboxListTile(title: const Text('评论缺失时允许部分导出'),
             subtitle: const Text('沿用书籍默认配置；不会伪造评论。'),
             value: _partial, onChanged: _busy ? null : (v) => setState(() => _partial = v ?? false)),
