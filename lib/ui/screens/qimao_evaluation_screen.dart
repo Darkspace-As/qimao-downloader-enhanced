@@ -294,7 +294,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
             if (filtered.length > _visible) TextButton(onPressed: () => setState(() => _visible += 10), child: const Text('显示更多')),
           ]))),
         if (_message != null) Padding(padding: const EdgeInsets.all(12), child: Text(_message!)),
-        const Text('评论收录默认允许部分结果；评分和人数独立写入书籍信息。')
+        const Text('评论收录默认允许部分结果；评分和人数独立写入书籍信息。'),
         TextButton(onPressed: _busy || (session == null && task == null && evaluations.isEmpty) || ref.watch(downloadProvider).isDownloading ? null : () {
           final provider = ref.read(qimaoReviewSessionsProvider.notifier);
           provider.state = Map.of(provider.state)..remove(widget.book.bookId);
