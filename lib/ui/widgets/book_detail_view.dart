@@ -18,6 +18,7 @@ import '../../enhanced/download/chapter_selection.dart';
 import 'download_epub_dialog.dart';
 import '../screens/qimao_evaluation_screen.dart';
 import '../../models/book.dart';
+import '../../enhanced/reviews/review.dart';
 import '../../providers/book_provider.dart';
 
 final bool isAndroid = !kIsWeb && Platform.isAndroid;
@@ -446,7 +447,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
         if (fields['评价评论数'] != null) Text('评价评论数：${fields['评价评论数']}'),
         if (reviewStatus != null) Text(reviewStatus),
         Text('已载入书评 ${session?.bookReviews?.reviews.length ?? 0} 条'),
-        for (final row in session?.bookReviews?.reviews.take(2) ?? [])
+        for (final row in session?.bookReviews?.reviews.take(2) ?? const <Review>[])
           ListTile(contentPadding: EdgeInsets.zero, dense: true,
             title: Text(row.nickname ?? '匿名'),
             subtitle: Text(row.body ?? '', maxLines: 3, overflow: TextOverflow.ellipsis)),
