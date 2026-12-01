@@ -445,7 +445,11 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
         Text('评分：${fields['评分'] ?? "未知"} · 评价人数：${fields['评价人数'] ?? "未知"}'),
         if (fields['评价评论数'] != null) Text('评价评论数：${fields['评价评论数']}'),
         if (reviewStatus != null) Text(reviewStatus),
-        Text('已载入书评 ${session?.bookReviews?.reviews.length ?? 0} 条 · 段评 ${session?.paragraphs.length ?? 0} 个段落'),
+        Text('已载入书评 ${session?.bookReviews?.reviews.length ?? 0} 条'),
+        for (final row in session?.bookReviews?.reviews.take(2) ?? [])
+          ListTile(contentPadding: EdgeInsets.zero, dense: true,
+            title: Text(row.nickname ?? '匿名'),
+            subtitle: Text(row.body ?? '', maxLines: 3, overflow: TextOverflow.ellipsis)),
         OutlinedButton.icon(icon: const Icon(Icons.chat_bubble_outline),
           label: const Text('书评、段评与评分'),
           onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
