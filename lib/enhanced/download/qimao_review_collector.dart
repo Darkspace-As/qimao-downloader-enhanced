@@ -67,10 +67,10 @@ class BubbleMapping {
 
 class QimaoReviewCollector {
   QimaoReviewCollector({required this.bookPage, required this.bubbles, required this.paragraphPage,
-    this.maxRequests = 100, this.maxPagesPerScope = 10, this.maxRows = 10000,
+    this.maxRequests = 100, this.maxPagesPerScope = 10, this.maxRows = 10000, this.maxTextUnits = 2000000,
     this.timeBudget = const Duration(minutes: 3), this.cacheTtl = const Duration(minutes: 10),
     this.minimumInterval = const Duration(milliseconds: 500)}) {
-    if (maxRequests < 1 || maxPagesPerScope < 1 || maxRows < 1 ||
+    if (maxRequests < 1 || maxPagesPerScope < 1 || maxRows < 1 || maxTextUnits < 1 ||
         timeBudget <= Duration.zero || cacheTtl < Duration.zero || minimumInterval < Duration.zero) {
       throw ArgumentError('Invalid review collection budget');
     }
@@ -78,7 +78,7 @@ class QimaoReviewCollector {
   final BookPageReader bookPage;
   final BubbleReader bubbles;
   final ParagraphPageReader paragraphPage;
-  final int maxRequests, maxPagesPerScope, maxRows;
+  final int maxRequests, maxPagesPerScope, maxRows, maxTextUnits;
   final Duration timeBudget, cacheTtl, minimumInterval;
   final _cache = <String, (DateTime, DownloadReviewData)>{};
 
@@ -102,6 +102,7 @@ class QimaoReviewCollector {
     }
     final clock = Stopwatch()..start();
     var requests = 0;
+    var textUnits = 0;
     var stopped = false;
     var lastRequest = Duration.zero;
     final rows = <Review>[];
@@ -136,7 +137,7 @@ class QimaoReviewCollector {
     }
     Object identity(Review r) => r.id != null ? ('id', r.id!) : ('legacy', r.nickname, r.body);
     Future<bool> collectPages(int limit, Future<(List<Review>, String?)> Function(String?) page,
-        {required bool retain}) async {
+        {required bool retain, int? Function()? expectedCount}) async {
       final seen = <String>{};
       final identities = <Object>{};
       String? cursor;
@@ -145,12 +146,23 @@ class QimaoReviewCollector {
         final result = await page(cursor);
         for (final review in result.$1) {
           if (kept >= limit || !retain) break;
-          if (rows.length >= maxRows) return false;
-          if (identities.add(identity(review))) { rows.add(review); kept++; }
+          if (!identities.add(identity(review))) continue;
+          final units = (review.body?.length ?? 0) + (review.nickname?.length ?? 0) + (review.anchor?.text.length ?? 0) + (review.anchor?.previousText?.length ?? 0) + (review.anchor?.nextText?.length ?? 0);
+          if (rows.length >= maxRows || textUnits + units > maxTextUnits) {
+            stopped = true;
+            return false;
+          }
+          textUnits += units;
+          rows.add(review);
+          kept++;
         }
         final next = result.$2;
         if (next != null && !seen.add(next)) throw const FormatException('重复分页游标');
-        if (!retain || kept >= limit || next == null) return true;
+        if (!retain || kept >= limit) return true;
+        if (next == null) {
+          final expected = expectedCount?.call();
+          return expected == null || kept >= (expected < limit ? expected : limit);
+        }
         cursor = next;
       }
       return false;
@@ -163,7 +175,7 @@ class QimaoReviewCollector {
           await request(() => bookPage(book.bookId, cursor, options.sort)));
         if (cursor == null) evaluation = parsed.evaluation;
         return (parsed.reviews, parsed.nextId);
-      }, retain: options.bookReviews);
+      }, retain: options.bookReviews, expectedCount: () => evaluation.commentCount);
       bookComplete = !options.bookReviews || complete;
       if (!bookComplete) note('书评未达到本次收录上限');
       if (evaluation.score == null || (evaluation.peopleCount == null && evaluation.peopleCountDisplay == null)) {
@@ -206,7 +218,7 @@ class QimaoReviewCollector {
                 paragraphId: match.id, anchor: match.anchor,
                 root: await request(() => paragraphPage(book.bookId, chapter.id, match.id, cursor, options.sort)));
               return (parsed.reviews, parsed.nextId);
-            }, retain: true);
+            }, retain: true, expectedCount: () => match.count);
             if (!complete) {
               paragraphComplete = false;
               note('部分段落未达到收录上限');
