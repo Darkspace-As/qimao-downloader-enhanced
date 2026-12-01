@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/epub_configuration.dart';
+import '../../models/book.dart';
 
 Widget _titleField(String label, String text, ValueChanged<String> onChanged) =>
-  TextFormField(key: ValueKey(label), initialValue: text, maxLength: 500, maxLines: 2,
+  TextFormField(key: ValueKey(label), initialValue: text, maxLength: switch (label) {
+    '平台名称' => 28, '中间导语' => 100, '署名' => 40, _ => 52,
+  }, maxLines: 2,
     decoration: InputDecoration(labelText: label, counterText: ''), onChanged: onChanged);
 
 Color _color(String value) => Color(int.parse('ff${value.substring(1)}', radix: 16));
@@ -16,7 +19,7 @@ Widget _slider(String label, double value, double min, double max, int divisions
     Slider(value: value.clamp(min, max).toDouble(), min: min, max: max, divisions: divisions, onChanged: onChanged),
   ]);
 
-Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, DownloadEpubOptions initial, {required bool sourceAvailable, bool settingsOnly = false, String section = 'all'}) async {
+Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, DownloadEpubOptions initial, {required bool sourceAvailable, bool settingsOnly = false, String section = 'all', Book? book}) async {
     var layout = initial.layout;
     var marker = initial.marker;
     var bookReviews = initial.bookReviews;
@@ -93,6 +96,10 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
             subtitle: const Text('独立书籍展示页，位于正式封面之前'),
             value: titleEnabled, onChanged: (v) => update(() => titleEnabled = v)),
           if (titleEnabled) ...[
+            const Text('整页预览 · 长文会缩短显示，完整书名及资料保留在书籍信息页。'),
+            const SizedBox(height: 12),
+            Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 360), child: _TitlePreview(options: titleOptions(), book: book))),
+            const SizedBox(height: 16),
             Wrap(spacing: 8, children: [for (final item in TitlePageStyle.values)
               ChoiceChip(label: Text(switch (item) {
                 TitlePageStyle.classic => '参考图风格',
@@ -122,8 +129,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               _titleField('底部第二行', footer2, (v) => update(() => footer2 = v)),
             ],
             const Text('可使用 {title}、{author} 自动替换；留空则隐藏。请勿冒称未经授权的官方发行或作者留言。'),
-            const SizedBox(height: 20),
-            _TitlePreview(options: titleOptions()),
+
           ],
           ],
           if (section == 'content' || section == 'all') ...[
@@ -152,14 +158,14 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
             const Text('段评气泡样式'),
             Wrap(spacing: 8, children: [
               for (final item in DownloadReviewMarker.values)
-                ChoiceChip(avatar: _MarkerPreview(marker: item, color: _color(markerColor), scale: 1, png: customMarker), label: Text(switch (item) {
+                ChoiceChip(label: Column(mainAxisSize: MainAxisSize.min, children: [SizedBox(height: 30, child: Center(child: _MarkerPreview(marker: item, color: _color(markerColor), scale: 1, png: customMarker))), Text(switch (item) {
                   DownloadReviewMarker.bubble => '气泡 3',
                   DownloadReviewMarker.topRight => '气泡 ³',
                   DownloadReviewMarker.bottomRight => '气泡 ₃',
                   DownloadReviewMarker.number => '[3]',
                   DownloadReviewMarker.text => '[段评 3]',
                   DownloadReviewMarker.customImage => '自定义 PNG',
-                }), selected: marker == item, onSelected: (_) => update(() => marker = item)),
+                })]), selected: marker == item, onSelected: (_) => update(() => marker = item)),
             ]),
             const Text('气泡颜色'),
             Wrap(spacing: 8, children: [for (final color in ['#9a9a9a', '#5b819b', '#4b8e87', '#b77c94', '#806a4a'])
@@ -274,8 +280,9 @@ class _BubblePainter extends CustomPainter {
 }
 
 class _TitlePreview extends StatelessWidget {
-  const _TitlePreview({required this.options});
+  const _TitlePreview({required this.options, this.book});
   final EpubTitlePageOptions options;
+  final Book? book;
   @override
   Widget build(BuildContext context) => Center(child: AspectRatio(aspectRatio: .6,
     child: FittedBox(fit: BoxFit.contain, child: Container(width: 600, height: 1000,
@@ -284,11 +291,11 @@ class _TitlePreview extends StatelessWidget {
           child: _text(options.platform, 17, color: const Color(0xff8d5149))),
         if (options.showCover) Positioned(top: 88, left: 210, width: 180, height: 242,
           child: Container(color: const Color(0xffdce7e5), alignment: Alignment.center,
-            child: const Icon(Icons.menu_book_outlined, size: 72, color: Color(0xff527c78)))),
-        Positioned(top: 350, left: 48, width: 504, child: _text('星光下的旅行', 27)),
-        Positioned(top: 420, left: 48, width: 504, child: _text('示例作者', 17)),
+            child: book?.imgUrl.isNotEmpty == true ? Image.network(book!.imgUrl, fit: BoxFit.contain, errorBuilder: (_, _, _) => const Icon(Icons.menu_book_outlined, size: 72)) : const Icon(Icons.menu_book_outlined, size: 72, color: Color(0xff527c78)))),
+        Positioned(top: 350, left: 48, width: 504, child: _text(book?.title ?? '星光下的旅行', 27)),
+        Positioned(top: 420, left: 48, width: 504, child: _text(book?.author ?? '示例作者', 17)),
         if (options.showMetadata) Positioned(top: 485, left: 36, width: 528, child: Row(children: [
-          for (final pair in [('科幻', '类型'), ('未知', '上架'), ('231.3', '万字 / 完结')])
+          for (final pair in _metadata)
             Expanded(child: Column(children: [_text(pair.$1, 17), const SizedBox(height: 7), _text(pair.$2, 12)])),
         ])),
         if (options.showMessage) Positioned(top: 620, left: 75, width: 450, child: Column(children: [
@@ -303,7 +310,18 @@ class _TitlePreview extends StatelessWidget {
           _text(_render(options.footer2), 13, maxLines: 2),
         ])),
       ])))));
-  String _render(String value) => options.render(value, title: '星光下的旅行', author: '示例作者');
+  List<(String, String)> get _metadata {
+    final current = book;
+    if (current == null) return [('科幻', '类型'), ('未知', '上架'), ('231.3', '万字 / 完结')];
+    final knownCategory = current.category?.trim().isNotEmpty == true;
+    return [
+      (knownCategory ? current.category! : current.tags.isEmpty ? '未知' : current.tags, knownCategory ? '类型' : '标签'),
+      (current.publishedDate?.trim().isNotEmpty == true ? current.publishedDate! : '未知', '上架'),
+      (current.wordsNum <= 0 ? '未知' : current.wordsNum >= 10000 ? (current.wordsNum / 10000).toStringAsFixed(1) : '${current.wordsNum}',
+        '${current.wordsNum >= 10000 ? "万字" : "字数"} / ${current.publicationStatus?.trim().isNotEmpty == true ? current.publicationStatus! : "未知"}'),
+    ];
+  }
+  String _render(String value) => options.render(value, title: book?.title ?? '星光下的旅行', author: book?.author ?? '示例作者');
   Widget _text(String value, double size, {Color color = const Color(0xff292929), TextAlign align = TextAlign.center, int maxLines = 2}) =>
     Text(value, textAlign: align, maxLines: maxLines, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: size, color: color, height: 1.4));
 }
