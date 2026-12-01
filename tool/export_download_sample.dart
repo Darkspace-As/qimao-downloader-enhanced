@@ -12,7 +12,8 @@ void main(List<String> args) {
   final dir = Directory(args.single)..createSync(recursive: true);
   final book = Book(bookId: 'original-demo', title: '星光下的旅行 · 原创测试',
     author: 'EPUB First 测试', intro: '这是用于验收电子书排版和评论链接的原创测试文本。\n不包含真实平台评论。',
-    wordsNum: 68, tags: '原创测试', imgUrl: '', catalog: [
+    wordsNum: 68, tags: '原创测试', imgUrl: '', category: '原创示例',
+    publishedDate: '2026.12.01', publicationStatus: '完结', catalog: [
       BookChapter(id: '1', title: '第一章 清晨', sort: 1, volume: '第一卷'),
       BookChapter(id: '2', title: '第二章 星光', sort: 2, volume: '第二卷'),
     ]);
@@ -30,6 +31,8 @@ void main(List<String> args) {
   for (final marker in DownloadReviewMarker.values) {
     final result = buildDownloadEpub(book, {'1': text.join('\n'), '2': '夜空中，星光闪烁。'},
       options: DownloadEpubOptions(marker: marker,
+        titlePage: EpubTitlePageOptions(style: TitlePageStyle.values[marker.index % 3],
+          platform: '原创测试样本', message: '这是扉页导语示例。', footer1: 'EPUB First · 原创测试导出'),
         customMarkerBase64: marker == DownloadReviewMarker.customImage ? base64Encode(pixel.bytes) : null), reviews: reviews,
       cover: pixel.bytes, chapterImages: {'2': [pixel]}, modified: DateTime.utc(2026, 12, 1));
     if (result.warnings.isNotEmpty || result.bookReviewCount != 1 || result.paragraphReviewCount != 2) {
