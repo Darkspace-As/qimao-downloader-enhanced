@@ -86,7 +86,8 @@ void main() {
       reviews: data.reviews, images: {data.reviews[0]: [image], data.reviews[1]: [image]});
     for (final marker in DownloadReviewMarker.values) {
       final result = buildDownloadEpub(sample(), chapters, reviews: supplied,
-        options: DownloadEpubOptions(marker: marker));
+        options: DownloadEpubOptions(marker: marker,
+          customMarkerBase64: marker == DownloadReviewMarker.customImage ? base64Encode(image.bytes) : null));
       expect(result.warnings, isEmpty);
       final zip = ZipDecoder().decodeBytes(result.bytes, verify: true);
       expect(zip.findFile('EPUB/images/review-1-1.png')!.content, image.bytes);
