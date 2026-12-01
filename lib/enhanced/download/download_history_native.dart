@@ -38,13 +38,77 @@ class DownloadHistory {
       try {
         if (!await file.exists() || await file.length() > 65536) continue;
         final raw = jsonDecode(await file.readAsString());
-        if (raw is Map<String, dynamic>) items.add(raw);
+        if (raw is Map<String, dynamic>) {
+          items.add({...raw, 'recordId': p.basename(entry.path)});
+        }
       } catch (_) {
-        items.add({'title': '无法读取的历史记录', 'status': '记录损坏'});
+        items.add({'recordId': p.basename(entry.path), 'title': '无法读取的历史记录', 'status': '记录损坏'});
       }
     }
     items.sort((a, b) => (b['startedAt']?.toString() ?? '').compareTo(a['startedAt']?.toString() ?? ''));
     return items;
+  }
+
+  static Future<Directory> _recordDir(String id, Directory? supportDirectory) async {
+    if (!RegExp(r'^task-[a-zA-Z0-9_-]+$').hasMatch(id)) throw ArgumentError('Invalid task ID');
+    final dir = Directory(p.join((await _root(supportDirectory)).path, id));
+    if (await FileSystemEntity.type(dir.path, followLinks: false) != FileSystemEntityType.directory) {
+      throw StateError('历史记录不存在');
+    }
+    return dir;
+  }
+
+  static Future<Map<String, dynamic>> _read(String id, Directory? supportDirectory) async {
+    final dir = await _recordDir(id, supportDirectory);
+    final file = File(p.join(dir.path, 'record.json'));
+    if (await FileSystemEntity.type(file.path, followLinks: false) != FileSystemEntityType.file ||
+        await file.length() > 65536) throw StateError('历史记录损坏');
+    return jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+  }
+
+  static Future<void> removeRecord(String id, {Directory? supportDirectory}) async {
+    final dir = await _recordDir(id, supportDirectory);
+    // Do not recursively delete directories or anything at the output path.
+    for (final name in ['record.json', 'record.tmp']) {
+      final file = File(p.join(dir.path, name));
+      if (await FileSystemEntity.type(file.path, followLinks: false) == FileSystemEntityType.file) {
+        await file.delete();
+      }
+    }
+    await dir.delete();
+  }
+
+  static Future<File?> _output(String id, Directory? supportDirectory) async {
+    final record = await _read(id, supportDirectory);
+    final path = record['path'];
+    if (path is! String || !p.isAbsolute(path) ||
+        !['epub', 'singleTxt'].contains(record['format']) ||
+        !['完成', '部分完成'].contains(record['status'])) return null;
+    final ext = record['format'] == 'epub' ? '.epub' : '.txt';
+    if (p.extension(path).toLowerCase() != ext) return null;
+    if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.file) return null;
+    final file = File(path);
+    final stat = await file.stat();
+    if (record['bytes'] is! int || stat.size != record['bytes']) return null;
+    if (record['outputModified'] != null && stat.modified.toUtc().toIso8601String() != record['outputModified']) return null;
+    return file;
+  }
+
+  static Future<String?> existingPath(String id, {Directory? supportDirectory}) async =>
+    (await _output(id, supportDirectory))?.path;
+
+  static Future<void> deleteOutput(String id, {Directory? supportDirectory}) async {
+    final record = await _read(id, supportDirectory);
+    final file = await _output(id, supportDirectory);
+    if (file == null) throw StateError('文件不存在或已变化');
+    // Old records lack a modification fingerprint. Do not delete such files automatically.
+    if (record['outputModified'] == null) throw StateError('旧历史缺少文件身份校验，请在文件 App 中手动删除');
+    await file.delete();
+  }
+
+  static Future<String?> outputModified(String path) async {
+    if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.file) return null;
+    return (await File(path).stat()).modified.toUtc().toIso8601String();
   }
 
   static Future<int?> outputBytes(String path) async {
