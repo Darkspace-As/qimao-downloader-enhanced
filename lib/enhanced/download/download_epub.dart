@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import '../../models/book.dart';
 import '../reviews/review.dart';
+import '../reviews/review_exporter.dart';
+export '../reviews/review_exporter.dart' show ReviewSort;
 import '../reviews/review_epub_exporter.dart';
 
 enum DownloadEpubLayout { sample, compact, loose }
@@ -15,10 +17,19 @@ class DownloadEpubOptions {
     this.bookReviews = true, this.paragraphReviews = true,
     this.cover = true, this.commentImages = true,
     this.allowWithoutReviews = false,
+    this.bookReviewLimit = 20, this.paragraphReviewLimit = 3,
+    this.sort = ReviewSort.hot,
   });
   final DownloadEpubLayout layout;
   final DownloadReviewMarker marker;
   final bool bookReviews, paragraphReviews, cover, commentImages, allowWithoutReviews;
+  final int bookReviewLimit, paragraphReviewLimit;
+  final ReviewSort sort;
+  void validate() {
+    if (bookReviewLimit < 1 || bookReviewLimit > 100 || paragraphReviewLimit < 1 || paragraphReviewLimit > 20) {
+      throw ArgumentError('评论数量超出范围');
+    }
+  }
   bool get wantsReviews => bookReviews || paragraphReviews;
   EpubConfiguration get typography => switch (layout) {
     DownloadEpubLayout.sample => const EpubConfiguration(paragraphSpacing: .6),
@@ -57,6 +68,7 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   List<int>? cover, DateTime? modified,
   Map<String, List<EpubIllustration>> chapterImages = const {},
 }) {
+  options.validate();
   final missing = book.catalog.where((c) => chapters[c.id]?.trim().isNotEmpty != true).toList();
   if (book.catalog.isEmpty || missing.isNotEmpty) {
     throw StateError('正文不完整：缺少或空白 ${missing.length} 章');
@@ -68,9 +80,38 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
     throw StateError(warnings.join('；'));
   }
   final ids = book.catalog.map((c) => c.id).toSet();
-  final selected = reviews.reviews.where((r) => r.bookId == book.bookId &&
-    ((options.bookReviews && r.type == ReviewType.book) ||
-    (options.paragraphReviews && r.type == ReviewType.paragraph && ids.contains(r.chapterId)))).toList();
+  final rows = ReviewExporter.select(reviews.reviews, bookId: book.bookId, sort: options.sort);
+  final selected = <Review>[];
+  if (options.bookReviews) {
+    selected.addAll(rows.where((r) => r.type == ReviewType.book).take(options.bookReviewLimit));
+  }
+  if (options.paragraphReviews) {
+    final paragraphs = <String, List<String>>{};
+    final counts = <(String, int), int>{};
+    for (final r in rows.where((r) => r.type == ReviewType.paragraph)) {
+      final id = r.chapterId;
+      if (id == null || !ids.contains(id)) {
+        warnings.add('有段评缺少有效章节，未收录');
+        continue;
+      }
+      final text = paragraphs.putIfAbsent(id, () => chapters[id]!
+        .replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n'));
+      final match = r.anchor?.locate(text);
+      if (match == null || match.index == null) {
+        selected.add(r); // exporter reports unresolved notes instead of guessing a position
+        continue;
+      }
+      final key = (id, match.index!);
+      final count = counts[key] ?? 0;
+      if (count < options.paragraphReviewLimit) {
+        selected.add(r);
+        counts[key] = count + 1;
+      }
+    }
+  }
+  if (warnings.isNotEmpty && !options.allowWithoutReviews) {
+    throw StateError(warnings.join('；'));
+  }
   final config = options.typography;
   final epub = EpubBook(identifier: book.bookId, title: book.title, author: book.author,
     description: book.intro, coverBytes: options.cover ? cover : null,
