@@ -4,8 +4,8 @@ import 'dart:typed_data';
 import '../../models/book.dart';
 import '../reviews/review.dart';
 import '../reviews/review_exporter.dart';
-export '../reviews/review_exporter.dart' show ReviewSort;
 import '../reviews/review_epub_exporter.dart';
+export '../reviews/review_exporter.dart' show ReviewSort;
 
 enum DownloadEpubLayout { sample, compact, loose }
 enum DownloadReviewMarker { bubble, topRight, bottomRight, number, text }
@@ -140,4 +140,28 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
   return DownloadEpubResult(result.bytes, List.unmodifiable(warnings),
     result.warnings.isEmpty ? selected.where((r) => r.type == ReviewType.book).length : 0,
     result.warnings.isEmpty ? selected.where((r) => r.type == ReviewType.paragraph).length : 0);
+}
+
+/// The normal download and offline integration test share this exact source-to-export path.
+Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> chapters, {
+  required DownloadEpubOptions options, DownloadReviewSource? source,
+  List<int>? cover, void Function(String)? onStatus,
+}) async {
+  options.validate();
+  if (book.catalog.isEmpty || book.catalog.any((c) => chapters[c.id]?.trim().isNotEmpty != true)) {
+    throw StateError('正文不完整，无法生成完整 EPUB');
+  }
+  var data = const DownloadReviewData();
+  if (options.wantsReviews && source != null) {
+    onStatus?.call('正在收录书评和段评...');
+    try {
+      data = await source(book, options);
+    } catch (_) {
+      if (!options.allowWithoutReviews) {
+        throw StateError('评论来源获取失败，未生成完整评论版');
+      }
+    }
+  }
+  onStatus?.call('正在生成 EPUB3...');
+  return buildDownloadEpub(book, chapters, options: options, reviews: data, cover: cover);
 }
