@@ -13,6 +13,7 @@ import '../widgets/status_bar.dart';
 import 'enhanced_export_screen.dart';
 import 'review_tools_screen.dart';
 import 'offline_task_panel.dart';
+import 'library_screen.dart';
 
 String? _parseBookIdInput(String input) {
   if (RegExp(r'^\d+$').hasMatch(input)) return input;
@@ -175,11 +176,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _ToolCard(icon: Icons.comment_outlined, title: '独立评论工具',
         subtitle: '导入正文和评论 JSON，进入段评阅读器', onTap: _openReviews),
       const SizedBox(height: 12),
-      const Card(child: ListTile(
-        leading: Icon(Icons.shelves),
-        title: Text('我的书库'),
-        subtitle: Text('持久化书库将在后续版本实现；当前可从评论工具导入正文阅读。'),
-      )),
+      _ToolCard(icon: Icons.shelves, title: '我的书库',
+        subtitle: '本地书架 · 收藏 · 分类标签 · 阅读',
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => const LibraryScreen(),
+        ))),
     ],
   );
 
