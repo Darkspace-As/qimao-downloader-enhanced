@@ -110,6 +110,12 @@ class DownloadHistory {
     await file.delete();
   }
 
+  static Future<void> deleteOutputAndRecord(String id, {Directory? supportDirectory}) async {
+    // If validation or file deletion fails, never remove the record.
+    await deleteOutput(id, supportDirectory: supportDirectory);
+    await removeRecord(id, supportDirectory: supportDirectory);
+  }
+
   static Future<String?> outputModified(String path) async {
     if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.file) return null;
     return (await File(path).stat()).modified.toUtc().toIso8601String();
