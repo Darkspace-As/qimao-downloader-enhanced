@@ -49,9 +49,10 @@ class QimaoBookReviews {
 }
 
 class QimaoParagraphReviews {
-  const QimaoParagraphReviews(this.reviews, this.reportedCount);
+  const QimaoParagraphReviews(this.reviews, this.reportedCount, {this.nextId});
   final List<Review> reviews;
   final int? reportedCount;
+  final String? nextId;
 }
 
 class QimaoReviewImport {
@@ -64,7 +65,7 @@ class QimaoReviewImport {
     return object(jsonDecode(input));
   }
   static Map<String, dynamic> _data(Map<String, dynamic> root) {
-    if (root['errors'] != null) {
+    if (root['errors'] != null || (root['code'] != null && root['code'].toString() != '0')) {
       throw const FormatException('评论接口返回错误');
     }
     return object(root['data']);
@@ -114,13 +115,21 @@ class QimaoReviewImport {
     return List.unmodifiable(result);
   }
 
+  static String? cursor(Object? value) {
+    if (value == null || value == '') return null;
+    if (value is! String || value.length > 2048 || value.trim().isEmpty) {
+      throw const FormatException('无效分页游标');
+    }
+    return value;
+  }
+
   static QimaoBookReviews book(String bookId, Map<String, dynamic> root) {
     final data = _data(root);
     _scope(data, 'book_id', bookId);
     final info = data['evaluates_info'] == null ? <String, dynamic>{} : object(data['evaluates_info']);
     final rows = _rows(_list(data['list']), bookId);
     return QimaoBookReviews(BookEvaluation.fromJson(info), rows,
-      nextId: _text(data['next_id'], max: 2048));
+      nextId: cursor(data['next_id']));
   }
 
   static QimaoParagraphReviews paragraph({required Book book, required String chapterId,
@@ -149,7 +158,8 @@ class QimaoReviewImport {
     final hotCount = hot is Map<String, dynamic> ? BookEvaluation._count(hot['comment_count']) : null;
     // These zones can overlap. Never add their totals.
     return QimaoParagraphReviews(_rows(rows, book.bookId, chapterId: chapterId,
-      paragraphId: paragraphId, anchor: anchor), timeCount ?? hotCount ?? BookEvaluation._count(data['comment_count']));
+      paragraphId: paragraphId, anchor: anchor), timeCount ?? hotCount ?? BookEvaluation._count(data['comment_count']),
+      nextId: cursor(time is Map<String, dynamic> ? time['next_id'] ?? data['next_id'] : data['next_id']));
   }
   /// One explicit bundle; all entries must validate before replacing a session.
   static QimaoReviewSession bundle(Book current, Map<String, dynamic> root) {
