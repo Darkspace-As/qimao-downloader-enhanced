@@ -28,6 +28,17 @@ final paragraphResponse = <String, dynamic>{'data': {
 }};
 
 void main() {
+  test('evaluation distribution keeps only valid source values', () {
+    final evaluation = BookEvaluation.fromJson({
+      'positive_percent': '86%', 'normal_percent': '11', 'negative_percent': '3',
+      'eval_people_count': '1.3万人评价',
+    });
+    expect(evaluation.fields['好评率（来源值）'], '86');
+    expect(evaluation.fields['中评率（来源值）'], '11');
+    expect(evaluation.fields['差评率（来源值）'], '3');
+    expect(evaluation.fields['评价人数'], '1.3万人评价');
+    expect(BookEvaluation.fromJson({'negative_percent': '101'}).fields, isEmpty);
+  });
   test('live fields retain IDs and ratings; identical text with distinct IDs survives', () {
     final parsed = QimaoReviewImport.book('123', {'data': {
       'evaluates_info': {'score': '9.5', 'eval_people_count': '1.3万人评价', 'eval_comment_count': '12590'},
