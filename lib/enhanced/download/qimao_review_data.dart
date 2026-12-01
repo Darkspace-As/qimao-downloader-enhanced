@@ -134,7 +134,7 @@ class QimaoReviewImport {
 
   static QimaoParagraphReviews paragraph({required Book book, required String chapterId,
     required String paragraphId, required ReviewAnchor anchor,
-    required Map<String, dynamic> root}) {
+    required Map<String, dynamic> root, bool preferTimeZone = false}) {
     if (!book.catalog.any((c) => c.id == chapterId) || paragraphId.trim().isEmpty ||
         paragraphId.length > 200 || ReviewAnchor.normalize(anchor.text).isEmpty) {
       throw const FormatException('需要当前书籍的真实章节、段落 ID 与原文');
@@ -145,7 +145,7 @@ class QimaoReviewImport {
     _scope(data, 'paragraph_id', paragraphId);
     final rows = <dynamic>[];
     if (data['comment_list'] is List) rows.addAll(_list(data['comment_list']));
-    for (final key in ['hot_zone', 'time_zone']) {
+    for (final key in preferTimeZone ? ['time_zone', 'hot_zone'] : ['hot_zone', 'time_zone']) {
       if (data[key] == null) continue;
       rows.addAll(_list(object(data[key])['comment_list']));
     }
