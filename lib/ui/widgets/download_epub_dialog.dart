@@ -43,6 +43,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     var preserveVolumes = initial.preserveVolumes;
     var unvolumedMode = initial.unvolumedMode;
     var chaptersPerVolume = initial.chaptersPerVolume;
+    var chapterInputRevision = 0, characterInputRevision = 0;
     var charactersPerVolume = initial.charactersPerVolume;
     final initialTitle = initial.titlePage;
     var titleLayout = initialTitle.layout;
@@ -214,8 +215,8 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               Text('每卷最多 $chaptersPerVolume 章'),
               Wrap(spacing: 8, children: [for (final n in [20, 50, 100, 200, 500])
                 ChoiceChip(label: Text('$n 章'), selected: chaptersPerVolume == n,
-                  onSelected: (_) => update(() => chaptersPerVolume = n))]),
-              TextFormField(key: ValueKey('chaptersPerVolume-$chaptersPerVolume'), initialValue: '$chaptersPerVolume',
+                  onSelected: (_) => update(() { chaptersPerVolume = n; chapterInputRevision++; }))]),
+              TextFormField(key: ValueKey('chaptersPerVolume-$chapterInputRevision'), initialValue: '$chaptersPerVolume',
                 keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '自定义每卷章数（1–1000）'),
                 onChanged: (v) => update(() => chaptersPerVolume = int.tryParse(v) ?? 0)),
             ],
@@ -223,8 +224,8 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               Text('每卷约 $charactersPerVolume 字（不拆章节，忽略空白）'),
               Wrap(spacing: 8, children: [for (final n in [50000, 100000, 200000, 500000])
                 ChoiceChip(label: Text('${n ~/ 10000} 万字'), selected: charactersPerVolume == n,
-                  onSelected: (_) => update(() => charactersPerVolume = n))]),
-              TextFormField(key: ValueKey('charactersPerVolume-$charactersPerVolume'), initialValue: '$charactersPerVolume',
+                  onSelected: (_) => update(() { charactersPerVolume = n; characterInputRevision++; }))]),
+              TextFormField(key: ValueKey('charactersPerVolume-$characterInputRevision'), initialValue: '$charactersPerVolume',
                 keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '自定义每卷字数（1000–5000000）'),
                 onChanged: (v) => update(() => charactersPerVolume = int.tryParse(v) ?? 0)),
             ],
