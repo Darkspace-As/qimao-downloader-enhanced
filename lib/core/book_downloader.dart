@@ -21,8 +21,9 @@ class BookDownloader {
   final Dio _dio = Dio();
 
   final DownloadReviewSource? reviewSource;
+  final DownloadContextReviewSource? contextReviewSource;
   final Map<String, String> Function(Book book)? evaluationSource;
-  BookDownloader(this._apiClient, {this.reviewSource, this.evaluationSource});
+  BookDownloader(this._apiClient, {this.reviewSource, this.evaluationSource, this.contextReviewSource});
 
   // --- 新增: Web平台专用的下载方法 ---
   Future<Uint8List> downloadBookForWeb({
@@ -279,7 +280,7 @@ class BookDownloader {
     final cover = options.needsCover && book.imgUrl.isNotEmpty
         ? await _downloadImageForWeb(book.imgUrl) : null;
     final result = await prepareDownloadEpub(book, chapters, options: options,
-      source: reviewSource, cover: cover, onStatus: status,
+      source: reviewSource, contextSource: contextReviewSource, cover: cover, onStatus: status,
       evaluationFields: evaluationSource?.call(book) ?? const {});
     onWarnings?.call(result.warnings);
     return result.bytes;
