@@ -173,7 +173,8 @@ List<String?> downloadVolumeLabels(Book book, Map<String, String> chapters, Down
   var volume = 1, count = 0, units = 0;
   final result = <String>[];
   for (final chapter in book.catalog) {
-    final size = (chapters[chapter.id] ?? '').runes.where((r) => !String.fromCharCode(r).trim().isEmpty).length;
+    final size = options.unvolumedMode == UnvolumedBookMode.byCharacters
+      ? (chapters[chapter.id] ?? '').replaceAll(RegExp(r'\s'), '').runes.length : 0;
     final split = count > 0 && (options.unvolumedMode == UnvolumedBookMode.byChapters
       ? count >= options.chaptersPerVolume : units + size > options.charactersPerVolume);
     if (split) { volume++; count = 0; units = 0; }
