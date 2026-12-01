@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show ChangeNotifier, compute;
 import 'package:path/path.dart' as p;
 
 import '../../models/book.dart';
@@ -79,13 +79,13 @@ ReviewToolsBody _parseBody(String source) {
 Uint8List generateLocalTask((String, LocalTaskFormat) input) {
   final body = _parseBody(input.$1);
   final title = body.title!;
-  final author = body.author ?? '';
+  final author = body.author?.trim().isNotEmpty == true ? body.author! : '未提供作者';
   final ids = body.chapters.keys.toList();
   final contents = {for (final id in ids) id: body.chapters[id]!.join('\n')};
   final book = Book(bookId: body.bookId, title: title, author: author,
     intro: '', wordsNum: 0, tags: '', imgUrl: '',
     catalog: [for (var i = 0; i < ids.length; i++)
-      BookChapter(id: ids[i], title: body.titles[ids[i]] ?? ids[i], sort: i)]);
+      BookChapter(id: ids[i], title: body.titles[ids[i]]?.trim().isNotEmpty == true ? body.titles[ids[i]]! : ids[i], sort: i)]);
   if (input.$2 == LocalTaskFormat.txt) {
     return Uint8List.fromList(const TxtExporter().merged(book, contents));
   }
