@@ -7,7 +7,6 @@ import '../../globals.dart';
 import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/download/download_settings.dart';
 import '../widgets/download_epub_dialog.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import '../../providers/book_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../providers/theme_provider.dart';
@@ -16,7 +15,7 @@ import '../widgets/search_result_view.dart';
 import '../widgets/status_bar.dart';
 import 'enhanced_export_screen.dart';
 import 'review_tools_screen.dart';
-import 'offline_task_panel.dart';
+import 'download_center_screen.dart';
 import 'library_screen.dart';
 
 String? _parseBookIdInput(String input) {
@@ -31,13 +30,13 @@ String? _parseBookIdInput(String input) {
   return pattern?.firstMatch(uri.path)?.group(1);
 }
 
-const _labels = ['发现', '工作台', '任务', '设置'];
+const _labels = ['发现', '工作台', '书籍设置', '设置'];
 const _icons = [
   Icons.explore_outlined, Icons.library_books_outlined,
-  Icons.task_alt_outlined, Icons.settings_outlined,
+  Icons.auto_stories_outlined, Icons.settings_outlined,
 ];
 const _selectedIcons = [
-  Icons.explore, Icons.library_books, Icons.task_alt, Icons.settings,
+  Icons.explore, Icons.library_books, Icons.auto_stories, Icons.settings,
 ];
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -59,9 +58,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _select(int index) {
-    if (!kIsWeb && index == 2 && _page != 2) {
-      _history = ref.read(downloadHistoryLoaderProvider)();
-    }
     FocusScope.of(context).unfocus();
     setState(() => _page = index);
   }
@@ -123,7 +119,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       children: [
         Text('发现下一本书', style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 8),
-        const Text('搜索书籍，选择 EPUB 排版与评论配置后下载。'),
+        const Text('搜索小说，使用书籍设置中的默认配置下载。'),
         const SizedBox(height: 20),
         _searchField(),
       ],
@@ -176,7 +172,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _workspace() => ListView(
     padding: const EdgeInsets.all(24),
     children: [
-      const _SectionHeading(title: '辅助工具', subtitle: '可选的本地资料整理，不是下载必经流程'),
+      const _SectionHeading(title: '工作台', subtitle: '下载任务与辅助工具'),
+      _ToolCard(icon: Icons.download_outlined, title: '任务管理',
+        subtitle: '当前任务 · 下载历史 · 文件操作', onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DownloadCenterScreen()))),
+      const SizedBox(height: 12),
       _ToolCard(icon: Icons.menu_book_outlined, title: '高级离线导出',
         subtitle: 'TXT / EPUB3 · 排版 · 封面', onTap: _openExport),
       const SizedBox(height: 12),
@@ -191,83 +190,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ],
   );
 
-  Future<List<Map<String, dynamic>>>? _history;
-  bool _wasDownloading = false;
+  Widget _bookSettings() => ListView(padding: const EdgeInsets.all(20), children: [
+    const _SectionHeading(title: '书籍设置', subtitle: '设置一次，后续下载自动使用。'),
+    _ToolCard(icon: Icons.auto_stories_outlined, title: '扉页与书籍资料',
+      subtitle: '单页布局、封面、署名、文案与预览', onTap: () => _openDownloadSettings('title')),
+    _ToolCard(icon: Icons.format_align_left, title: '正文排版',
+      subtitle: '排版预设、字体、行距与缩进', onTap: () => _openDownloadSettings('layout')),
+    _ToolCard(icon: Icons.collections_bookmark_outlined, title: '内容收录',
+      subtitle: '封面、插图、书评、段评及数量', onTap: () => _openDownloadSettings('content')),
+    _ToolCard(icon: Icons.chat_bubble_outline, title: '段评气泡',
+      subtitle: '图形、颜色、大小、自定义 PNG', onTap: () => _openDownloadSettings('marker')),
+    const SizedBox(height: 16),
+    const Text('每本书的类型、上架日期、连载状态及章节范围，可在开始下载后的任务面板调整。未知资料显示“未知”。'),
+  ]);
 
-  Widget _tasks() {
-    final state = ref.watch(downloadProvider);
-    if (_wasDownloading && !state.isDownloading && _history != null) {
-      _history = ref.read(downloadHistoryLoaderProvider)();
-    }
-    _wasDownloading = state.isDownloading;
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        const _SectionHeading(title: '下载中心', subtitle: '实时进度与历史记录'),
-        Card(child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('当前任务', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
-            Text(state.status),
-            if (state.isDownloading) ...[
-              const SizedBox(height: 12),
-              LinearProgressIndicator(value: state.progress.clamp(0.0, 1.0).toDouble()),
-              Text('${(state.progress.clamp(0.0, 1.0) * 100).round()}%'),
-            ],
-          ]),
-        )),
-        const SizedBox(height: 16),
-        Row(children: [
-          Expanded(child: Text('下载历史', style: Theme.of(context).textTheme.titleLarge)),
-          IconButton(tooltip: '刷新下载历史', onPressed: () => setState(() => _history = ref.read(downloadHistoryLoaderProvider)()),
-            icon: const Icon(Icons.refresh)),
-        ]),
-        if (kIsWeb) const Text('Web 端暂不保存跨重启下载历史。')
-        else if (_page == 2 && _history != null) FutureBuilder<List<Map<String, dynamic>>>(
-          future: _history,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) return Text('无法读取历史：${snapshot.error}');
-            if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-            final rows = snapshot.data!;
-            if (rows.isEmpty) return const Text('暂无下载记录');
-            final completed = rows.where((r) => r['status'] == '完成').length;
-            final partial = rows.where((r) => r['status'] == '部分完成').length;
-            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('共 ${rows.length} 次 · 完成 $completed · 部分完成 $partial'),
-              for (final record in rows)
-                Card(child: ListTile(
-                  leading: const Icon(Icons.description_outlined),
-                  title: Text(record['title']?.toString() ?? '未命名'),
-                  subtitle: Text([
-                    record['format']?.toString() ?? '',
-                    '章节 ${record['completedChapters'] ?? '?'}/${record['requestedChapters'] ?? '?'}',
-                    if (record['progress'] is num) '${((record['progress'] as num).clamp(0, 1) * 100).round()}%',
-                    if (record['bytes'] != null) '${record['bytes']} 字节',
-                    if (record['startedAt'] != null) record['startedAt'].toString(),
-                    if (record['message'] != null) record['message'].toString(),
-                  ].join(' · ')),
-                  trailing: Text(record['status'] == '进行中' && !state.isDownloading
-                    ? '中断或未确认' : record['status']?.toString() ?? '未知'),
-                )),
-            ]);
-          },
-        ),
-        if (!kIsWeb && _history == null) TextButton(onPressed: () => setState(() => _history = ref.read(downloadHistoryLoaderProvider)()),
-          child: const Text('加载下载历史')),
-        const SizedBox(height: 24),
-        const ExpansionTile(title: Text('辅助：本地导出任务'), children: [OfflineTaskPanel()]),
-      ],
-    );
-  }
-
-  Future<void> _openDownloadSettings() async {
+  Future<void> _openDownloadSettings(String section) async {
     DownloadEpubOptions initial;
     try { initial = await DownloadSettings.load(); }
     catch (_) { initial = const DownloadEpubOptions(); }
     if (!mounted) return;
     final options = await showDownloadEpubOptions(context, initial, settingsOnly: true,
-      sourceAvailable: ref.read(downloadReviewSourceProvider) != null);
+      sourceAvailable: ref.read(downloadReviewSourceProvider) != null, section: section);
     if (options == null || !mounted) return;
     try {
       await DownloadSettings.save(options);
@@ -285,9 +228,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const _SectionHeading(title: '设置', subtitle: '下载配置、排版与应用外观'),
-        Card(child: ListTile(leading: const Icon(Icons.settings_outlined), title: const Text('默认 EPUB 下载配置'),
-          subtitle: const Text('排版、图片、书评、段评、气泡样式'), trailing: const Icon(Icons.chevron_right), onTap: _openDownloadSettings)),
+        const _SectionHeading(title: '设置', subtitle: '应用外观、使用帮助与关于'),
         Card(child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -323,32 +264,48 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         )),
         const SizedBox(height: 16),
         Card(child: Column(children: [
-          ListTile(
-            leading: const Icon(Icons.info_outline),
-            title: const Text('关于灵猫'),
-            subtitle: Text(globalPackageInfo?.version ?? '开发候选'),
-            onTap: () => showAboutDialog(
-              context: context,
-              applicationName: '灵猫小说下载器',
-              applicationVersion: globalPackageInfo?.version,
-              applicationIcon: Image.asset('assets/logo.png', width: 48),
-              applicationLegalese: '© 2025 StarEdge Studio\nSSLA 1.0 · 仅限非商业用途',
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.code),
-            title: const Text('项目源码'),
-            onTap: () => _openLink('https://github.com/Darkspace-As/qimao-downloader-enhanced'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.description_outlined),
-            title: const Text('上游项目与许可'),
-            onTap: () => _openLink('https://github.com/shing-yu/swiftcat-downloader-flutter'),
-          ),
+          ListTile(leading: const Icon(Icons.help_outline), title: const Text('使用指南'),
+            trailing: const Icon(Icons.chevron_right), onTap: () => _openGuide()),
+          const Divider(height: 1),
+          ListTile(leading: const Icon(Icons.info_outline), title: const Text('关于灵猫'),
+            trailing: const Icon(Icons.chevron_right), onTap: () => _openAbout()),
         ])),
       ],
     );
   }
+
+  void _openGuide() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(
+    appBar: AppBar(title: const Text('使用指南')),
+    body: ListView(padding: const EdgeInsets.all(20), children: const [
+      Text('1. 书籍设置', style: TextStyle(fontWeight: FontWeight.bold)),
+      Text('先设置扉页、排版、评论和气泡，保存后下载时自动使用。'),
+      SizedBox(height: 20),
+      Text('2. 搜索与下载', style: TextStyle(fontWeight: FontWeight.bold)),
+      Text('发现页搜索小说或输入书籍 ID，点开始下载。默认整本；展开本次任务可改章节范围与资料。'),
+      SizedBox(height: 20),
+      Text('3. 管理文件', style: TextStyle(fontWeight: FontWeight.bold)),
+      Text('工作台 → 任务管理，查看文件是否存在、打开、另存副本或分别删除历史和文件。'),
+      SizedBox(height: 20),
+      Text('4. 评论与兼容性', style: TextStyle(fontWeight: FontWeight.bold)),
+      Text('真实在线评论来源尚未接通。仅使用有权使用的内容。扉页固定版式需阅读器支持，正文仍可调整字号。'),
+    ]),
+  )));
+
+  void _openAbout() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(
+    appBar: AppBar(title: const Text('关于灵猫')),
+    body: ListView(padding: const EdgeInsets.all(20), children: [
+      Image.asset('assets/logo.png', height: 72),
+      const SizedBox(height: 12),
+      const Center(child: Text('灵猫小说下载器 · EPUB First')),
+      Center(child: Text(globalPackageInfo?.version ?? '开发候选')),
+      const SizedBox(height: 20),
+      ListTile(title: const Text('项目源码'), trailing: const Icon(Icons.open_in_new),
+        onTap: () => _openLink('https://github.com/Darkspace-As/qimao-downloader-enhanced')),
+      ListTile(title: const Text('上游项目与许可'), trailing: const Icon(Icons.open_in_new),
+        onTap: () => _openLink('https://github.com/shing-yu/swiftcat-downloader-flutter')),
+      const Text('© 2025 StarEdge Studio · SSLA 1.0 · 非商业用途'),
+    ]),
+  )));
 
   Future<void> _openLink(String url) async {
     try {
@@ -364,17 +321,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 800;
     final pages = IndexedStack(index: _page, children: [
-      _discover(), _workspace(), _tasks(), _settings(),
+      _discover(), _workspace(), _bookSettings(), _settings(),
     ]);
     return Scaffold(
       appBar: AppBar(
         title: const Text('灵猫小说下载器'),
-        actions: [
-          IconButton(tooltip: '高级离线导出', onPressed: _openExport,
-            icon: const Icon(Icons.menu_book_outlined)),
-          IconButton(tooltip: '独立评论工具', onPressed: _openReviews,
-            icon: const Icon(Icons.comment_outlined)),
-        ],
+
       ),
       body: SafeArea(child: Row(children: [
         if (wide) ...[
