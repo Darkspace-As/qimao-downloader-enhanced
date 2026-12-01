@@ -296,7 +296,7 @@ class _TitlePreview extends StatelessWidget {
         Positioned(top: 420, left: 48, width: 504, child: _text(book?.author ?? '示例作者', 17)),
         if (options.showMetadata) Positioned(top: 485, left: 36, width: 528, child: Row(children: [
           for (final pair in _metadata)
-            Expanded(child: Column(children: [_text(pair.$1, 17), const SizedBox(height: 7), _text(pair.$2, 12)])),
+            Expanded(child: Column(children: [SizedBox(height: 42, child: Center(child: _text(pair.$1, 15))), const SizedBox(height: 7), _text(pair.$2, 12)])),
         ])),
         if (options.showMessage) Positioned(top: 620, left: 75, width: 450, child: Column(children: [
           if (options.style == TitlePageStyle.classic) const Divider(),
@@ -323,5 +323,5 @@ class _TitlePreview extends StatelessWidget {
   }
   String _render(String value) => options.render(value, title: book?.title ?? '星光下的旅行', author: book?.author ?? '示例作者');
   Widget _text(String value, double size, {Color color = const Color(0xff292929), TextAlign align = TextAlign.center, int maxLines = 2}) =>
-    Text(value, textAlign: align, maxLines: maxLines, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: size, color: color, height: 1.4));
+    Text(value, textScaler: TextScaler.noScaling, textAlign: align, maxLines: maxLines, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: size, color: color, height: 1.4));
 }
