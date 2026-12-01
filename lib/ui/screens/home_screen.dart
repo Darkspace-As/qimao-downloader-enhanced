@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../globals.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import '../../enhanced/download/download_history.dart';
 import '../../providers/book_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../providers/theme_provider.dart';
@@ -116,7 +118,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       children: [
         Text('发现下一本书', style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 8),
-        const Text('搜索书籍，或在工作台整理有权使用的本地资料。'),
+        const Text('搜索书籍，选择 EPUB 排版与评论配置后下载。'),
         const SizedBox(height: 20),
         _searchField(),
       ],
@@ -169,7 +171,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _workspace() => ListView(
     padding: const EdgeInsets.all(24),
     children: [
-      const _SectionHeading(title: '阅读工作台', subtitle: '本地导入、阅读、评论与电子书导出'),
+      const _SectionHeading(title: '辅助工具', subtitle: '可选的本地资料整理，不是下载必经流程'),
       _ToolCard(icon: Icons.menu_book_outlined, title: '高级离线导出',
         subtitle: 'TXT / EPUB3 · 排版 · 封面', onTap: _openExport),
       const SizedBox(height: 12),
@@ -184,12 +186,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ],
   );
 
+  Future<List<Map<String, dynamic>>>? _history;
+  bool _wasDownloading = false;
+
   Widget _tasks() {
     final state = ref.watch(downloadProvider);
+    if (_wasDownloading && !state.isDownloading) _history = null;
+    _wasDownloading = state.isDownloading;
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const _SectionHeading(title: '任务中心', subtitle: '查看当前任务的实时状态'),
+        const _SectionHeading(title: '下载中心', subtitle: '实时进度与历史记录'),
         Card(child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -203,8 +210,42 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ]),
         )),
         const SizedBox(height: 16),
-        const Text('上方为原有单任务状态；下方队列独立处理本地授权正文。'),
-        const OfflineTaskPanel(),
+        Row(children: [
+          Expanded(child: Text('下载历史', style: Theme.of(context).textTheme.titleLarge)),
+          IconButton(tooltip: '刷新下载历史', onPressed: () => setState(() => _history = null),
+            icon: const Icon(Icons.refresh)),
+        ]),
+        if (kIsWeb) const Text('Web 端暂不保存跨重启下载历史。')
+        else FutureBuilder<List<Map<String, dynamic>>>(
+          future: _history ??= DownloadHistory.list(),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) return Text('无法读取历史：${snapshot.error}');
+            if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+            final rows = snapshot.data!;
+            if (rows.isEmpty) return const Text('暂无下载记录');
+            final completed = rows.where((r) => r['status'] == '完成').length;
+            final partial = rows.where((r) => r['status'] == '部分完成').length;
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('共 ${rows.length} 次 · 完成 $completed · 部分完成 $partial'),
+              for (final record in rows)
+                Card(child: ListTile(
+                  leading: const Icon(Icons.description_outlined),
+                  title: Text(record['title']?.toString() ?? '未命名'),
+                  subtitle: Text([
+                    record['format']?.toString() ?? '',
+                    '章节 ${record['completedChapters'] ?? '?'}/${record['requestedChapters'] ?? '?'}',
+                    if (record['bytes'] != null) '${record['bytes']} 字节',
+                    if (record['startedAt'] != null) record['startedAt'].toString(),
+                    if (record['message'] != null) record['message'].toString(),
+                  ].join(' · ')),
+                  trailing: Text(record['status'] == '进行中' && !state.isDownloading
+                    ? '中断或未确认' : record['status']?.toString() ?? '未知'),
+                )),
+            ]);
+          },
+        ),
+        const SizedBox(height: 24),
+        const ExpansionTile(title: Text('辅助：本地导出任务'), children: [OfflineTaskPanel()]),
       ],
     );
   }
@@ -271,7 +312,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ListTile(
             leading: const Icon(Icons.description_outlined),
             title: const Text('上游项目与许可'),
-            onTap: () => _openLink('https://github.com/shing-yu/swiftcat-downloader'),
+            onTap: () => _openLink('https://github.com/shing-yu/swiftcat-downloader-flutter'),
           ),
         ])),
       ],
