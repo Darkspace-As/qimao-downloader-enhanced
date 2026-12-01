@@ -1,3 +1,22 @@
+# v3.0.0 EPUB First + 前置扉页验收
+
+## 当前已验证基线（新增扉页前）
+
+- [CI #288](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164814) / head `81ffbd7`：178 Flutter tests、0 analyzer issues、3 Python tests；六种实际 EPUB 均通过官方 EPUBCheck 5.4.0（0 fatal/error/warning/info）。原生配置与历史磁盘测试通过。
+- [Build #73](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164930)：iOS 构建成功。[无签名 IPA 归档](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164930/artifacts/15470883630)，非新增扉页版。其他平台跳过。
+- [项目结构与扉页审计](PROJECT_STRUCTURE_AUDIT.md)。已写入三个扉页模板、真实字段与封面复用、文案/显示开关、旧配置兼容、本书资料补充、三个回归测试、六本带扉页样本生成。新提交须重新验证全部门禁。
+
+## 正式发布仍未完成
+
+- [ ] 新扉页提交完整 CI / EPUBCheck 与 IPA 构建。
+- [ ] iPhone/iPad 签名安装与 Apple Books 真机检查。
+- [ ] 已授权在线正文、书评、段评、图片来源及完整许可/安全审计。
+- [ ] 最终版本号、合并与正式发行（未将候选包冒称正式版）。
+
+---
+
+## 早期验收记录（保留历史）
+
 # EPUB First v3.0.0 候选验收清单
 
 ## 最新已验证基线（2026-12-01）
