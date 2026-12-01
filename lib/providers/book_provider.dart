@@ -186,6 +186,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
             'finishedAt': DateTime.now().toUtc().toIso8601String(),
             if (done && format == DownloadFormat.epub) 'completedChapters': book.catalog.length,
             if (done && format != DownloadFormat.chapterTxt) 'bytes': await DownloadHistory.outputBytes(savePath),
+            if (done && format != DownloadFormat.chapterTxt) 'outputModified': await DownloadHistory.outputModified(savePath),
           });
           await DownloadHistory.update(historyId, record);
           if (checkpointFailed) {
