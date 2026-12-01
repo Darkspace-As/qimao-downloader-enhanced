@@ -102,7 +102,8 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
                 for (final item in [('title', '扉页'), ('layout', '排版'), ('content', '收录'), ('marker', '气泡')])
                   OutlinedButton(onPressed: () async {
                     final options = await showDownloadEpubOptions(context, _epubOptions,
-                      sourceAvailable: sourceAvailable, section: item.$1, book: book);
+                      sourceAvailable: sourceAvailable, section: item.$1, book: book.copyWith(
+                        category: category, publishedDate: publishedDate, publicationStatus: publicationStatus));
                     if (!context.mounted || options == null) return;
                     update(() { _epubOptions = options; partial = false; });
                   }, child: Text(item.$2)),
@@ -138,7 +139,11 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
   Future<void> _startDownload(Book book) async {
     if (book.catalog.isEmpty) return;
     if (_selectedFormat == DownloadFormat.epub) {
-      try { _epubOptions = await DownloadSettings.load(); }
+      try {
+        _epubOptions = await DownloadSettings.load();
+        final metadata = await DownloadSettings.loadBookMetadata(book.bookId);
+        book = book.copyWith(category: metadata['category'], publishedDate: metadata['publishedDate'], publicationStatus: metadata['publicationStatus']);
+      }
       catch (_) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('无法读取书籍设置，请检查后重试')));
         return;
