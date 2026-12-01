@@ -69,7 +69,7 @@ class QimaoReviewCollector {
   QimaoReviewCollector({required this.bookPage, required this.bubbles, required this.paragraphPage,
     this.maxRequests = 100, this.maxPagesPerScope = 10, this.maxRows = 10000, this.maxTextUnits = 2000000,
     this.timeBudget = const Duration(minutes: 3), this.cacheTtl = const Duration(minutes: 10),
-    this.minimumInterval = const Duration(milliseconds: 500)}) {
+    this.minimumInterval = const Duration(milliseconds: 500), this.isAuthorized}) {
     if (maxRequests < 1 || maxPagesPerScope < 1 || maxRows < 1 || maxTextUnits < 1 ||
         timeBudget <= Duration.zero || cacheTtl < Duration.zero || minimumInterval < Duration.zero) {
       throw ArgumentError('Invalid review collection budget');
@@ -80,6 +80,7 @@ class QimaoReviewCollector {
   final ParagraphPageReader paragraphPage;
   final int maxRequests, maxPagesPerScope, maxRows, maxTextUnits;
   final Duration timeBudget, cacheTtl, minimumInterval;
+  final Future<bool> Function()? isAuthorized;
   final _cache = <String, (DateTime, DownloadReviewData)>{};
   void clearCache() => _cache.clear();
 
@@ -105,6 +106,7 @@ class QimaoReviewCollector {
     var requests = 0;
     var textUnits = 0;
     var stopped = false;
+    var unresolvedCount = 0, malformedCount = 0, checkedChapters = 0;
     var lastRequest = Duration.zero;
     final rows = <Review>[];
     final notes = <String>[];
@@ -113,6 +115,10 @@ class QimaoReviewCollector {
     var paragraphComplete = !options.paragraphReviews;
 
     Future<Map<String, dynamic>> request(Future<Map<String, dynamic>> Function() read) async {
+      if (isAuthorized != null && !await isAuthorized!()) {
+        stopped = true;
+        throw StateError('已关闭评论访问授权');
+      }
       if (stopped || requests >= maxRequests || clock.elapsed >= timeBudget) {
         throw StateError('评论收录达到本次请求或时间上限');
       }
@@ -208,12 +214,14 @@ class QimaoReviewCollector {
             await request(() => bubbles(book.bookId, chapter.id, hash)));
           if (mapping.unresolved.isNotEmpty) {
             paragraphComplete = false;
-            note('存在重复或无法匹配的段落，已跳过');
+            unresolvedCount += mapping.unresolved.length;
           }
+          checkedChapters++;
           for (var j = 0; j < mapping.matches.length; j++) {
             final match = mapping.matches[j];
             status?.call('段评 ${i + 1}/${book.catalog.length} 章 · ${j + 1}/${mapping.matches.length} 段');
             final limit = match.count < options.paragraphReviewLimit ? match.count : options.paragraphReviewLimit;
+            try {
             final complete = await collectPages(limit, (cursor) async {
               final parsed = QimaoReviewImport.paragraph(book: book, chapterId: chapter.id,
                 paragraphId: match.id, anchor: match.anchor, preferTimeZone: options.sort == ReviewSort.newest,
@@ -224,14 +232,33 @@ class QimaoReviewCollector {
               paragraphComplete = false;
               note('部分段落未达到收录上限');
             }
+            } on FormatException {
+              if (stopped) rethrow;
+              // A malformed individual response must not invalidate other
+              // independently matched paragraphs. Transport denial still stops.
+              paragraphComplete = false;
+              malformedCount++;
+            }
           }
+        } on FormatException {
+          paragraphComplete = false;
+          if (stopped) {
+            note('来源请求失败，停止后续收录');
+            break;
+          }
+          malformedCount++;
         } catch (_) {
           paragraphComplete = false;
           stopped = true;
-          note('段评请求失败、响应异常或预算耗尽，保留已取得内容');
+          note(requests >= maxRequests ? '达到请求预算，保留已取得内容'
+            : clock.elapsed >= timeBudget ? '达到时间预算，保留已取得内容'
+            : '第 ${i + 1} 章来源请求失败，停止后续收录并保留已取得内容');
         }
       }
     }
+    if (unresolvedCount > 0) note('$unresolvedCount 个段落无法唯一匹配，已跳过');
+    if (malformedCount > 0) note('$malformedCount 处局部响应格式异常，已跳过');
+    if (options.paragraphReviews && !paragraphComplete) note('已核验 $checkedChapters/${book.catalog.length} 章气泡；未保证全量段评');
     final data = DownloadReviewData(reviews: List.unmodifiable(rows),
       evaluationFields: Map.unmodifiable(evaluation.fields), bookComplete: bookComplete,
       paragraphComplete: paragraphComplete, sourceWarnings: List.unmodifiable(notes));
