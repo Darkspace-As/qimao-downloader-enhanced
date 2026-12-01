@@ -28,6 +28,61 @@ final paragraphResponse = <String, dynamic>{'data': {
 }};
 
 void main() {
+  test('optional empty paragraph zones and invalid rows retain valid comments', () {
+    for (final zone in [null, {}, [], {'comment_list': null}]) {
+      final parsed = QimaoReviewImport.paragraph(book: book, chapterId: 'c1', paragraphId: 'real-id',
+        anchor: ReviewAnchor(index: 0, text: '原创正文'), root: {'data': {
+          'hot_zone': zone,
+          'time_zone': {'comment_count': 3, 'comment_list': [
+            {'comment_id': '1', 'content': ''},
+            {'comment_id': '2', 'content': '原创有效段评'},
+          ]},
+        }});
+      expect(parsed.reviews.single.body, '原创有效段评');
+      expect(parsed.skippedRows, 1);
+      expect(parsed.reportedCount, 3);
+    }
+    expect(() => QimaoReviewImport.paragraph(book: book, chapterId: 'c1', paragraphId: 'real-id',
+      anchor: ReviewAnchor(index: 0, text: '原创正文'), root: {'data': {
+        'time_zone': {'comment_list': [{'book_id': 'other', 'content': '错误书籍'}]},
+      }}), throwsFormatException);
+  });
+  test('preview follows supplied cursors to reach configured 20 reviews', () async {
+    final requested = <String?>[];
+    final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 20, (cursor) async {
+      requested.add(cursor);
+      final start = requested.length * 5 - 5;
+      return {'data': {
+        if (cursor == null) 'evaluates_info': {'score': '8.9', 'eval_comment_count': 1310},
+        'list': [for (var i = start; i < start + 5; i++) {'comment_id': '$i', 'content': '原创书评$i'}],
+        'next_id': 'page-${requested.length}',
+      }};
+    }, interval: Duration.zero);
+    expect(requested, [null, 'page-1', 'page-2', 'page-3']);
+    expect(result.reviews.length, 20);
+    expect(result.evaluation.commentCount, 1310);
+    expect(warning, isNull);
+  });
+  test('preview retains valid first page and explains missing continuation', () async {
+    final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 20, (_) async =>
+      {'data': {'evaluates_info': {'eval_comment_count': 1310}, 'list': [
+        {'comment_id': '1', 'content': '原创书评'},
+      ]}}, interval: Duration.zero);
+    expect(result.reviews.length, 1);
+    expect(warning, contains('未提供更多'));
+  });
+  test('preview does not retry source failure', () async {
+    var requests = 0;
+    final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 20, (cursor) async {
+      requests++;
+      if (cursor != null) throw StateError('denied');
+      return {'data': {'next_id': 'cursor', 'list': [{'comment_id': '1', 'content': '原创书评'}]}};
+    }, interval: Duration.zero);
+    expect(requests, 2);
+    expect(result.reviews.length, 1);
+    expect(warning, isNotNull);
+  });
+
   test('evaluation distribution keeps only valid source values', () {
     final evaluation = BookEvaluation.fromJson({
       'positive_percent': '86%', 'normal_percent': '11', 'negative_percent': '3',
