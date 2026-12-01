@@ -280,7 +280,8 @@ jobs:
   publish_prerelease:
     name: Publish requested unsigned iOS prerelease
     needs: [validation, build_ios]
-    if: ${{ github.ref == 'refs/heads/main' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' && ((github.event_name == 'workflow_dispatch' && inputs.prerelease_tag != '') || (github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.6')) }}
+    if: >-
+      ${{ github.ref == 'refs/heads/main' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' && ((github.event_name == 'workflow_dispatch' && inputs.prerelease_tag != '') || (github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.6')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
