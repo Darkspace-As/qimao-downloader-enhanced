@@ -1,0 +1,92 @@
+// SSLA v1.0 or later; non-commercial.
+import 'dart:typed_data';
+
+import '../../models/book.dart';
+import '../reviews/review.dart';
+import '../reviews/review_epub_exporter.dart';
+
+enum DownloadEpubLayout { sample, compact, loose }
+enum DownloadReviewMarker { bubble, number, text }
+
+class DownloadEpubOptions {
+  const DownloadEpubOptions({
+    this.layout = DownloadEpubLayout.sample,
+    this.marker = DownloadReviewMarker.bubble,
+    this.bookReviews = true, this.paragraphReviews = true,
+    this.cover = true, this.commentImages = true,
+    this.allowWithoutReviews = false,
+  });
+  final DownloadEpubLayout layout;
+  final DownloadReviewMarker marker;
+  final bool bookReviews, paragraphReviews, cover, commentImages, allowWithoutReviews;
+  bool get wantsReviews => bookReviews || paragraphReviews;
+  EpubConfiguration get typography => switch (layout) {
+    DownloadEpubLayout.sample => const EpubConfiguration(paragraphSpacing: .6),
+    DownloadEpubLayout.compact => EpubConfiguration.compact,
+    DownloadEpubLayout.loose => EpubConfiguration.loose,
+  };
+}
+
+/// An authorized source must explicitly report whether each requested class
+/// was obtained completely. An empty complete result differs from unavailable.
+class DownloadReviewData {
+  const DownloadReviewData({
+    this.reviews = const [], this.bookComplete = false,
+    this.paragraphComplete = false,
+  });
+  final List<Review> reviews;
+  final bool bookComplete, paragraphComplete;
+}
+
+typedef DownloadReviewSource = Future<DownloadReviewData> Function(
+  Book book, DownloadEpubOptions options);
+
+class DownloadEpubResult {
+  const DownloadEpubResult(this.bytes, this.warnings, this.bookReviewCount, this.paragraphReviewCount);
+  final Uint8List bytes;
+  final List<String> warnings;
+  final int bookReviewCount, paragraphReviewCount;
+}
+
+/// Pure bridge from acquired, authorized chapter text to the same EPUB3 engine
+/// used for local export. Missing or blank chapters must never count as success.
+DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
+  required DownloadEpubOptions options, DownloadReviewData reviews = const DownloadReviewData(),
+  List<int>? cover, DateTime? modified,
+}) {
+  final missing = book.catalog.where((c) => chapters[c.id]?.trim().isNotEmpty != true).toList();
+  if (book.catalog.isEmpty || missing.isNotEmpty) {
+    throw StateError('正文不完整：缺少或空白 ${missing.length} 章');
+  }
+  final warnings = <String>[];
+  if (options.bookReviews && !reviews.bookComplete) warnings.add('书评来源不可用或未完整取得');
+  if (options.paragraphReviews && !reviews.paragraphComplete) warnings.add('段评来源不可用或未完整取得');
+  if (warnings.isNotEmpty && !options.allowWithoutReviews) {
+    throw StateError(warnings.join('；'));
+  }
+  final ids = book.catalog.map((c) => c.id).toSet();
+  final selected = reviews.reviews.where((r) => r.bookId == book.bookId &&
+    ((options.bookReviews && r.type == ReviewType.book) ||
+    (options.paragraphReviews && r.type == ReviewType.paragraph && ids.contains(r.chapterId)))).toList();
+  final config = options.typography;
+  final epub = EpubBook(identifier: book.bookId, title: book.title, author: book.author,
+    description: book.intro, coverBytes: options.cover ? cover : null,
+    chapters: book.catalog.map((c) => EpubChapter(id: c.id, title: c.title,
+      content: chapters[c.id]!)).toList());
+  final css = Epub3Exporter.stylesheet + config.toCss() + '''
+h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
+.review p, .review-backlink { text-indent: 0; }
+''';
+  final result = ReviewEpubExporter().export(epub, reviews: selected,
+    mode: selected.isEmpty ? ReviewEpubMode.disabled : ReviewEpubMode.groupedFootnotes,
+    configuration: config, css: css, modified: modified,
+    downloadMarker: options.marker.name);
+  warnings.addAll(result.warnings);
+  if (result.warnings.isNotEmpty && !options.allowWithoutReviews) {
+    throw StateError(result.warnings.join('；'));
+  }
+  // Counts are intentionally not reported when the exporter warned of omissions.
+  return DownloadEpubResult(result.bytes, List.unmodifiable(warnings),
+    result.warnings.isEmpty ? selected.where((r) => r.type == ReviewType.book).length : 0,
+    result.warnings.isEmpty ? selected.where((r) => r.type == ReviewType.paragraph).length : 0);
+}
