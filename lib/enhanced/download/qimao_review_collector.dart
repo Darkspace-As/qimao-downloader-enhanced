@@ -1,0 +1,233 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
+import '../../models/book.dart';
+import '../reviews/review.dart';
+import 'download_epub.dart';
+import 'qimao_review_data.dart';
+
+typedef BookPageReader = Future<Map<String, dynamic>> Function(String bookId, String? cursor, ReviewSort sort);
+typedef BubbleReader = Future<Map<String, dynamic>> Function(String bookId, String chapterId, String contentMd5);
+typedef ParagraphPageReader = Future<Map<String, dynamic>> Function(String bookId, String chapterId, String paragraphId, String? cursor, ReviewSort sort);
+
+class MappedBubble {
+  const MappedBubble(this.id, this.count, this.anchor);
+  final String id;
+  final int count;
+  final ReviewAnchor anchor;
+}
+
+class BubbleMapping {
+  const BubbleMapping(this.matches, this.unresolved);
+  final List<MappedBubble> matches;
+  final List<String> unresolved;
+
+  /// Match only the original UTF-8 line. No whitespace normalization or
+  /// first-match guesses: duplicated text and hash collisions stay unresolved.
+  factory BubbleMapping.parse(String chapterId, String text, Map<String, dynamic> root) {
+    if (root['errors'] != null || (root['code'] != null && root['code'].toString() != '0')) {
+      throw const FormatException('气泡来源返回错误');
+    }
+    final data = QimaoReviewImport.object(root['data']);
+    final chapters = data['chapters'];
+    if (chapters is! List) throw const FormatException('气泡章节列表缺失');
+    final matching = chapters.map(QimaoReviewImport.object)
+      .where((c) => c['chapter_id'].toString() == chapterId).toList();
+    if (matching.length != 1) throw const FormatException('气泡章节身份不明确');
+    final bubbles = matching.single['bubbles'];
+    if (bubbles is! List || bubbles.length > 10000) throw const FormatException('气泡列表无效');
+    final lines = text.split('\n');
+    final positions = <String, List<int>>{};
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].trim().isEmpty) continue;
+      final id = md5.convert(utf8.encode(lines[i])).toString().substring(0, 8);
+      positions.putIfAbsent(id, () => []).add(i);
+    }
+    final matches = <MappedBubble>[];
+    final unresolved = <String>[];
+    final seen = <String>{};
+    for (final raw in bubbles) {
+      final row = QimaoReviewImport.object(raw);
+      final id = row['p'];
+      final count = int.tryParse(row['c']?.toString() ?? '');
+      if (id is! String || !RegExp(r'^[0-9a-f]{8}$').hasMatch(id) ||
+          count == null || count < 0 || !seen.add(id)) {
+        throw const FormatException('气泡标识或数量无效');
+      }
+      if (count == 0) continue;
+      final indices = positions[id];
+      if (indices == null || indices.length != 1) {
+        unresolved.add(id);
+      } else {
+        matches.add(MappedBubble(id, count, ReviewAnchor.capture(lines, indices.single)));
+      }
+    }
+    return BubbleMapping(List.unmodifiable(matches), List.unmodifiable(unresolved));
+  }
+}
+
+class QimaoReviewCollector {
+  QimaoReviewCollector({required this.bookPage, required this.bubbles, required this.paragraphPage,
+    this.maxRequests = 100, this.maxPagesPerScope = 10, this.maxRows = 10000,
+    this.timeBudget = const Duration(minutes: 3), this.cacheTtl = const Duration(minutes: 10),
+    this.minimumInterval = const Duration(milliseconds: 500)}) {
+    if (maxRequests < 1 || maxPagesPerScope < 1 || maxRows < 1 ||
+        timeBudget <= Duration.zero || cacheTtl < Duration.zero || minimumInterval < Duration.zero) {
+      throw ArgumentError('Invalid review collection budget');
+    }
+  }
+  final BookPageReader bookPage;
+  final BubbleReader bubbles;
+  final ParagraphPageReader paragraphPage;
+  final int maxRequests, maxPagesPerScope, maxRows;
+  final Duration timeBudget, cacheTtl, minimumInterval;
+  final _cache = <String, (DateTime, DownloadReviewData)>{};
+
+  String _key(Book book, Map<String, String> chapters, DownloadEpubOptions options) =>
+    sha256.convert(utf8.encode(jsonEncode([
+      book.bookId, options.bookReviews, options.paragraphReviews, options.bookReviewLimit,
+      options.paragraphReviewLimit, options.sort.name,
+      if (options.paragraphReviews) for (final chapter in book.catalog)
+        [chapter.id, chapter.contentMd5, sha256.convert(utf8.encode(chapters[chapter.id] ?? '')).toString()],
+    ]))).toString();
+
+  Future<DownloadReviewData> collect(Book book, Map<String, String> chapters, DownloadEpubOptions options,
+      void Function(String)? status) async {
+    if (!options.authorizedOnlineReviews) return const DownloadReviewData();
+    options.validate();
+    final key = _key(book, chapters, options);
+    final cached = _cache[key];
+    if (cached != null && DateTime.now().difference(cached.$1) < cacheTtl) {
+      status?.call('使用本次会话已核验的评论缓存');
+      return cached.$2;
+    }
+    final clock = Stopwatch()..start();
+    var requests = 0;
+    var stopped = false;
+    var lastRequest = Duration.zero;
+    final rows = <Review>[];
+    final notes = <String>[];
+    var evaluation = const BookEvaluation();
+    var bookComplete = !options.bookReviews;
+    var paragraphComplete = !options.paragraphReviews;
+
+    Future<Map<String, dynamic>> request(Future<Map<String, dynamic>> Function() read) async {
+      if (stopped || requests >= maxRequests || clock.elapsed >= timeBudget) {
+        throw StateError('评论收录达到本次请求或时间上限');
+      }
+      if (requests > 0) {
+        final delay = minimumInterval - (clock.elapsed - lastRequest);
+        if (delay > Duration.zero) await Future<void>.delayed(delay);
+      }
+      final remaining = timeBudget - clock.elapsed;
+      if (remaining <= Duration.zero) throw StateError('评论收录达到时间上限');
+      requests++;
+      try {
+        return await read().timeout(remaining < const Duration(seconds: 20) ? remaining : const Duration(seconds: 20));
+      } catch (_) {
+        // Do not retry or switch identity on transport or permission failures.
+        stopped = true;
+        rethrow;
+      } finally {
+        lastRequest = clock.elapsed;
+      }
+    }
+    void note(String value) {
+      if (notes.length < 8 && !notes.contains(value)) notes.add(value);
+    }
+    Object identity(Review r) => r.id != null ? ('id', r.id!) : ('legacy', r.nickname, r.body);
+    Future<bool> collectPages(int limit, Future<(List<Review>, String?)> Function(String?) page,
+        {required bool retain}) async {
+      final seen = <String>{};
+      final identities = <Object>{};
+      String? cursor;
+      var kept = 0;
+      for (var i = 0; i < maxPagesPerScope; i++) {
+        final result = await page(cursor);
+        for (final review in result.$1) {
+          if (kept >= limit || !retain) break;
+          if (rows.length >= maxRows) return false;
+          if (identities.add(identity(review))) { rows.add(review); kept++; }
+        }
+        final next = result.$2;
+        if (next != null && !seen.add(next)) throw const FormatException('重复分页游标');
+        if (!retain || kept >= limit || next == null) return true;
+        cursor = next;
+      }
+      return false;
+    }
+
+    try {
+      status?.call('正在获取评分、评价人数及书评');
+      final complete = await collectPages(options.bookReviewLimit, (cursor) async {
+        final parsed = QimaoReviewImport.book(book.bookId,
+          await request(() => bookPage(book.bookId, cursor, options.sort)));
+        if (cursor == null) evaluation = parsed.evaluation;
+        return (parsed.reviews, parsed.nextId);
+      }, retain: options.bookReviews);
+      bookComplete = !options.bookReviews || complete;
+      if (!bookComplete) note('书评未达到本次收录上限');
+      if (evaluation.score == null || (evaluation.peopleCount == null && evaluation.peopleCountDisplay == null)) {
+        note('评分或评价人数未返回');
+      }
+    } catch (_) {
+      stopped = true;
+      note('书籍评价请求失败或响应异常，停止后续联网收录');
+    }
+    if (options.paragraphReviews) {
+      paragraphComplete = true;
+      for (var i = 0; i < book.catalog.length; i++) {
+        final chapter = book.catalog[i];
+        if (stopped || requests >= maxRequests || clock.elapsed >= timeBudget || rows.length >= maxRows) {
+          paragraphComplete = false;
+          note('段评收录提前停止，剩余章节未核验');
+          break;
+        }
+        final hash = chapter.contentMd5;
+        final text = chapters[chapter.id];
+        if (hash == null || text == null) {
+          paragraphComplete = false;
+          note('部分章节缺少目录校验值或原文');
+          continue;
+        }
+        status?.call('正在匹配段评章节 ${i + 1}/${book.catalog.length} · 已收录 ${rows.length} 条评论');
+        try {
+          final mapping = BubbleMapping.parse(chapter.id, text,
+            await request(() => bubbles(book.bookId, chapter.id, hash)));
+          if (mapping.unresolved.isNotEmpty) {
+            paragraphComplete = false;
+            note('存在重复或无法匹配的段落，已跳过');
+          }
+          for (var j = 0; j < mapping.matches.length; j++) {
+            final match = mapping.matches[j];
+            status?.call('段评 ${i + 1}/${book.catalog.length} 章 · ${j + 1}/${mapping.matches.length} 段');
+            final limit = match.count < options.paragraphReviewLimit ? match.count : options.paragraphReviewLimit;
+            final complete = await collectPages(limit, (cursor) async {
+              final parsed = QimaoReviewImport.paragraph(book: book, chapterId: chapter.id,
+                paragraphId: match.id, anchor: match.anchor,
+                root: await request(() => paragraphPage(book.bookId, chapter.id, match.id, cursor, options.sort)));
+              return (parsed.reviews, parsed.nextId);
+            }, retain: true);
+            if (!complete) {
+              paragraphComplete = false;
+              note('部分段落未达到收录上限');
+            }
+          }
+        } catch (_) {
+          paragraphComplete = false;
+          stopped = true;
+          note('段评请求失败、响应异常或预算耗尽，保留已取得内容');
+        }
+      }
+    }
+    final data = DownloadReviewData(reviews: List.unmodifiable(rows),
+      evaluationFields: Map.unmodifiable(evaluation.fields), bookComplete: bookComplete,
+      paragraphComplete: paragraphComplete, sourceWarnings: List.unmodifiable(notes));
+    if (bookComplete && paragraphComplete && notes.isEmpty && cacheTtl > Duration.zero) {
+      _cache.removeWhere((_, value) => DateTime.now().difference(value.$1) >= cacheTtl);
+      if (_cache.length >= 4) _cache.remove(_cache.keys.first);
+      _cache[key] = (DateTime.now(), data);
+    }
+    status?.call('评价收录结束 · ${rows.length} 条评论 · ${requests} 次请求');
+    return data;
+  }
+}
