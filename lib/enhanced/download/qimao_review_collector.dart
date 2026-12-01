@@ -109,6 +109,7 @@ class QimaoReviewCollector {
     var textUnits = 0;
     var stopped = false;
     var unresolvedCount = 0, malformedCount = 0, checkedChapters = 0;
+    String? firstFormatIssue;
     var lastRequest = Duration.zero;
     final rows = <Review>[];
     final notes = <String>[];
@@ -230,22 +231,28 @@ class QimaoReviewCollector {
               final parsed = QimaoReviewImport.paragraph(book: book, chapterId: chapter.id,
                 paragraphId: match.id, anchor: match.anchor, preferTimeZone: options.sort == ReviewSort.newest,
                 root: await request(() => paragraphPage(book.bookId, chapter.id, match.id, cursor, options.sort)));
+              if (parsed.skippedRows > 0) {
+                malformedCount += parsed.skippedRows;
+                paragraphComplete = false;
+              }
               return (parsed.reviews, parsed.nextId);
             }, retain: true, expectedCount: () => match.count);
             if (!complete) {
               paragraphComplete = false;
               note('部分段落未达到收录上限');
             }
-            } on FormatException {
+            } on FormatException catch (error) {
               if (stopped) rethrow;
+              firstFormatIssue ??= error.message;
               // A malformed individual response must not invalidate other
               // independently matched paragraphs. Transport denial still stops.
               paragraphComplete = false;
               malformedCount++;
             }
           }
-        } on FormatException {
+        } on FormatException catch (error) {
           paragraphComplete = false;
+          firstFormatIssue ??= error.message;
           if (stopped) {
             note('来源请求失败，停止后续收录');
             break;
@@ -262,6 +269,7 @@ class QimaoReviewCollector {
     }
     if (unresolvedCount > 0) note('$unresolvedCount 个段落无法唯一匹配，已跳过');
     if (malformedCount > 0) note('$malformedCount 处局部响应格式异常，已跳过');
+    if (firstFormatIssue != null) note('首次解析异常：$firstFormatIssue');
     if (options.paragraphReviews && !paragraphComplete) note('已核验 $checkedChapters/${book.catalog.length} 章气泡；未保证全量段评');
     final data = DownloadReviewData(reviews: List.unmodifiable(rows),
       evaluationFields: Map.unmodifiable(evaluation.fields), bookComplete: bookComplete,
