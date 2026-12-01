@@ -2,6 +2,97 @@
 /// Defaults identify a personal export, not an official publisher edition.
 enum TitlePageStyle { classic, simple, minimal }
 
+/// Shared geometry for the fixed 600 × 1300 title page and Flutter preview.
+/// The ranges reserve non-overlapping vertical regions even at extreme settings.
+class TitlePageLayout {
+  const TitlePageLayout() : _values = const {};
+  TitlePageLayout._(Map<String, int> values) : _values = Map.unmodifiable(values);
+  final Map<String, int> _values;
+
+  // (minimum, default, maximum)
+  static const limits = <String, (int, int, int)>{
+    'platformSize': (18, 22, 28), 'titleSize': (22, 30, 32),
+    'authorSize': (14, 18, 22), 'valueSize': (16, 22, 24),
+    'labelSize': (12, 15, 18), 'messageSize': (16, 21, 24),
+    'signatureSize': (16, 21, 24), 'footerSize': (13, 17, 20),
+    'upperOffset': (-20, 0, 30), 'metadataOffset': (-15, 0, 15),
+    'messageOffset': (-20, 0, 20), 'footerOffset': (-20, 0, 20),
+    'coverGap': (12, 22, 32), 'authorGap': (6, 12, 18),
+    'metadataGap': (12, 22, 32), 'messageHeight': (190, 210, 230),
+  };
+  static const fontKeys = ['platformSize', 'titleSize', 'authorSize', 'valueSize',
+    'labelSize', 'messageSize', 'signatureSize', 'footerSize'];
+
+  int operator [](String key) => _values[key] ?? limits[key]!.$2;
+  Map<String, int> toJson() => {for (final key in limits.keys) key: this[key]};
+
+  factory TitlePageLayout.fromJson(Map<String, dynamic> json) {
+    final values = <String, int>{};
+    for (final e in limits.entries) {
+      if (!json.containsKey(e.key)) continue;
+      final v = json[e.key];
+      if (v is! int || v < e.value.$1 || v > e.value.$3) {
+        throw ArgumentError('扉页参数超出范围：${e.key}');
+      }
+      values[e.key] = v;
+    }
+    return TitlePageLayout._(values);
+  }
+
+  TitlePageLayout withValue(String key, int value) {
+    if (!limits.containsKey(key)) throw ArgumentError('Unknown title layout parameter');
+    return TitlePageLayout.fromJson({...toJson(), key: value});
+  }
+
+  TitlePageLayout withFontPreset(double scale) {
+    final values = toJson();
+    for (final key in fontKeys) {
+      final range = limits[key]!;
+      values[key] = (range.$2 * scale).round().clamp(range.$1, range.$3).toInt();
+    }
+    return TitlePageLayout.fromJson(values);
+  }
+
+  int get platformTop => 55 + this['upperOffset'];
+  int get coverTop => 153 + this['upperOffset'];
+  int get titleTop => coverTop + 260 + this['coverGap'];
+  int get authorTop => titleTop + 80 + this['authorGap'];
+  int get metadataTop => authorTop + 56 + this['metadataGap'] + this['metadataOffset'];
+  int get messageTop => 810 + this['messageOffset'];
+  int get footerTop => 1120 + this['footerOffset'];
+  int get messageLines => ((this['messageHeight'] - 42 - 2 * this['signatureSize'] * 1.25) /
+      (this['messageSize'] * 1.25)).floor().clamp(1, 4).toInt();
+
+  /// Conservative text budget, shared by preview and export. Actual glyph metrics
+  /// vary by font/reader; CSS and Flutter also bound each text region.
+  String fit(String value, String region) {
+    final (size, width, lines) = switch (region) {
+      'platform-label' => (this['platformSize'], 480, 2),
+      'title' => (this['titleSize'], 504, 2),
+      'author' => (this['authorSize'], 504, 2),
+      'meta-value' => (this['valueSize'], 162, 2),
+      'meta-label' => (this['labelSize'], 162, 2),
+      'message-text' => (this['messageSize'], 450, messageLines),
+      'signature' => (this['signatureSize'], 450, 2),
+      'footer-line' => (this['footerSize'], 504, 2),
+      _ => (18, 450, 2),
+    };
+    final text = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final budget = width / size * lines * .94;
+    var used = 0.0;
+    final chars = <int>[];
+    for (final c in text.runes) {
+      final weight = c < 128 ? .60 : 1.0;
+      if (used + weight > budget - 1) {
+        return '${String.fromCharCodes(chars)}…';
+      }
+      chars.add(c);
+      used += weight;
+    }
+    return text;
+  }
+}
+
 class EpubTitlePageOptions {
   const EpubTitlePageOptions({
     this.enabled = true, this.style = TitlePageStyle.classic,
@@ -12,9 +103,11 @@ class EpubTitlePageOptions {
     this.footer1 = '来源：七猫小说 · 个人电子书导出',
     this.footer2 = '请尊重原作者及权利人的合法权益。',
     this.tagBookId, this.selectedTags = const [],
+    this.layout = const TitlePageLayout(),
   });
   final bool enabled, showPlatform, showCover, showMetadata, showInContents, showMessage, showFooter;
   final TitlePageStyle style;
+  final TitlePageLayout layout;
   final String platform, message, signature, footer1, footer2;
   // A tag override belongs to exactly one book, never to unrelated downloads.
   final String? tagBookId;
@@ -48,7 +141,7 @@ class EpubTitlePageOptions {
     'showMessage': showMessage, 'showFooter': showFooter,
     'platform': platform, 'message': message, 'signature': signature,
     'footer1': footer1, 'footer2': footer2,
-    'tagBookId': tagBookId, 'selectedTags': selectedTags,
+    'tagBookId': tagBookId, 'selectedTags': selectedTags, 'layout': layout.toJson(),
   };
 
   factory EpubTitlePageOptions.fromJson(Map<String, dynamic> json) {
@@ -61,6 +154,7 @@ class EpubTitlePageOptions {
       showMessage: read<bool>('showMessage'), showFooter: read<bool>('showFooter'),
       platform: read<String>('platform'), message: read<String>('message'),
       signature: read<String>('signature'), footer1: read<String>('footer1'), footer2: read<String>('footer2'),
+      layout: TitlePageLayout.fromJson(read<Map<String, dynamic>>('layout')),
       tagBookId: read<String?>('tagBookId'), selectedTags: List<String>.unmodifiable(read<List<dynamic>>('selectedTags').cast<String>()));
     result.validate();
     return result;
