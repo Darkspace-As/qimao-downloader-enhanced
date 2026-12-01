@@ -156,7 +156,7 @@ void main() {
       'not json',
     ];
     await tester.pumpWidget(MaterialApp(home: ReviewToolsScreen(
-      pickJson: () async => inputs.removeAt(0), saveBytes: (_, __) async => null,
+      pickJson: () async => inputs.removeAt(0), saveBytes: (_, bytes) async => null,
     )));
     await click(tester, '选择评论 JSON');
     await click(tester, 'JSON 保存到文件');
