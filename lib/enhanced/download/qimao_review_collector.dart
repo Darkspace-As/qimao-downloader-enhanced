@@ -81,6 +81,7 @@ class QimaoReviewCollector {
   final int maxRequests, maxPagesPerScope, maxRows, maxTextUnits;
   final Duration timeBudget, cacheTtl, minimumInterval;
   final _cache = <String, (DateTime, DownloadReviewData)>{};
+  void clearCache() => _cache.clear();
 
   String _key(Book book, Map<String, String> chapters, DownloadEpubOptions options) =>
     sha256.convert(utf8.encode(jsonEncode([
