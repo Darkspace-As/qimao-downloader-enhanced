@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import '../../core/api_client.dart';
 import 'qimao_review_data.dart';
+import 'review_diagnostics.dart';
 
 /// Bounded, user-initiated reads using the existing ApiClient signing protocol.
 class QimaoReviewClient {
@@ -14,6 +15,7 @@ class QimaoReviewClient {
   Future<Map<String, dynamic>> _request(String path, {required String method,
     Map<String, String>? query, Map<String, String>? data,
     String appVersion = '73720'}) async {
+    final watch = Stopwatch()..start();
     try {
       final result = await _dio.request<ResponseBody>('$_origin$path',
         queryParameters: query == null ? null : _api.signParameters(query),
@@ -23,6 +25,7 @@ class QimaoReviewClient {
           sendTimeout: const Duration(seconds: 15), receiveTimeout: const Duration(seconds: 15),
           headers: {..._api.reviewHeaders(appVersion), 'Accept': 'application/json'},
           contentType: 'application/x-www-form-urlencoded'));
+      ReviewDiagnostics.record('http.status', {'endpoint': path, 'status': result.statusCode, 'elapsedMs': watch.elapsedMilliseconds});
       if (result.statusCode != 200) {
         // Consume no denied response; never retry or reconstruct credentials.
         final stream = result.data?.stream;
@@ -39,6 +42,7 @@ class QimaoReviewClient {
         bytes.addAll(chunk);
       }
       final root = QimaoReviewImport.decode(utf8.decode(bytes));
+      ReviewDiagnostics.responseShape(path, root, bytes.length);
       if (root['errors'] case final Map errors) {
         throw StateError('评论接口 ${errors['code']}：${errors['details']}');
       }
@@ -47,8 +51,12 @@ class QimaoReviewClient {
       }
       if (root['data'] is! Map<String, dynamic>) throw const FormatException('评论响应缺少 data');
       return root;
-    } on DioException {
+    } on DioException catch (error) {
+      ReviewDiagnostics.record('http.failure', {'endpoint': path, 'kind': error.type.name});
       throw StateError('评论来源请求失败，请稍后重试');
+    } catch (error) {
+      ReviewDiagnostics.record('http.failure', {'endpoint': path, 'kind': error.runtimeType.toString()});
+      rethrow;
     }
   }
 

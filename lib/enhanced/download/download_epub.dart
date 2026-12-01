@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import '../../models/book.dart';
 import '../reviews/review.dart';
+import 'review_diagnostics.dart';
 import '../reviews/review_exporter.dart';
 import '../reviews/review_epub_exporter.dart';
 export '../epub_title_page.dart';
@@ -323,6 +324,7 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
   }
   onStatus?.call('正在生成 EPUB3...');
   final result = buildDownloadEpub(book, chapters, options: options, reviews: data, cover: cover);
+  ReviewDiagnostics.record('epub.result', {'bookId': book.bookId, 'bookRows': result.bookReviewCount, 'paragraphRows': result.paragraphReviewCount, 'bytes': result.bytes.length, 'warningCount': result.warnings.length});
   return DownloadEpubResult(result.bytes, List.unmodifiable({...result.warnings, ...data.sourceWarnings}),
     result.bookReviewCount, result.paragraphReviewCount);
 }

@@ -19,6 +19,7 @@ import 'review_tools_screen.dart';
 import 'download_center_screen.dart';
 import 'library_screen.dart';
 import 'batch_download_screen.dart';
+import 'review_diagnostics_screen.dart';
 import '../../enhanced/download/batch_input.dart';
 
 const _labels = ['发现', '工作台', '书籍设置', '设置'];
@@ -344,6 +345,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         )),
         const SizedBox(height: 16),
         Card(child: Column(children: [
+          ListTile(leading: const Icon(Icons.bug_report_outlined), title: const Text('诊断日志'),
+            subtitle: const Text('查看与复制最近评论采集记录'), trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReviewDiagnosticsScreen()))),
+          const Divider(height: 1),
           ListTile(leading: const Icon(Icons.help_outline), title: const Text('使用指南'),
             trailing: const Icon(Icons.chevron_right), onTap: () => _openGuide()),
           const Divider(height: 1),

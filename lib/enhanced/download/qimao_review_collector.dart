@@ -4,6 +4,7 @@ import '../../models/book.dart';
 import '../reviews/review.dart';
 import 'download_epub.dart';
 import 'qimao_review_data.dart';
+import 'review_diagnostics.dart';
 
 typedef BookPageReader = Future<Map<String, dynamic>> Function(String bookId, String? cursor, ReviewSort sort);
 typedef BubbleReader = Future<Map<String, dynamic>> Function(String bookId, String chapterId, String contentMd5);
@@ -105,6 +106,7 @@ class QimaoReviewCollector {
       return cached.$2;
     }
     final clock = Stopwatch()..start();
+    ReviewDiagnostics.record('collect.start', {'bookId': book.bookId, 'chapters': book.catalog.length, 'target': options.bookReviewLimit, 'paragraphLimit': options.paragraphReviewLimit, 'requestLimit': maxRequests});
     var requests = 0;
     var textUnits = 0;
     var stopped = false;
@@ -224,6 +226,7 @@ class QimaoReviewCollector {
             unresolvedCount += mapping.unresolved.length;
           }
           checkedChapters++;
+          ReviewDiagnostics.record('bubble.match', {'bookId': book.bookId, 'chapter': i + 1, 'matched': mapping.matches.length, 'unresolved': mapping.unresolved.length});
           for (var j = 0; j < mapping.matches.length; j++) {
             final match = mapping.matches[j];
             status?.call('段评 ${i + 1}/${book.catalog.length} 章 · ${j + 1}/${mapping.matches.length} 段');
@@ -247,6 +250,7 @@ class QimaoReviewCollector {
             } on FormatException catch (error) {
               if (stopped) rethrow;
               firstFormatIssue ??= error.message;
+              ReviewDiagnostics.record('paragraph.formatError', {'bookId': book.bookId, 'chapter': i + 1, 'paragraph': j + 1});
               // A malformed individual response must not invalidate other
               // independently matched paragraphs. Transport denial still stops.
               paragraphComplete = false;
@@ -274,6 +278,7 @@ class QimaoReviewCollector {
     if (malformedCount > 0) note('$malformedCount 处局部响应格式异常，已跳过');
     if (firstFormatIssue != null) note('首次解析异常：$firstFormatIssue');
     if (options.paragraphReviews && !paragraphComplete) note('已核验 $checkedChapters/${book.catalog.length} 章气泡；未保证全量段评');
+    ReviewDiagnostics.record('collect.end', {'bookId': book.bookId, 'requests': requests, 'elapsedMs': clock.elapsedMilliseconds, 'checked': checkedChapters, 'bookRows': rows.where((r) => r.chapterId == null).length, 'paragraphRows': rows.where((r) => r.chapterId != null).length, 'malformed': malformedCount, 'unresolved': unresolvedCount, 'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete});
     final data = DownloadReviewData(reviews: List.unmodifiable(rows),
       evaluationFields: Map.unmodifiable(evaluation.fields), bookComplete: bookComplete,
       paragraphComplete: paragraphComplete, sourceWarnings: List.unmodifiable(notes));

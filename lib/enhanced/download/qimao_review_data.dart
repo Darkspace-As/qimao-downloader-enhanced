@@ -2,6 +2,7 @@ import 'dart:convert';
 import '../../models/book.dart';
 import '../reviews/review.dart';
 import 'download_epub.dart';
+import 'review_diagnostics.dart';
 
 /// Parses live API responses and previously supported imported response files.
 class BookEvaluation {
@@ -165,6 +166,7 @@ class QimaoReviewImport {
     var skipped = 0;
     final rows = _rows(_list(data['list']), bookId, onInvalidRow: () => skipped++);
     final (next, invalid) = _safeCursor(data['next_id']);
+    ReviewDiagnostics.record('book.parse', {'bookId': bookId, 'rows': rows.length, 'skipped': skipped, 'cursor': invalid ? 'invalid' : next == null ? 'missing' : 'present'});
     return QimaoBookReviews(BookEvaluation.fromJson(info), rows,
       nextId: next, cursorInvalid: invalid, skippedRows: skipped);
   }
@@ -205,6 +207,7 @@ class QimaoReviewImport {
     final parsed = _rows(rows, book.bookId, chapterId: chapterId,
       paragraphId: paragraphId, anchor: anchor, onInvalidRow: () => skipped++);
     final (next, invalid) = _safeCursor(time is Map<String, dynamic> ? time['next_id'] ?? data['next_id'] : data['next_id']);
+    ReviewDiagnostics.record('paragraph.parse', {'bookId': book.bookId, 'rows': parsed.length, 'skipped': skipped, 'cursor': invalid ? 'invalid' : next == null ? 'missing' : 'present'});
     return QimaoParagraphReviews(parsed, timeCount ?? hotCount ?? BookEvaluation._count(data['comment_count']),
       nextId: next, cursorInvalid: invalid, skippedRows: skipped);
   }
@@ -245,6 +248,7 @@ class QimaoReviewImport {
       }
       if (page == 9) warning = '达到书评分页上限';
     }
+    ReviewDiagnostics.record('book.previewEnd', {'bookId': bookId, 'rows': rows.length, 'target': limit, 'complete': warning == null});
     return (QimaoBookReviews(evaluation, rows, nextId: next), warning);
   }
 
