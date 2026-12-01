@@ -60,7 +60,7 @@ class BookNotifier extends StateNotifier<BookState> {
   }
 }
 
-final bookProvider = StateNotifierProvider<BookNotifier, BookState>((ref) {
+final StateNotifierProvider<BookNotifier, BookState> bookProvider = StateNotifierProvider<BookNotifier, BookState>((ref) {
   return BookNotifier(ref.watch(apiClientProvider), onBookLoaded: (book) =>
     ref.read(autoBookReviewLoaderProvider)(book));
 });
@@ -225,7 +225,7 @@ final qimaoReviewSessionsProvider = StateProvider<Map<String, QimaoReviewSession
 // Native consent is stored separately from EPUB defaults, and can be revoked.
 final reviewConsentProvider = FutureProvider<bool>((ref) => DownloadSettings.loadReviewConsent());
 final autoReviewStatusProvider = StateProvider<Map<String, String>>((ref) => const {});
-final autoBookReviewLoaderProvider = Provider<Future<void> Function(Book)>((ref) {
+final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provider<Future<void> Function(Book)>((ref) {
   final fetched = <String, DateTime>{};
   Future<void>? active;
   return (book) async {
@@ -234,13 +234,17 @@ final autoBookReviewLoaderProvider = Provider<Future<void> Function(Book)>((ref)
     final id = book.bookId;
     final previous = fetched[id];
     if (previous != null && DateTime.now().difference(previous) < const Duration(minutes: 10) &&
-        ref.read(qimaoReviewSessionsProvider)[id]?.bookReviews != null) return;
+        ref.read(qimaoReviewSessionsProvider)[id]?.bookReviews != null) {
+      return;
+    }
     // Serialize selection requests. If the selection changed while waiting,
     // discard the obsolete request instead of fetching all search results.
     while (active != null) { await active; }
     if (ref.read(bookProvider).book?.bookId != id ||
         ref.read(downloadProvider).isDownloading ||
-        !(await ref.read(reviewConsentProvider.future))) return;
+        !(await ref.read(reviewConsentProvider.future))) {
+      return;
+    }
     if (active != null) return;
     final finished = Completer<void>();
     active = finished.future;
