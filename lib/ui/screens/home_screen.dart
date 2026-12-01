@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../globals.dart';
+import '../../models/book.dart';
 import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/download/download_settings.dart';
 import '../widgets/download_epub_dialog.dart';
@@ -194,6 +195,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     const _SectionHeading(title: '书籍设置', subtitle: '设置一次，后续下载自动使用。'),
     _ToolCard(icon: Icons.auto_stories_outlined, title: '扉页与书籍资料',
       subtitle: '单页布局、封面、署名、文案与预览', onTap: () => _openDownloadSettings('title')),
+    _ToolCard(icon: Icons.edit_note, title: '本书默认资料',
+      subtitle: '为当前选中的书籍保存类型、上架日期及状态', onTap: _openBookMetadata),
     _ToolCard(icon: Icons.format_align_left, title: '正文排版',
       subtitle: '排版预设、字体、行距与缩进', onTap: () => _openDownloadSettings('layout')),
     _ToolCard(icon: Icons.collections_bookmark_outlined, title: '内容收录',
@@ -204,14 +207,63 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     const Text('每本书的类型、上架日期、连载状态及章节范围，可在开始下载后的任务面板调整。未知资料显示“未知”。'),
   ]);
 
+  Future<void> _openBookMetadata() async {
+    final book = ref.read(bookProvider).book;
+    if (book == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先在发现页选择一本小说')));
+      return;
+    }
+    Map<String, String> saved;
+    try { saved = await DownloadSettings.loadBookMetadata(book.bookId); }
+    catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('书籍资料读取失败')));
+      return;
+    }
+    if (!mounted) return;
+    final result = await Navigator.of(context).push<Map<String, String>>(MaterialPageRoute(builder: (context) {
+      var category = saved['category'] ?? '';
+      var date = saved['publishedDate'] ?? '';
+      var status = saved['publicationStatus'] ?? '';
+      return Scaffold(appBar: AppBar(title: const Text('本书默认资料')),
+        body: ListView(padding: const EdgeInsets.all(20), children: [
+          Text(book.title, style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          const Text('只影响这本书。留空恢复来源提供的资料，缺失时显示未知。'),
+          const SizedBox(height: 16),
+          TextFormField(initialValue: category, maxLength: 80, onChanged: (v) => category = v,
+            decoration: InputDecoration(labelText: '类型', hintText: book.category ?? '自动 / 未知')),
+          TextFormField(initialValue: date, maxLength: 40, onChanged: (v) => date = v,
+            decoration: InputDecoration(labelText: '上架日期', hintText: book.publishedDate ?? '自动 / 未知')),
+          TextFormField(initialValue: status, maxLength: 40, onChanged: (v) => status = v,
+            decoration: InputDecoration(labelText: '连载状态', hintText: book.publicationStatus ?? '自动 / 未知')),
+          FilledButton(onPressed: () => Navigator.pop(context, {'category': category, 'publishedDate': date, 'publicationStatus': status}),
+            child: const Text('保存本书资料')),
+        ]));
+    }));
+    if (!mounted || result == null) return;
+    try {
+      await DownloadSettings.saveBookMetadata(book.bookId, result);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('本书默认资料已保存')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('保存失败')));
+    }
+  }
+
   Future<void> _openDownloadSettings(String section) async {
     DownloadEpubOptions initial;
     try { initial = await DownloadSettings.load(); }
     catch (_) { initial = const DownloadEpubOptions(); }
+    Book? book = ref.read(bookProvider).book;
+    if (book != null) {
+      try {
+        final metadata = await DownloadSettings.loadBookMetadata(book.bookId);
+        book = book.copyWith(category: metadata['category'], publishedDate: metadata['publishedDate'], publicationStatus: metadata['publicationStatus']);
+      } catch (_) {}
+    }
     if (!mounted) return;
     final options = await showDownloadEpubOptions(context, initial, settingsOnly: true,
       sourceAvailable: ref.read(downloadReviewSourceProvider) != null, section: section,
-      book: ref.read(bookProvider).book);
+      book: book);
     if (options == null || !mounted) return;
     try {
       await DownloadSettings.save(options);
