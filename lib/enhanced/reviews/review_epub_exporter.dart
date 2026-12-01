@@ -257,7 +257,8 @@ class ReviewEpubExporter {
       if (bookNotes.isNotEmpty) {
         replacements['EPUB/reviews.xhtml'] = XmlDocument([
           XmlProcessing('xml', 'version="1.0" encoding="UTF-8"'),
-          _el('html', {'xmlns': 'http://www.w3.org/1999/xhtml'}, [
+          _el('html', {'xmlns': 'http://www.w3.org/1999/xhtml',
+            'lang': book.language, 'xml:lang': book.language}, [
             _el('head', {}, [
               _el('title', {}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]),
               _el('link', {'rel': 'stylesheet', 'href': 'styles/book.css',
