@@ -220,10 +220,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return;
     }
     if (!mounted) return;
+    var category = saved['category'] ?? '';
+    var date = saved['publishedDate'] ?? '';
+    var status = saved['publicationStatus'] ?? '';
     final result = await Navigator.of(context).push<Map<String, String>>(MaterialPageRoute(builder: (context) {
-      var category = saved['category'] ?? '';
-      var date = saved['publishedDate'] ?? '';
-      var status = saved['publicationStatus'] ?? '';
       return Scaffold(appBar: AppBar(title: const Text('本书默认资料')),
         body: ListView(padding: const EdgeInsets.all(20), children: [
           Text(book.title, style: Theme.of(context).textTheme.titleLarge),
