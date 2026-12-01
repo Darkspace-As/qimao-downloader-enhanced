@@ -54,11 +54,21 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     var signature = initialTitle.signature;
     var footer1 = initialTitle.footer1;
     var footer2 = initialTitle.footer2;
+    final sourceTags = EpubTitlePageOptions.parseTags(book?.tags ?? '').where((s) => s.length <= 16).toList();
+    var tagOverride = book != null && initialTitle.tagBookId == book.bookId;
+    final selectedTags = <String>{...initialTitle.tagsFor(book?.bookId ?? '', book?.tags ?? '').where((s) => s.length <= 16).take(8)};
+    final availableTags = <String>{...sourceTags, ...selectedTags};
+    EpubConfiguration customConfig() => EpubConfiguration(fontSize: fontSize,
+      lineHeight: lineHeight, paragraphSpacing: spacing, textIndent: indent, alignment: alignment,
+      marginTop: margin, marginBottom: margin, marginLeft: margin, marginRight: margin);
+    EpubConfiguration effectiveConfig() => DownloadEpubOptions(layout: layout, customTypography: customConfig()).typography;
     EpubTitlePageOptions titleOptions() => EpubTitlePageOptions(
       enabled: titleEnabled, style: titleStyle, showPlatform: titlePlatform,
       showCover: titleCover, showMetadata: titleMetadata, showInContents: titleContents,
       showMessage: titleMessage, showFooter: titleFooter, platform: platform,
-      message: message, signature: signature, footer1: footer1, footer2: footer2);
+      message: message, signature: signature, footer1: footer1, footer2: footer2,
+      tagBookId: book == null ? initialTitle.tagBookId : tagOverride ? book.bookId : null,
+      selectedTags: book == null ? initialTitle.selectedTags : tagOverride ? selectedTags.toList() : const []);
 
     String? imageError;
     bool picking = false;
@@ -80,6 +90,9 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
                 DownloadEpubLayout.custom => '自定义',
               }), selected: layout == item, onSelected: (_) => update(() => layout = item)),
           ]),
+          const SizedBox(height: 16),
+          _TypographyPreview(config: effectiveConfig()),
+          const SizedBox(height: 20),
           if (layout == DownloadEpubLayout.custom) ...[
             _slider('字号', fontSize, 12, 32, 20, (v) => update(() => fontSize = v)),
             _slider('行高', lineHeight, 1, 3, 20, (v) => update(() => lineHeight = v)),
@@ -98,7 +111,11 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
           if (titleEnabled) ...[
             const Text('整页预览 · 长文会缩短显示，完整书名及资料保留在书籍信息页。'),
             const SizedBox(height: 12),
-            Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 360), child: _TitlePreview(options: titleOptions(), book: book))),
+            _TitlePreview(options: titleOptions(), book: book),
+            TextButton.icon(onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => Scaffold(
+              backgroundColor: Colors.white, appBar: AppBar(title: const Text('全屏扉页预览'), backgroundColor: Colors.white),
+              body: SafeArea(child: Center(child: _TitlePreview(options: titleOptions(), book: book, fullScreen: true))),
+            ))), icon: const Icon(Icons.fullscreen), label: const Text('全屏预览')),
             const SizedBox(height: 16),
             Wrap(spacing: 8, children: [for (final item in TitlePageStyle.values)
               ChoiceChip(label: Text(switch (item) {
@@ -114,6 +131,36 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('显示真实书籍信息'),
               subtitle: const Text('未知类型、上架日期、连载状态不编造'),
               value: titleMetadata, onChanged: (v) => update(() => titleMetadata = v)),
+            if (titleMetadata && book != null) ...[
+              SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('自选扉页标签'),
+                subtitle: const Text('只影响当前书籍；关闭则使用来源类型或标签'),
+                value: tagOverride, onChanged: (v) => update(() => tagOverride = v)),
+              if (tagOverride) ...[
+                Text('已选 ${selectedTags.length}/8 · 可多选'),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final tag in availableTags)
+                    FilterChip(label: Text(tag), selected: selectedTags.contains(tag),
+                      onSelected: (v) => update(() {
+                        if (v && selectedTags.length < 8) { selectedTags.add(tag); }
+                        if (!v) { selectedTags.remove(tag); }
+                      })),
+                ]),
+                TextButton.icon(onPressed: selectedTags.length >= 8 ? null : () async {
+                  var input = '';
+                  final tag = await showDialog<String>(context: context, builder: (context) => AlertDialog(
+                    title: const Text('添加自定义标签'),
+                    content: TextField(maxLength: 16, autofocus: true, onChanged: (v) => input = v,
+                      decoration: const InputDecoration(hintText: '输入一个标签')),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+                      FilledButton(onPressed: () => Navigator.pop(context, input.trim()), child: const Text('添加')),
+                    ],
+                  ));
+                  if (!context.mounted || tag == null || tag.isEmpty || tag.length > 16) return;
+                  update(() { availableTags.add(tag); selectedTags.add(tag); });
+                }, icon: const Icon(Icons.add), label: const Text('自定义标签')),
+              ],
+            ],
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('目录显示扉页'),
               value: titleContents, onChanged: (v) => update(() => titleContents = v)),
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('显示中间导语与署名'),
@@ -225,9 +272,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               cover: cover, commentImages: commentImages, allowWithoutReviews: allowWithoutReviews,
               bookReviewLimit: bookReviewLimit, paragraphReviewLimit: paragraphReviewLimit, sort: sort,
               markerColor: markerColor, markerScale: markerScale, customMarkerBase64: customMarker,
-              illustrations: illustrations, titlePage: titleOptions(), customTypography: EpubConfiguration(fontSize: fontSize,
-                lineHeight: lineHeight, paragraphSpacing: spacing, textIndent: indent, alignment: alignment,
-                marginTop: margin, marginBottom: margin, marginLeft: margin, marginRight: margin))),
+              illustrations: illustrations, titlePage: titleOptions(), customTypography: customConfig())),
             child: Text(settingsOnly ? '保存默认设置' : '应用本次设置')),
         )),
       ))));
@@ -280,48 +325,84 @@ class _BubblePainter extends CustomPainter {
 }
 
 class _TitlePreview extends StatelessWidget {
-  const _TitlePreview({required this.options, this.book});
+  const _TitlePreview({required this.options, this.book, this.fullScreen = false});
   final EpubTitlePageOptions options;
   final Book? book;
+  final bool fullScreen;
   @override
-  Widget build(BuildContext context) => Center(child: AspectRatio(aspectRatio: .6,
-    child: FittedBox(fit: BoxFit.contain, child: Container(width: 600, height: 1000,
-      color: const Color(0xfffafafa), child: Stack(children: [
-        if (options.showPlatform) Positioned(top: 22, left: 60, width: 480,
-          child: _text(options.platform, 17, color: const Color(0xff8d5149))),
-        if (options.showCover) Positioned(top: 88, left: 210, width: 180, height: 242,
+  Widget build(BuildContext context) {
+    final page = FittedBox(fit: BoxFit.contain, child: Container(width: 600, height: 1300,
+      color: Colors.white, child: Stack(children: [
+        if (options.showPlatform) Positioned(top: 20, left: 60, width: 480,
+          child: _text(options.platform, 22, color: const Color(0xff8d5149), weight: FontWeight.w600)),
+        if (options.showCover) Positioned(top: 108, left: 203, width: 194, height: 260,
           child: Container(color: const Color(0xffdce7e5), alignment: Alignment.center,
             child: book?.imgUrl.isNotEmpty == true ? Image.network(book!.imgUrl, fit: BoxFit.contain, errorBuilder: (_, _, _) => const Icon(Icons.menu_book_outlined, size: 72)) : const Icon(Icons.menu_book_outlined, size: 72, color: Color(0xff527c78)))),
-        Positioned(top: 350, left: 48, width: 504, child: _text(book?.title ?? '星光下的旅行', 27)),
-        Positioned(top: 420, left: 48, width: 504, child: _text(book?.author ?? '示例作者', 17)),
-        if (options.showMetadata) Positioned(top: 485, left: 36, width: 528, child: Row(children: [
+        Positioned(top: 389, left: 48, width: 504, child: _text(book?.title ?? '星光下的旅行', 27)),
+        Positioned(top: 466, left: 48, width: 504, child: _text(book?.author ?? '示例作者', 17)),
+        if (options.showMetadata) Positioned(top: 525, left: 36, width: 528, child: Row(children: [
           for (final pair in _metadata)
-            Expanded(child: Column(children: [SizedBox(height: 42, child: Center(child: _text(pair.$1, 15))), const SizedBox(height: 7), _text(pair.$2, 12)])),
+            Expanded(child: Column(children: [SizedBox(height: 64, child: Center(child: _text(pair.$1, 20, weight: FontWeight.w600))), const SizedBox(height: 7), _text(pair.$2, 15, weight: FontWeight.w600, color: const Color(0xff555555))])),
         ])),
-        if (options.showMessage) Positioned(top: 620, left: 75, width: 450, child: Column(children: [
+        if (options.showMessage) Positioned(top: 735, left: 75, width: 450, child: Column(children: [
           if (options.style == TitlePageStyle.classic) const Divider(),
           _text(_render(options.message), 18, align: TextAlign.left, maxLines: 4),
           const SizedBox(height: 12),
           Align(alignment: Alignment.centerRight, child: _text(_render(options.signature), 18)),
           if (options.style == TitlePageStyle.classic) const Divider(),
         ])),
-        if (options.showFooter) Positioned(top: 885, left: 48, width: 504, child: Column(children: [
+        if (options.showFooter) Positioned(top: 1135, left: 48, width: 504, child: Column(children: [
           _text(_render(options.footer1), 13, maxLines: 2), const SizedBox(height: 6),
           _text(_render(options.footer2), 13, maxLines: 2),
         ])),
-      ])))));
+      ])));
+    return fullScreen ? SizedBox.expand(child: page) : AspectRatio(aspectRatio: 600 / 1300, child: page);
+  }
   List<(String, String)> get _metadata {
     final current = book;
     if (current == null) return [('科幻', '类型'), ('未知', '上架'), ('231.3', '万字 / 完结')];
-    final knownCategory = current.category?.trim().isNotEmpty == true;
-    return [
-      (knownCategory ? current.category! : current.tags.isEmpty ? '未知' : current.tags, knownCategory ? '类型' : '标签'),
-      (current.publishedDate?.trim().isNotEmpty == true ? current.publishedDate! : '未知', '上架'),
-      (current.wordsNum <= 0 ? '未知' : current.wordsNum >= 10000 ? (current.wordsNum / 10000).toStringAsFixed(1) : '${current.wordsNum}',
-        '${current.wordsNum >= 10000 ? "万字" : "字数"} / ${current.publicationStatus?.trim().isNotEmpty == true ? current.publicationStatus! : "未知"}'),
-    ];
+    return downloadTitleMetadata(current, options).entries.map((e) => (e.value, e.key)).toList();
   }
   String _render(String value) => options.render(value, title: book?.title ?? '星光下的旅行', author: book?.author ?? '示例作者');
-  Widget _text(String value, double size, {Color color = const Color(0xff292929), TextAlign align = TextAlign.center, int maxLines = 2}) =>
-    Text(value, textScaler: TextScaler.noScaling, textAlign: align, maxLines: maxLines, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: size, color: color, height: 1.4));
+  Widget _text(String value, double size, {Color color = const Color(0xff292929), TextAlign align = TextAlign.center, int maxLines = 2, FontWeight weight = FontWeight.normal}) =>
+    Text(value, textScaler: TextScaler.noScaling, textAlign: align, maxLines: maxLines, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: size, color: color, height: 1.4, fontWeight: weight));
+}
+
+class _TypographyPreview extends StatelessWidget {
+  const _TypographyPreview({required this.config});
+  final EpubConfiguration config;
+  @override
+  Widget build(BuildContext context) {
+    final size = config.fontSize;
+    final align = switch (config.alignment) {
+      'center' => TextAlign.center, 'justify' => TextAlign.justify,
+      'right' => TextAlign.right, _ => TextAlign.left,
+    };
+    return Card(color: const Color(0xfffaf7f0), child: LayoutBuilder(builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      return Padding(padding: EdgeInsets.fromLTRB(width * config.marginLeft / 100, 18,
+        width * config.marginRight / 100, 18), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('实时预览 · ${size.toStringAsFixed(0)} px / 行高 ${config.lineHeight}',
+            key: const ValueKey('typography-preview-summary'), style: const TextStyle(fontSize: 12, color: Color(0xff6b665c))),
+          const SizedBox(height: 12),
+          Text('第一章　夜色', textAlign: TextAlign.center, textScaler: TextScaler.noScaling,
+            style: TextStyle(fontSize: size * 1.2, color: const Color(0xff292929))),
+          SizedBox(height: size * 1.2),
+          for (final paragraph in const [
+            '夜色渐深，风吹过窗外的树梢。她低头翻开书页，灯光落在纸面上。',
+            '远处的街道逐渐安静下来，只有微风与细雨相伴。她继续读着那段熟悉的故事。',
+            '每一次翻页，都像是走进另一个世界。'
+          ]) Padding(padding: EdgeInsets.symmetric(vertical: size * config.paragraphSpacing / 2),
+            child: Text.rich(TextSpan(children: [
+              WidgetSpan(child: SizedBox(width: (size * config.textIndent).clamp(0.0, width * .5).toDouble())),
+              TextSpan(text: paragraph),
+            ]), textAlign: align, textScaler: TextScaler.noScaling,
+              style: TextStyle(fontSize: size, height: config.lineHeight, color: const Color(0xff292929)))),
+          const SizedBox(height: 8),
+          const Text('同一组导出参数；阅读器可能覆盖字号或字体。', style: TextStyle(fontSize: 11, color: Color(0xff6b665c))),
+        ],
+      ));
+    }));
+  }
 }
