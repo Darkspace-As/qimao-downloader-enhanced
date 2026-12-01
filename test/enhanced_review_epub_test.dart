@@ -3,8 +3,8 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xml/xml.dart';
-import '../lib/enhanced/reviews/review.dart';
-import '../lib/enhanced/reviews/review_epub_exporter.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review_epub_exporter.dart';
 
 final stamp = DateTime.utc(2026, 11, 24);
 const special = '中文𠮷 😀 & <script> "引号" ]]> &amp;';
