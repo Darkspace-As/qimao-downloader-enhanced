@@ -57,6 +57,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _select(int index) {
+    if (index == 2 && _page != 2) _history = null;
     FocusScope.of(context).unfocus();
     setState(() => _page = index);
   }
@@ -191,7 +192,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _tasks() {
     final state = ref.watch(downloadProvider);
-    if (_wasDownloading && !state.isDownloading) _history = null;
+    if (_wasDownloading && !state.isDownloading && _history != null) {
+      _history = DownloadHistory.list();
+    }
     _wasDownloading = state.isDownloading;
     return ListView(
       padding: const EdgeInsets.all(24),
@@ -212,12 +215,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         const SizedBox(height: 16),
         Row(children: [
           Expanded(child: Text('下载历史', style: Theme.of(context).textTheme.titleLarge)),
-          IconButton(tooltip: '刷新下载历史', onPressed: () => setState(() => _history = null),
+          IconButton(tooltip: '刷新下载历史', onPressed: () => setState(() => _history = DownloadHistory.list()),
             icon: const Icon(Icons.refresh)),
         ]),
         if (kIsWeb) const Text('Web 端暂不保存跨重启下载历史。')
-        else FutureBuilder<List<Map<String, dynamic>>>(
-          future: _history ??= DownloadHistory.list(),
+        else if (_page == 2 && _history != null) FutureBuilder<List<Map<String, dynamic>>>(
+          future: _history,
           builder: (context, snapshot) {
             if (snapshot.hasError) return Text('无法读取历史：${snapshot.error}');
             if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
@@ -244,6 +247,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ]);
           },
         ),
+        if (!kIsWeb && _history == null) TextButton(onPressed: () => setState(() => _history = DownloadHistory.list()),
+          child: const Text('加载下载历史')),
         const SizedBox(height: 24),
         const ExpansionTile(title: Text('辅助：本地导出任务'), children: [OfflineTaskPanel()]),
       ],
