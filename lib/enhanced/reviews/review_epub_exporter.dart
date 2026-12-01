@@ -334,9 +334,13 @@ class ReviewEpubExporter {
   static String? _imageExtension(List<int> bytes) {
     const png = [137, 80, 78, 71, 13, 10, 26, 10];
     if (bytes.length >= png.length &&
-        List.generate(png.length, (i) => bytes[i] == png[i]).every((v) => v)) return 'png';
+        List.generate(png.length, (i) => bytes[i] == png[i]).every((v) => v)) {
+      return 'png';
+    }
     if (bytes.length >= 4 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255 &&
-        bytes[bytes.length - 2] == 255 && bytes.last == 217) return 'jpg';
+        bytes[bytes.length - 2] == 255 && bytes.last == 217) {
+      return 'jpg';
+    }
     return null;
   }
 
