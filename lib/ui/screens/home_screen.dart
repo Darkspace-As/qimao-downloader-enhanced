@@ -21,6 +21,7 @@ import 'library_screen.dart';
 import 'batch_download_screen.dart';
 import 'review_diagnostics_screen.dart';
 import '../../enhanced/download/review_checkpoint.dart';
+import '../../enhanced/download/epub_source_snapshot.dart';
 import '../../enhanced/download/batch_input.dart';
 
 const _labels = ['发现', '工作台', '书籍设置', '设置'];
@@ -365,6 +366,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('评论采集缓存已清除')));
               } catch (_) {
                 if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('缓存清除失败')));
+              }
+            }),
+          const Divider(height: 1),
+          ListTile(leading: const Icon(Icons.archive_outlined), title: const Text('清除 EPUB 补评快照'),
+            subtitle: const Text('清除原文章节缓存，不删除已经导出的 EPUB'),
+            onTap: ref.watch(downloadProvider).isDownloading ? null : () async {
+              final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+                title: const Text('清除补评快照？'), content: const Text('清除后对应文件无法直接自动补评。'),
+                actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+                  FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('清除'))]));
+              if (!mounted || confirmed != true || ref.read(downloadProvider).isDownloading) return;
+              try {
+                await EpubSourceSnapshot.clearAll();
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('补评快照已清除')));
+              } catch (_) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('快照清除失败')));
               }
             }),
           const Divider(height: 1),

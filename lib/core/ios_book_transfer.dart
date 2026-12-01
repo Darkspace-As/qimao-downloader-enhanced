@@ -33,7 +33,7 @@ class IosBookTransfer {
     try {
       ReviewDiagnostics.record('background.transferStart', {});
       final result = await _channel.invokeMethod<String>('download', {'url': url, 'path': path});
-      if (result != path || !await File(path).exists()) throw StateError('后台文件传输未完成');
+      if (result == null || !await File(path).exists()) throw StateError('后台文件传输未完成');
       ReviewDiagnostics.record('background.transferComplete', {'bytes': await File(path).length()});
     } catch (_) {
       ReviewDiagnostics.record('background.transferFailed', {});

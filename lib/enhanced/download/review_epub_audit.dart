@@ -33,9 +33,10 @@ class ReviewEpubAudit {
         final backlinks = foot.childElements.where((e) => css(e, 'review-backlink')).toList();
         final back = backlinks.length == 1 ? backlinks.single.getAttribute('href') : null;
         final ref = back != null && back.startsWith('#') ? ids[back.substring(1)] : null;
+        final parent = ref?.parent;
         if (id == null || ref == null || ref.name.local != 'a' || !css(ref, 'review-reference') ||
-            ref.getAttribute('href') != '#$id' || ref.parent is! XmlElement ||
-            (ref.parent as XmlElement).name.local != 'p') {
+            ref.getAttribute('href') != '#$id' || parent is! XmlElement ||
+            parent.name.local != 'p') {
           warnings.add('段评双向跳转不完整');
           continue;
         }

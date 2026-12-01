@@ -285,7 +285,7 @@ class QimaoReviewCollector {
         try {
           final mapping = await verifiedPage(['bubble', chapter.id],
             () => bubbles(book.bookId, chapter.id, hash),
-            (raw) => BubbleMapping.parse(chapter.id, text, raw), (_) => true);
+            (raw) => BubbleMapping.parse(chapter.id, text, raw), (parsed) => parsed.unresolved.isEmpty);
           if (mapping.unresolved.isNotEmpty) {
             paragraphComplete = false;
             unresolvedCount += mapping.unresolved.length;

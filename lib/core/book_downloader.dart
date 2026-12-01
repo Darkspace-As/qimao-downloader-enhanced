@@ -155,7 +155,10 @@ class BookDownloader {
       // --- 修改结束 ---
 
       for (var file in archive) {
-        final filename = p.join(extractDir.path, file.name);
+        final filename = p.normalize(p.join(extractDir.path, file.name));
+        if (p.isAbsolute(file.name) || !p.isWithin(extractDir.path, filename)) {
+          throw const FormatException('压缩包路径越界');
+        }
         if (file.isFile) {
           final outFile = File(filename);
           await outFile.create(recursive: true);

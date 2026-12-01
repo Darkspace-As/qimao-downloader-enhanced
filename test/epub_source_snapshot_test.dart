@@ -1,0 +1,26 @@
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:swiftcat_downloader/enhanced/download/epub_source_snapshot.dart';
+import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
+import 'package:swiftcat_downloader/models/book.dart';
+
+void main() {
+  test('snapshot keeps original paragraph whitespace and rejects changed file', () async {
+    final dir = await Directory.systemTemp.createTemp('epub-source-test-');
+    EpubSourceSnapshot.configureDirectory(dir.path);
+    addTearDown(() async { await EpubSourceSnapshot.clearAll(); await dir.delete(recursive: true); });
+    final book = Book(bookId: '123', title: '原创', author: '测试', intro: '', wordsNum: 4, tags: '', imgUrl: '',
+      catalog: [BookChapter(id: 'c1', title: '第一章', sort: 1)]);
+    const chapters = {'c1': ' 原创正文 \n下一段 '};
+    const options = DownloadEpubOptions(bookReviews: false, paragraphReviews: false);
+    final output = buildDownloadEpub(book, chapters, options: options);
+    final path = File('${dir.path}/book.epub');
+    await path.writeAsBytes(output.bytes);
+    await EpubSourceSnapshot.save(output.bytes, EpubSourceSnapshot(book, chapters, options, null));
+    final restored = await EpubSourceSnapshot.load(path.path);
+    expect(restored.book.bookId, '123');
+    expect(restored.chapters, chapters);
+    await path.writeAsBytes([...output.bytes, 0]);
+    await expectLater(EpubSourceSnapshot.load(path.path), throwsStateError);
+  });
+}
