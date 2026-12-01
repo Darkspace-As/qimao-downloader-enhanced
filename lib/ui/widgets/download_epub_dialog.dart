@@ -447,12 +447,12 @@ class _TitlePreview extends StatelessWidget {
         if (options.showMetadata) Positioned(top: l.metadataTop.toDouble(), left: 36, width: 528, child: Column(children: [
           Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             for (final pair in _metadata) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 7),
-              child: _text(pair.$1, 'meta-value', 'valueSize', weight: FontWeight.w600))),
+              child: _text(pair.$1, 'meta-value', 'valueSize'))),
           ]),
           const SizedBox(height: 7),
           Row(children: [
             for (final pair in _metadata) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 7),
-              child: _text(pair.$2, 'meta-label', 'labelSize', weight: FontWeight.w600, color: const Color(0xff555555)))),
+              child: _text(pair.$2, 'meta-label', 'labelSize', color: const Color(0xff555555)))),
           ]),
         ])),
         if (options.showMessage && (options.message.trim().isNotEmpty || options.signature.trim().isNotEmpty))
