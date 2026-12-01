@@ -76,7 +76,7 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
       if (book.tags.trim().isNotEmpty) '标签': book.tags},
     chapters: book.catalog.map((c) => EpubChapter(id: c.id, title: c.title,
       content: chapters[c.id]!)).toList());
-  final css = Epub3Exporter.stylesheet + config.toCss() + '''
+  final css = '''${Epub3Exporter.stylesheet}${config.toCss()}
 h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
 .review p, .review-backlink, .no-indent { text-indent: 0; }
 ''';
