@@ -50,6 +50,45 @@ class ReviewDiagnostics {
         }
       }
     }
+    // Record only pagination-like field names and types. No raw values,
+    // IDs, URLs, response bodies, or arbitrary user-controlled field names.
+    Map<String, String> paginationFields(Map value) {
+      const known = {'next_id', 'nextId', 'next_cursor', 'nextCursor', 'cursor',
+        'next_page', 'nextPage', 'page', 'page_no', 'page_num', 'page_size',
+        'pageSize', 'pageNo', 'has_more', 'hasMore', 'is_end', 'isEnd',
+        'total', 'total_count', 'totalCount', 'total_pages', 'pagination',
+        'page_info', 'pageInfo', 'paging', 'more', 'offset', 'limit'};
+      return {for (final key in known)
+        if (value.containsKey(key)) key: _shape(value[key])};
+    }
+    fields['rootPagination'] = paginationFields(root);
+    if (data is Map) {
+      fields['dataPagination'] = paginationFields(data);
+      for (final key in ['pagination', 'page_info', 'pageInfo', 'paging']) {
+        final nested = data[key];
+        if (nested is Map) fields['pagination.$key'] = paginationFields(nested);
+      }
+      // Bounded names of other pagination-like schema fields, excluding
+      // arbitrary keys, sensitive fields, and every field value.
+      fields['paginationCandidates'] = data.keys.whereType<String>().where((key) =>
+        RegExp(r'^[A-Za-z_]{1,40}
+  }
+  static Future<String> read() async { await _pending; await _load(); return _lines.join('\n'); }
+  static Future<void> clear() async {
+    final operation = _pending.then((_) async {
+      await _load();
+      await storage.writeLog('');
+      _lines.clear();
+    });
+    _pending = operation.catchError((Object _) {});
+    await operation;
+  }
+}
+).hasMatch(key) &&
+        RegExp(r'page|cursor|next|offset|has.?more', caseSensitive: false).hasMatch(key) &&
+        !RegExp(r'token|secret|auth|sign|pass|cookie|session|key', caseSensitive: false).hasMatch(key)
+      ).take(24).map((key) => '$key:${_shape(data[key])}').toList();
+    }
     record('http.shape', fields);
   }
   static Future<String> read() async { await _pending; await _load(); return _lines.join('\n'); }

@@ -5,6 +5,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show PlatformException, MissingPluginException;
+import '../enhanced/download/review_diagnostics.dart';
 import 'package:archive/archive.dart';
 import 'package:dio/dio.dart';
 import 'package:path/path.dart' as p;
@@ -148,7 +150,22 @@ class BookDownloader {
       if (IosBookTransfer.supported && Uri.tryParse(zipLink)?.scheme == 'https') {
         onMetrics?.call({'transferMode': 'iosBackground'});
         onStatusUpdate('正在通过 iOS 系统后台传输正文...');
-        await IosBookTransfer.download(zipLink, zipFilePath, received);
+        try {
+          await IosBookTransfer.download(zipLink, zipFilePath, received);
+        } on PlatformException catch (error) {
+          // Only a pre-transfer workspace failure may fall back. Never repeat
+          // a request after an HTTP refusal or a failed in-flight transfer.
+          if (error.code != 'workspace_unavailable' && error.code != 'invalid_path') rethrow;
+          ReviewDiagnostics.record('background.foregroundFallback', {'reason': error.code});
+          onMetrics?.call({'transferMode': 'foreground'});
+          onStatusUpdate('后台目录不可用，使用普通下载，请保持应用在前台');
+          await _dio.download(zipLink, zipFilePath, onReceiveProgress: received);
+        } on MissingPluginException {
+          ReviewDiagnostics.record('background.foregroundFallback', {'reason': 'missing_bridge'});
+          onMetrics?.call({'transferMode': 'foreground'});
+          onStatusUpdate('后台模块不可用，使用普通下载，请保持应用在前台');
+          await _dio.download(zipLink, zipFilePath, onReceiveProgress: received);
+        }
       } else {
         await _dio.download(zipLink, zipFilePath, onReceiveProgress: received);
       }

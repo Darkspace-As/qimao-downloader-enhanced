@@ -12,20 +12,23 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     final dir = await Directory.systemTemp.createTemp('transfer-bridge-test-');
     final path = '${dir.path}/book.zip';
+    final nativeDir = await Directory.systemTemp.createTemp('native-transfer-test-');
+    final nativePath = '${nativeDir.path}/book.zip';
     final methods = <String>[];
     addTearDown(() async {
       await IosBookTransfer.end();
       messenger.setMockMethodCallHandler(channel, null);
       debugDefaultTargetPlatformOverride = null;
       await dir.delete(recursive: true);
+      if (await nativeDir.exists()) await nativeDir.delete(recursive: true);
     });
     messenger.setMockMethodCallHandler(channel, (call) async {
       methods.add(call.method);
       if (call.method == 'download') {
         final args = call.arguments as Map;
-        expect(args['path'], path);
-        await File(path).writeAsBytes([1, 2, 3]);
-        return path;
+        expect(args.containsKey('path'), isFalse);
+        await File(nativePath).writeAsBytes([1, 2, 3]);
+        return nativePath;
       }
       return null;
     });
@@ -34,6 +37,7 @@ void main() {
     await IosBookTransfer.end();
     expect(methods, ['begin', 'download', 'end']);
     expect(await File(path).length(), 3);
+    expect(await nativeDir.exists(), isFalse);
   });
   test('native completion without a file cannot report success', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;

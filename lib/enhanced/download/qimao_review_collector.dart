@@ -247,7 +247,7 @@ class QimaoReviewCollector {
         if (!retain || kept >= limit) return true;
         if (next == null) {
           final expected = expectedCount?.call();
-          return expected == null || kept >= (expected < limit ? expected : limit);
+          return expected != null && kept >= (expected < limit ? expected : limit);
         }
         cursor = next;
       }

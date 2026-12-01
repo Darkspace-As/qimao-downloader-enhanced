@@ -8,6 +8,7 @@ void main() {
     ReviewDiagnostics.responseShape('/test', {'data': {
       'list': [{'content': 'PRIVATE_BODY', 'nickname': 'PRIVATE_NAME'}],
       'next_id': 'PRIVATE_CURSOR', 'token': 'PRIVATE_TOKEN',
+      'pagination': {'next_cursor': 'PRIVATE_CURSOR', 'has_more': true},
       'time_zone': {'comment_list': [], 'next_id': 123},
     }}, 123);
     final log = await ReviewDiagnostics.read();
@@ -16,6 +17,7 @@ void main() {
     expect(entry['list'], 'list(1)');
     expect(entry['next_id'], 'string');
     expect(entry['time_zone.cursor'], 'number');
+    expect(entry['pagination.pagination'], {'next_cursor': 'string', 'has_more': 'boolean'});
     await ReviewDiagnostics.clear();
     expect(await ReviewDiagnostics.read(), isEmpty);
   });

@@ -32,11 +32,24 @@ class IosBookTransfer {
     _progress = progress;
     try {
       ReviewDiagnostics.record('background.transferStart', {});
-      final result = await _channel.invokeMethod<String>('download', {'url': url, 'path': path});
-      if (result == null || !await File(path).exists()) throw StateError('后台文件传输未完成');
-      ReviewDiagnostics.record('background.transferComplete', {'bytes': await File(path).length()});
-    } catch (_) {
-      ReviewDiagnostics.record('background.transferFailed', {});
+      final result = await _channel.invokeMethod<String>('download', {'url': url});
+      if (result == null || result.isEmpty) throw StateError('后台文件传输未完成');
+      final nativeFile = File(result);
+      if (!await nativeFile.exists() || await nativeFile.length() == 0) throw StateError('后台文件不存在或为空');
+      try {
+        await nativeFile.copy(path);
+        ReviewDiagnostics.record('background.transferComplete', {'bytes': await File(path).length()});
+      } finally {
+        // The bridge returns a file in its own unique workspace; remove only
+        // that file and the now-empty directory, never recursively.
+        try { await nativeFile.delete(); await nativeFile.parent.delete(); } catch (_) {}
+      }
+    } on PlatformException catch (error) {
+      const codes = {'invalid', 'invalid_path', 'workspace_unavailable', 'transfer_failed', 'unavailable'};
+      ReviewDiagnostics.record('background.transferFailed', {'kind': 'platform', 'code': codes.contains(error.code) ? error.code : 'other'});
+      rethrow;
+    } catch (error) {
+      ReviewDiagnostics.record('background.transferFailed', {'kind': error.runtimeType.toString()});
       rethrow;
     } finally { _progress = null; }
   }

@@ -166,7 +166,7 @@ class QimaoReviewImport {
     var skipped = 0;
     final rows = _rows(_list(data['list']), bookId, onInvalidRow: () => skipped++);
     final (next, invalid) = _safeCursor(data['next_id']);
-    ReviewDiagnostics.record('book.parse', {'bookId': bookId, 'rows': rows.length, 'skipped': skipped, 'cursor': invalid ? 'invalid' : next == null ? 'missing' : 'present'});
+    ReviewDiagnostics.record('book.parse', {'bookId': bookId, 'rows': rows.length, 'skipped': skipped, 'cursor': invalid ? 'invalid' : next == null ? 'missing' : 'present', 'reportedTotal': BookEvaluation.fromJson(info).commentCount});
     return QimaoBookReviews(BookEvaluation.fromJson(info), rows,
       nextId: next, cursorInvalid: invalid, skippedRows: skipped);
   }
@@ -252,7 +252,7 @@ class QimaoReviewImport {
       }
       if (page == 9) warning = '达到书评分页上限';
     }
-    ReviewDiagnostics.record('book.previewEnd', {'bookId': bookId, 'rows': rows.length, 'target': limit, 'complete': warning == null});
+    ReviewDiagnostics.record('book.previewEnd', {'bookId': bookId, 'rows': rows.length, 'target': limit, 'reportedTotal': evaluation.commentCount, 'complete': warning == null, 'stopReason': warning == null ? 'target_or_source_total' : next == null ? 'no_verified_continuation' : 'partial'});
     return (QimaoBookReviews(evaluation, rows, nextId: next), warning);
   }
 
