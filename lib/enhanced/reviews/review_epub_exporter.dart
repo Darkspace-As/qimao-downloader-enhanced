@@ -31,6 +31,7 @@ class ReviewEpubExporter {
     String? css,
     EpubConfiguration? configuration,
     String? downloadMarker,
+    Map<Review, List<EpubIllustration>> reviewImages = const {},
   }) {
     final exportTime = (modified ?? DateTime.now()).toUtc();
     final original = engine.export(book, modified: exportTime, css: css,
@@ -62,6 +63,15 @@ class ReviewEpubExporter {
           return XmlDocument.parse(utf8.decode(file.content));
         });
       }
+      final assets = <String, ArchiveFile>{};
+      var imageBytes = 0;
+      void addAsset(String name, String media, List<int> bytes) {
+        if (assets.containsKey(name)) return;
+        assets[name] = ArchiveFile.bytes('EPUB/images/$name', bytes);
+        _first(read('EPUB/package.opf'), 'manifest').children.add(_el('item', {
+          'id': 'review-asset-${assets.length}', 'href': 'images/$name', 'media-type': media,
+        }));
+      }
       final chapterDocuments = <int, XmlDocument>{};
       final sections = <int, XmlElement>{};
       final paragraphs = <int, List<XmlElement>>{};
@@ -88,6 +98,24 @@ class ReviewEpubExporter {
           if (review.time != null)
             _el('p', {}, [XmlText('时间：${review.time}')]),
         ]);
+        final chapterExists = book.chapters.any((c) => c.id == review.chapterId);
+        final imagePrefix = review.type == ReviewType.book || !chapterExists ? 'images/' : '../images/';
+        var imageNumber = 0;
+        for (final image in reviewImages[review] ?? const <EpubIllustration>[]) {
+          final bytes = image.bytes;
+          final extension = _imageExtension(bytes);
+          if (extension == null || bytes.length > 5 * 1024 * 1024 ||
+              imageBytes + bytes.length > 50 * 1024 * 1024 || imageNumber >= 20) {
+            warnings.add('评论[$number]图片无效或超出大小限制，已跳过。');
+            continue;
+          }
+          imageBytes += bytes.length;
+          final name = 'review-$number-${++imageNumber}.$extension';
+          addAsset(name, extension == 'png' ? 'image/png' : 'image/jpeg', bytes);
+          note.children.add(_el('p', {'class': 'no-indent review-image'}, [
+            _el('img', {'src': '$imagePrefix$name', 'alt': '评论图片'}),
+          ]));
+        }
         if (review.type == ReviewType.book) {
           bookNotes.add(note);
           continue;
@@ -191,7 +219,10 @@ class ReviewEpubExporter {
             .where((e) => e.name.local == 'article').length;
         final ref = groupReferences[entry.key]!;
         if (downloadMarker == 'bubble') {
-          ref.children.add(_el('span', {'class': 'download-review-bubble'}, [XmlText('$count')]));
+          final name = 'comment-marker-$count.svg';
+          addAsset(name, 'image/svg+xml', utf8.encode(_bubbleSvg(count)));
+          ref.children.add(_el('img', {'class': 'download-review-bubble',
+            'src': '../images/$name', 'alt': '段评 $count 条'}));
         } else if (downloadMarker == 'number') {
           ref.children.add(XmlText(' [$count]'));
         } else {
@@ -257,6 +288,9 @@ class ReviewEpubExporter {
       for (final entry in replacements.entries) {
         output.addFile(ArchiveFile.string(entry.key, entry.value.toXmlString()));
       }
+      for (final file in assets.values) {
+        output.addFile(file);
+      }
       for (final file in output.files) {
         file.lastModTime = exportTime.millisecondsSinceEpoch ~/ 1000;
       }
@@ -275,10 +309,30 @@ class ReviewEpubExporter {
 .review-footnote .review { margin: .6em 0; padding-top: .5em;
   border-top: 1px solid rgba(128, 128, 128, .25); }
 .review-reference, .review-backlink { color: inherit; }
-.download-review-bubble { display: inline-block; text-indent: 0; color: #9a9a9a;
-  border: 1px solid #9a9a9a; border-radius: .45em; font-size: .75em;
-  padding: 0 .28em; margin-left: .15em; vertical-align: middle; }
+.download-review-bubble { height: 1em; width: auto; vertical-align: middle; border: 0; margin-left: .15em; }
+.review-image img { max-width: 100%; height: auto; }
+.review p, .review-image { text-indent: 0; }
 ''';
+
+  static String? _imageExtension(List<int> bytes) {
+    const png = [137, 80, 78, 71, 13, 10, 26, 10];
+    if (bytes.length >= png.length &&
+        List.generate(png.length, (i) => bytes[i] == png[i]).every((v) => v)) return 'png';
+    if (bytes.length >= 4 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255 &&
+        bytes[bytes.length - 2] == 255 && bytes.last == 217) return 'jpg';
+    return null;
+  }
+
+  // Generated local SVG, no user markup or remote resources. Widen for large counts.
+  static String _bubbleSvg(int count) {
+    final width = count < 10 ? 28 : count < 100 ? 34 : 44;
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="$width" height="24" '
+        'viewBox="0 0 $width 24"><path d="M5 2 H${width - 5} Q${width - 2} 2 ${width - 2} 5 V15 '
+        'Q${width - 2} 18 ${width - 5} 18 H12 L7 22 V18 H5 Q2 18 2 15 V5 Q2 2 5 2 Z" '
+        'fill="none" stroke="#9a9a9a" stroke-width="1.8" stroke-linejoin="round"/>'
+        '<text x="${width / 2}" y="14" font-family="sans-serif" font-size="11" font-weight="bold" '
+        'text-anchor="middle" fill="#9a9a9a">$count</text></svg>';
+  }
 
   static XmlElement _first(XmlDocument doc, String name) =>
       doc.descendants.whereType<XmlElement>().firstWhere((e) => e.name.local == name);
