@@ -34,7 +34,13 @@ void main() {
     expect(find.text('9.5'), findsOneWidget);
     expect(find.text('1.3万人评价'), findsOneWidget);
     final task = find.text('最近下载任务（2）');
-    await tester.scrollUntilVisible(task, 300);
+    // Scope scrolling to the evaluation page's outer ListView. Text fields
+    // have their own Scrollables, so an unscoped finder is ambiguous.
+    final pageScroll = find.descendant(
+      of: find.byType(ListView),
+      matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(task, 300, scrollable: pageScroll);
     await tester.tap(task);
     await tester.pumpAndSettle();
     expect(find.text('测试来源部分取得'), findsOneWidget);
@@ -50,6 +56,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('匹配 1 条'));
     expect(find.text('匹配 1 条'), findsOneWidget);
+    expect(find.text('原创高赞书评'), findsOneWidget);
     expect(find.text('原创低赞书评'), findsNothing);
     expect(tester.takeException(), isNull);
   });
