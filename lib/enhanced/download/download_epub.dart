@@ -84,7 +84,7 @@ class DownloadEpubOptions {
     // Per-download consent is intentionally not persisted.
   };
 
-  factory DownloadEpubOptions.fromJson(Map<String, dynamic> json) {
+  factory DownloadEpubOptions.fromJson(Map<String, dynamic> json, {bool allowWithoutReviews = false}) {
     if (json['version'] != 1) throw const FormatException('Unknown EPUB options version');
     final defaults = const DownloadEpubOptions().toJson();
     T read<T>(String key) => (json.containsKey(key) ? json[key] : defaults[key]) as T;
@@ -99,7 +99,8 @@ class DownloadEpubOptions {
       customTypography: EpubConfiguration.fromJson(read<Map<String, dynamic>>('customTypography')),
       markerColor: read<String>('markerColor'), markerScale: read<num>('markerScale').toDouble(),
       customMarkerBase64: read<String?>('customMarkerBase64'),
-      titlePage: EpubTitlePageOptions.fromJson(read<Map<String, dynamic>>('titlePage')));
+      titlePage: EpubTitlePageOptions.fromJson(read<Map<String, dynamic>>('titlePage')),
+      allowWithoutReviews: allowWithoutReviews);
     value.validate();
     return value;
   }
@@ -184,14 +185,11 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
     description: book.intro, coverBytes: options.needsCover ? cover : null,
     includeCoverPage: options.cover, titlePage: options.titlePage,
     titlePageMetadata: {
-      if (book.category?.trim().isNotEmpty == true) '类型': book.category!,
-      if (book.category?.trim().isNotEmpty != true && book.tags.trim().isNotEmpty) '标签': book.tags,
-      if (book.publishedDate?.trim().isNotEmpty == true) '上架': book.publishedDate!,
-      if (book.wordsNum > 0 || book.publicationStatus?.trim().isNotEmpty == true)
-        '字数（全书）/ 状态': [
-          if (book.wordsNum > 0) book.wordsNum >= 10000 ? '${(book.wordsNum / 10000).toStringAsFixed(1)} 万字' : '${book.wordsNum} 字',
-          if (book.publicationStatus?.trim().isNotEmpty == true) book.publicationStatus!,
-        ].join(' / '),
+      book.category?.trim().isNotEmpty == true ? '类型' : '标签':
+        book.category?.trim().isNotEmpty == true ? book.category! : book.tags.trim().isEmpty ? '未知' : book.tags,
+      '上架': book.publishedDate?.trim().isNotEmpty == true ? book.publishedDate! : '未知',
+      '${book.wordsNum >= 10000 ? '万字' : '字数'} / ${book.publicationStatus?.trim().isNotEmpty == true ? book.publicationStatus! : '未知'}':
+        book.wordsNum <= 0 ? '未知' : book.wordsNum >= 10000 ? (book.wordsNum / 10000).toStringAsFixed(1) : '${book.wordsNum}',
     },
     infoFields: {'书名': book.title, '作者': book.author, '书籍 ID': book.bookId,
       '章节数': '${book.catalog.length}', if (book.wordsNum > 0) '字数': '${book.wordsNum}',
