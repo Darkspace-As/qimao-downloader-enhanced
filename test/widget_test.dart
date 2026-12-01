@@ -57,7 +57,7 @@ void main() {
       await tester.enterText(find.byType(TextField), 'my local sample');
       await tester.tap(find.text('工作台'));
       await tester.pumpAndSettle();
-      expect(find.text('阅读工作台'), findsOneWidget);
+      expect(find.text('辅助工具'), findsOneWidget);
       await tester.tap(find.text('任务'));
       await tester.pumpAndSettle();
       expect(find.text('当前任务'), findsOneWidget);
