@@ -258,13 +258,20 @@ void main() {
     expect(page, contains('images/cover.png'));
     final doc = XmlDocument.parse(page);
     expect(doc.rootElement.innerText, contains('阅读 原创 & 书 <测试>'));
-    for (final value in ['真实作者', '科幻', '2025.07.24', '273.0 万字', '连载', '自定义第一行', '自定义第二行']) {
+    for (final value in ['真实作者', '科幻', '2025.07.24', '273.0', '万字 / 连载', '自定义第一行', '自定义第二行']) {
       expect(doc.rootElement.innerText, contains(value));
     }
     final opf = XmlDocument.parse(read(zip, 'EPUB/package.opf'));
     final spine = opf.descendants.whereType<XmlElement>().where((e) => e.name.local == 'itemref')
       .map((e) => e.getAttribute('idref')).toList();
     expect(spine.take(3), ['title-page', 'cover-page', 'book-info']);
+    final firstRef = opf.descendants.whereType<XmlElement>().firstWhere((e) => e.name.local == 'itemref');
+    expect(firstRef.getAttribute('properties'), contains('rendition:layout-pre-paginated'));
+    expect(page, contains('width=600,height=1000'));
+    final style = read(zip, 'EPUB/styles/title-page.css');
+    expect(style, contains('display: table-cell'));
+    expect(style, isNot(contains('border-radius')));
+    expect(opf.descendants.whereType<XmlElement>().where((e) => e.name.local == 'itemref' && (e.getAttribute('properties') ?? '').contains('layout-pre-paginated')).length, 1);
     expect(read(zip, 'EPUB/nav.xhtml'), contains('title-page.xhtml'));
     expect(zip.files.where((f) => f.name == 'EPUB/images/cover.png').length, 1);
   });
@@ -279,7 +286,8 @@ void main() {
     final page = read(zip, 'EPUB/title-page.xhtml');
     expect(page, contains('title-page minimal'));
     expect(page, contains('images/cover.png'));
-    expect(page, isNot(contains('上架')));
+    expect(page, contains('上架'));
+    expect(page, contains('未知'));
     expect(page, isNot(contains('作者：')));
     expect(page, isNot(contains('个人电子书导出')));
     expect(zip.findFile('EPUB/cover.xhtml'), isNull);
