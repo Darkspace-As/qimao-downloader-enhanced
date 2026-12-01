@@ -41,6 +41,9 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     var customMarker = initial.customMarkerBase64;
     var illustrations = initial.illustrations;
     var preserveVolumes = initial.preserveVolumes;
+    var unvolumedMode = initial.unvolumedMode;
+    var chaptersPerVolume = initial.chaptersPerVolume;
+    var charactersPerVolume = initial.charactersPerVolume;
     final initialTitle = initial.titlePage;
     var titleLayout = initialTitle.layout;
     var titleEnabled = initialTitle.enabled;
@@ -196,6 +199,37 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('包含正文插图'),
             value: illustrations, onChanged: (v) => update(() => illustrations = v)),
           SwitchListTile(title: const Text('导出 EPUB 时保留卷目录分组'), value: preserveVolumes, onChanged: (v) => update(() => preserveVolumes = v)),
+          if (preserveVolumes) ...[
+            const Text('原书无分卷时'),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final item in UnvolumedBookMode.values)
+                ChoiceChip(label: Text(switch (item) {
+                  UnvolumedBookMode.body => '正文',
+                  UnvolumedBookMode.byChapters => '按章数分卷',
+                  UnvolumedBookMode.byCharacters => '按字数分卷',
+                  UnvolumedBookMode.flat => '不分组',
+                }), selected: unvolumedMode == item, onSelected: (_) => update(() => unvolumedMode = item)),
+            ]),
+            if (unvolumedMode == UnvolumedBookMode.byChapters) ...[
+              Text('每卷最多 $chaptersPerVolume 章'),
+              Wrap(spacing: 8, children: [for (final n in [20, 50, 100, 200, 500])
+                ChoiceChip(label: Text('$n 章'), selected: chaptersPerVolume == n,
+                  onSelected: (_) => update(() => chaptersPerVolume = n))]),
+              TextFormField(key: const ValueKey('chaptersPerVolume'), initialValue: '$chaptersPerVolume',
+                keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '自定义每卷章数（1–1000）'),
+                onChanged: (v) => update(() => chaptersPerVolume = int.tryParse(v) ?? 0)),
+            ],
+            if (unvolumedMode == UnvolumedBookMode.byCharacters) ...[
+              Text('每卷约 $charactersPerVolume 字（不拆章节，忽略空白）'),
+              Wrap(spacing: 8, children: [for (final n in [50000, 100000, 200000, 500000])
+                ChoiceChip(label: Text('${n ~/ 10000} 万字'), selected: charactersPerVolume == n,
+                  onSelected: (_) => update(() => charactersPerVolume = n))]),
+              TextFormField(key: const ValueKey('charactersPerVolume'), initialValue: '$charactersPerVolume',
+                keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '自定义每卷字数（1000–5000000）'),
+                onChanged: (v) => update(() => charactersPerVolume = int.tryParse(v) ?? 0)),
+            ],
+            const Text('已有原始卷目录的小说不重新分卷。'),
+          ],
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('包含封面'),
             value: cover, onChanged: (v) => update(() => cover = v)),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('收录书评'),
@@ -280,13 +314,14 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
           ],
         ])),
         bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: 
-          FilledButton(onPressed: picking || (marker == DownloadReviewMarker.customImage && customMarker == null) || (!settingsOnly && section == 'all' && !sourceAvailable && (bookReviews || paragraphReviews) && !allowWithoutReviews)
+          FilledButton(onPressed: picking || chaptersPerVolume < 1 || chaptersPerVolume > 1000 || charactersPerVolume < 1000 || charactersPerVolume > 5000000 || (marker == DownloadReviewMarker.customImage && customMarker == null) || (!settingsOnly && section == 'all' && !sourceAvailable && (bookReviews || paragraphReviews) && !allowWithoutReviews)
             ? null : () => Navigator.pop(context, DownloadEpubOptions(layout: layout,
               marker: marker, bookReviews: bookReviews, paragraphReviews: paragraphReviews,
               cover: cover, commentImages: commentImages, allowWithoutReviews: allowWithoutReviews,
               bookReviewLimit: bookReviewLimit, paragraphReviewLimit: paragraphReviewLimit, sort: sort,
               markerColor: markerColor, markerScale: markerScale, customMarkerBase64: customMarker,
-              illustrations: illustrations, preserveVolumes: preserveVolumes, titlePage: titleOptions(), customTypography: customConfig())),
+              illustrations: illustrations, preserveVolumes: preserveVolumes,
+              unvolumedMode: unvolumedMode, chaptersPerVolume: chaptersPerVolume, charactersPerVolume: charactersPerVolume, titlePage: titleOptions(), customTypography: customConfig())),
             child: Text(settingsOnly ? '保存默认设置' : '应用本次设置')),
         )),
       ))));
