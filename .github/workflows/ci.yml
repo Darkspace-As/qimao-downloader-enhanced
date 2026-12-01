@@ -19,6 +19,8 @@ jobs:
     name: Analyze and test
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      PUB_HOSTED_URL: https://pub.dev
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -27,10 +29,25 @@ jobs:
           flutter-version: '3.38.3'
       - name: Toolchain
         run: flutter --version
-      - name: Resolve locked dependencies
+      - name: Resolve dependencies for diagnostics
         id: deps
-        run: flutter pub get --enforce-lockfile
+        run: flutter pub get
+      - name: Check committed lockfile
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: |
+          git diff -- pubspec.lock
+          git diff --exit-code -- pubspec.lock
+          flutter pub get --enforce-lockfile
+      - name: Upload candidate lockfile for review
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-pubspec-lock
+          path: pubspec.lock
+          if-no-files-found: error
+          retention-days: 7
       - name: Static analysis
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: flutter analyze
       - name: Offline Flutter tests
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
