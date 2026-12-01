@@ -25,6 +25,18 @@ void main() {
     expect(await File(p.join(root.path, 'download-epub-settings-v1.json.tmp')).exists(), isFalse);
   });
 
+  test('review authorization is persistent, revocable, and independent of book options', () async {
+    expect(await DownloadSettings.loadReviewConsent(supportDirectory: root), isFalse);
+    await DownloadSettings.saveReviewConsent(true, supportDirectory: root);
+    expect(await DownloadSettings.loadReviewConsent(supportDirectory: root), isTrue);
+    await DownloadSettings.save(const DownloadEpubOptions(), supportDirectory: root);
+    expect(await DownloadSettings.loadReviewConsent(supportDirectory: root), isTrue);
+    await DownloadSettings.saveReviewConsent(false, supportDirectory: root);
+    expect(await DownloadSettings.loadReviewConsent(supportDirectory: root), isFalse);
+    await File(p.join(root.path, 'review-consent-v1.json')).writeAsString('broken');
+    expect(await DownloadSettings.loadReviewConsent(supportDirectory: root), isFalse);
+  });
+
   test('corrupt settings do not silently claim valid saved settings', () async {
     final file = File(p.join(root.path, 'download-epub-settings-v1.json'));
     await file.writeAsString('not JSON');
