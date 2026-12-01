@@ -58,6 +58,10 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     var cover = _epubOptions.cover;
     var commentImages = _epubOptions.commentImages;
     var allowWithoutReviews = false;
+    var bookReviewLimit = _epubOptions.bookReviewLimit;
+    var paragraphReviewLimit = _epubOptions.paragraphReviewLimit;
+    var sort = _epubOptions.sort;
+    final sourceAvailable = ref.read(downloadReviewSourceProvider) != null;
     return showDialog<DownloadEpubOptions>(context: context, builder: (context) =>
       StatefulBuilder(builder: (context, update) => AlertDialog(
         title: const Text('EPUB 下载设置'),
@@ -78,7 +82,17 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
             value: bookReviews, onChanged: (v) => update(() => bookReviews = v)),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('收录段评'),
             value: paragraphReviews, onChanged: (v) => update(() => paragraphReviews = v)),
+          if (bookReviews) ...[
+            const Text('最大书评数量'),
+            Wrap(spacing: 8, children: [for (final n in [10, 20, 50, 100])
+              ChoiceChip(label: Text('$n 条'), selected: bookReviewLimit == n,
+                onSelected: (_) => update(() => bookReviewLimit = n))]),
+          ],
           if (paragraphReviews) ...[
+            const Text('每段最大评论数'),
+            Wrap(spacing: 8, children: [for (final n in [1, 3, 5, 10, 20])
+              ChoiceChip(label: Text('$n 条'), selected: paragraphReviewLimit == n,
+                onSelected: (_) => update(() => paragraphReviewLimit = n))]),
             const Text('段评气泡样式'),
             Wrap(spacing: 8, children: [
               for (final item in DownloadReviewMarker.values)
@@ -92,9 +106,14 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
             ]),
           ],
           if (bookReviews || paragraphReviews) ...[
+            const Text('评论排序'),
+            Wrap(spacing: 8, children: [for (final item in ReviewSort.values)
+              ChoiceChip(label: Text(switch (item) {
+                ReviewSort.original => '原始顺序', ReviewSort.hot => '热度', ReviewSort.newest => '最新',
+              }), selected: sort == item, onSelected: (_) => update(() => sort = item))]),
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('内嵌评论图片'),
               value: commentImages, onChanged: (v) => update(() => commentImages = v)),
-            const Text('当前没有已验证授权的在线评论来源；图片仅能随合法来源的数据内嵌。'),
+            if (!sourceAvailable) const Text('当前没有已验证授权的在线评论来源；图片仅能随合法来源的数据内嵌。'),
             CheckboxListTile(contentPadding: EdgeInsets.zero,
               title: const Text('允许评论不可用时仅生成可用内容（标记为部分完成）'),
               value: allowWithoutReviews, onChanged: (v) => update(() => allowWithoutReviews = v ?? false)),
@@ -102,10 +121,11 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
         ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-          FilledButton(onPressed: (bookReviews || paragraphReviews) && !allowWithoutReviews
+          FilledButton(onPressed: !sourceAvailable && (bookReviews || paragraphReviews) && !allowWithoutReviews
             ? null : () => Navigator.pop(context, DownloadEpubOptions(layout: layout,
               marker: marker, bookReviews: bookReviews, paragraphReviews: paragraphReviews,
-              cover: cover, commentImages: commentImages, allowWithoutReviews: allowWithoutReviews)),
+              cover: cover, commentImages: commentImages, allowWithoutReviews: allowWithoutReviews,
+              bookReviewLimit: bookReviewLimit, paragraphReviewLimit: paragraphReviewLimit, sort: sort)),
             child: const Text('确认下载')),
         ],
       )));
