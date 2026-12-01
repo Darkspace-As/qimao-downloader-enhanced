@@ -352,7 +352,7 @@ a { text-decoration: none; }
     XmlElement paragraph(String text, String css) {
       _validateXml(text, 'title page');
       final max = switch (css) {
-        'meta-value' => 25, 'platform-label' => 28, 'author' => 35,
+        'meta-value' => 20, 'platform-label' => 28, 'author' => 35,
         'message-text' => 100, 'signature' => 40, 'footer-line' => 52, _ => 48,
       };
       return _element('p', {'class': css}, [XmlText(fit(text, max))]);
@@ -368,10 +368,12 @@ a { text-decoration: none; }
         paragraph(book.author, 'author'),
         if (options.showMetadata && fields.isNotEmpty)
           _element('div', {'class': 'metadata'}, [
-            for (final field in fields)
-              _element('div', {'class': 'meta-cell'}, [
-                paragraph(field.value, 'meta-value'), paragraph(field.key, 'meta-label'),
-              ]),
+            _element('div', {'class': 'meta-row'}, [
+              for (final field in fields) _element('div', {'class': 'meta-cell'}, [paragraph(field.value, 'meta-value')]),
+            ]),
+            _element('div', {'class': 'meta-row'}, [
+              for (final field in fields) _element('div', {'class': 'meta-cell'}, [paragraph(field.key, 'meta-label')]),
+            ]),
           ]),
         if (options.showMessage && (options.message.trim().isNotEmpty || options.signature.trim().isNotEmpty))
           _element('div', {'class': 'message'}, [
@@ -401,8 +403,9 @@ body { font-family: sans-serif; color: #292929; background: #fafafa; font-size: 
 .title-page h1 { position: absolute; top: 350px; left: 48px; width: 504px; font-size: 27px; font-weight: normal; line-height: 1.25; margin: 0; overflow-wrap: break-word; }
 .author { position: absolute; top: 420px; left: 48px; width: 504px; font-size: 17px; }
 .metadata { position: absolute; top: 485px; left: 36px; width: 528px; display: table; table-layout: fixed; }
-.meta-cell { display: table-cell; vertical-align: top; padding: 0 7px; }
-.meta-value { font-size: 17px; line-height: 1.25; }
+.meta-row { display: table-row; }
+.meta-cell { display: table-cell; vertical-align: middle; padding: 0 7px; }
+.meta-value { font-size: 15px; line-height: 1.25; }
 .meta-label { color: #777; font-size: 12px; margin-top: 7px !important; }
 .message { position: absolute; top: 620px; left: 75px; width: 450px; border-top: 1px dashed #aaa; border-bottom: 1px dashed #aaa; padding: 14px 0; font-size: 18px; }
 .message-text { text-align: left; }
