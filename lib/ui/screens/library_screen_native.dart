@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -73,7 +74,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     });
   }
 
-  Future<List<int>?> _pick(List<String> extensions, int limit) async {
+  Future<Uint8List?> _pick(List<String> extensions, int limit) async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom, allowedExtensions: extensions, withData: false,
     );
