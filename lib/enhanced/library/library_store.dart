@@ -13,6 +13,7 @@ const librarySourceLimit = 10 * 1024 * 1024;
 const libraryCoverLimit = 512 * 1024;
 const libraryReviewLimit = 5 * 1024 * 1024;
 const libraryReviewCountLimit = 10000;
+const libraryBackupLimit = 50 * 1024 * 1024;
 const _chunkSize = 64 * 1024;
 
 class LibraryBook {
@@ -152,7 +153,7 @@ class LibraryStore {
 
   /// Duplicate IDs are rejected, never silently replaced. The caller owns the
   /// input or has permission to use it. Preserve the exact UTF-8 JSON.
-  Future<LibraryBook> importSource(String source) async {
+  static (Map<String, Object?>, Uint8List) _prepareSource(String source) {
     final bytes = Uint8List.fromList(utf8.encode(source));
     if (bytes.length > librarySourceLimit) throw const FormatException('正文超过 10 MB');
     final body = ReviewToolsBody.parse(source);
@@ -176,22 +177,31 @@ class LibraryStore {
       'imported_at': DateTime.now().millisecondsSinceEpoch,
       'favorite': 0, 'tags': '[]', 'category': '',
     };
+    return (row, bytes);
+  }
+
+  static Future<void> _insertSource(Transaction txn, Map<String, Object?> row, Uint8List bytes) async {
+    final id = row['id'] as String;
+    await txn.insert('books', row);
+    final batch = txn.batch();
+    for (var offset = 0; offset < bytes.length; offset += _chunkSize) {
+      final end = (offset + _chunkSize).clamp(0, bytes.length).toInt();
+      batch.insert('source_chunks', {'book_id': id, 'position': offset ~/ _chunkSize,
+        'bytes': Uint8List.sublistView(bytes, offset, end)});
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<LibraryBook> importSource(String source) async {
+    final (row, bytes) = _prepareSource(source);
+    final id = row['id'] as String;
     await _db.transaction((txn) async {
-      if ((await txn.query('books', columns: ['id'], where: 'id = ?', whereArgs: [body.bookId])).isNotEmpty) {
+      if ((await txn.query('books', columns: ['id'], where: 'id = ?', whereArgs: [id])).isNotEmpty) {
         throw StateError('相同书籍 ID 已存在，原书及收藏不会被覆盖');
       }
-      await txn.insert('books', row);
-      final batch = txn.batch();
-      for (var offset = 0; offset < bytes.length; offset += _chunkSize) {
-        final end = (offset + _chunkSize).clamp(0, bytes.length).toInt();
-        batch.insert('source_chunks', {
-          'book_id': body.bookId, 'position': offset ~/ _chunkSize,
-          'bytes': Uint8List.sublistView(bytes, offset, end),
-        });
-      }
-      await batch.commit(noResult: true);
+      await _insertSource(txn, row, bytes);
     });
-    return get(body.bookId);
+    return get(id);
   }
 
   Future<String> readSource(String id) async {
@@ -314,6 +324,125 @@ class LibraryStore {
 
   Future<void> clearReviews(String id) async {
     await _db.delete('book_reviews', where: 'book_id = ?', whereArgs: [id]);
+  }
+
+
+  /// Portable library-only backup. Original source text is included verbatim.
+  /// Export from the library page while no other operation is modifying it.
+  Future<Uint8List> backup({String? bookId}) async {
+    final books = bookId == null ? await list() : [await get(bookId)];
+    final records = <Map<String, dynamic>>[];
+    var size = 0;
+    for (final book in books) {
+      final source = await readSource(book.id);
+      final reviews = await readReviews(book.id);
+      final progress = await readProgress(book.id);
+      final record = <String, dynamic>{
+        'source': source, 'sha256': book.sourceHash,
+        'favorite': book.favorite, 'tags': book.tags, 'category': book.category,
+        'importedAt': book.importedAt.millisecondsSinceEpoch,
+        'lastOpened': book.lastOpened?.millisecondsSinceEpoch,
+        'cover': book.cover == null ? null : base64Encode(book.cover!),
+        'reviews': reviews.map((r) => r.toJson()).toList(),
+        'progress': progress?.toJson(),
+      };
+      size += utf8.encode(jsonEncode(record)).length + 1;
+      if (size > libraryBackupLimit - 256) {
+        throw const FormatException('整库备份超过 50 MB，请分书备份');
+      }
+      records.add(record);
+    }
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode({
+      'format': 'qimao-library', 'version': 1, 'books': records,
+    })));
+    if (bytes.length > libraryBackupLimit) throw const FormatException('备份过大');
+    return bytes;
+  }
+
+  /// Validate all rows before a single restore transaction. Existing books
+  /// are skipped, never overwritten; malformed input rolls back the batch.
+  Future<({int restored, int skipped})> restoreBackup(Uint8List bytes) async {
+    if (bytes.length > libraryBackupLimit) throw const FormatException('备份超过 50 MB');
+    final root = jsonDecode(utf8.decode(bytes));
+    if (root is! Map<String, dynamic> || root['format'] != 'qimao-library' ||
+        root['version'] != 1 || root['books'] is! List) {
+      throw const FormatException('不支持的书库备份格式');
+    }
+    final prepared = <(Map<String, Object?>, Uint8List, List<String>, ReadingState?)>[];
+    final ids = <String>{};
+    for (final item in root['books'] as List) {
+      if (item is! Map<String, dynamic>) throw const FormatException('备份记录无效');
+      final (row, source) = _prepareSource(item['source'] as String);
+      final id = row['id'] as String;
+      if (!ids.add(id) || row['source_hash'] != item['sha256']) {
+        throw const FormatException('备份重复书籍 ID 或正文校验失败');
+      }
+      final category = item['category'];
+      final tags = item['tags'];
+      final favorite = item['favorite'];
+      final imported = item['importedAt'];
+      final opened = item['lastOpened'];
+      if (category is! String || category.length > 64 || tags is! List ||
+          tags.length > 20 || tags.any((tag) => tag is! String || tag.trim().isEmpty || tag.length > 48) ||
+          favorite is! bool || imported is! int || imported < 0 || imported > 8640000000000000 ||
+          (opened != null && (opened is! int || opened < 0 || opened > 8640000000000000))) {
+        throw const FormatException('备份书籍元数据无效');
+      }
+      final rawCover = item['cover'];
+      final cover = rawCover == null ? null : base64Decode(rawCover as String);
+      if (cover != null && (cover.length < 8 || cover.length > libraryCoverLimit ||
+          base64Encode(cover.sublist(0, 8)) != 'iVBORw0KGgo=')) {
+        throw const FormatException('备份封面无效');
+      }
+      final rawReviews = item['reviews'];
+      if (rawReviews is! List || rawReviews.length > libraryReviewCountLimit) {
+        throw const FormatException('备份评论无效');
+      }
+      final reviews = <String>[];
+      var reviewBytes = 0;
+      for (final value in rawReviews) {
+        final review = Review.fromJson(value as Map<String, dynamic>);
+        if (review.bookId != id) throw const FormatException('备份评论所属书籍不一致');
+        final payload = jsonEncode(review.toJson());
+        final length = utf8.encode(payload).length;
+        reviewBytes += length;
+        if (length > 64 * 1024 || reviewBytes > libraryReviewLimit) {
+          throw const FormatException('备份评论超过限制');
+        }
+        reviews.add(payload);
+      }
+      final rawProgress = item['progress'];
+      final progress = rawProgress == null ? null : ReadingState.fromJson(rawProgress as Map<String, dynamic>);
+      final body = ReviewToolsBody.parse(item['source'] as String);
+      if (progress != null && (!body.chapters.containsKey(progress.chapterId) ||
+          progress.bookmarks.keys.any((key) => !body.chapters.containsKey(key)))) {
+        throw const FormatException('备份阅读章节不存在');
+      }
+      row.addAll({'category': category, 'tags': jsonEncode(tags), 'favorite': favorite ? 1 : 0,
+        'imported_at': imported, 'last_opened': opened, 'cover': cover});
+      prepared.add((row, source, reviews, progress));
+    }
+    return _db.transaction((txn) async {
+      var restored = 0, skipped = 0;
+      for (final (row, source, reviews, progress) in prepared) {
+        final id = row['id'] as String;
+        if ((await txn.query('books', columns: ['id'], where: 'id = ?', whereArgs: [id])).isNotEmpty) {
+          skipped++;
+          continue;
+        }
+        await _insertSource(txn, row, source);
+        final batch = txn.batch();
+        for (var i = 0; i < reviews.length; i++) {
+          batch.insert('book_reviews', {'book_id': id, 'position': i, 'payload': reviews[i]});
+        }
+        if (progress != null) {
+          batch.insert('reading_state', {'book_id': id, 'payload': jsonEncode(progress.toJson())});
+        }
+        await batch.commit(noResult: true);
+        restored++;
+      }
+      return (restored: restored, skipped: skipped);
+    });
   }
 
   Future<void> remove(String id) async {
