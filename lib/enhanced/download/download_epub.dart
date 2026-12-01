@@ -198,7 +198,7 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   final titleMetadata = downloadTitleMetadata(book, options.titlePage);
   final epub = EpubBook(identifier: book.bookId, title: book.title, author: book.author,
     description: book.intro, coverBytes: options.needsCover ? cover : null,
-    includeCoverPage: options.cover, titlePage: options.titlePage,
+    includeCoverPage: options.cover, titlePage: options.titlePage, groupVolumes: options.preserveVolumes,
     titlePageMetadata: titleMetadata,
     infoFields: {'书名': book.title, '作者': book.author, '书籍 ID': book.bookId,
       '章节数': '${book.catalog.length}', if (book.wordsNum > 0) '字数': '${book.wordsNum}',
@@ -207,7 +207,7 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
       '连载状态': book.publicationStatus?.trim().isNotEmpty == true ? book.publicationStatus! : '未知',
       if (book.tags.trim().isNotEmpty) '标签': book.tags},
     chapters: book.catalog.map((c) => EpubChapter(id: c.id, title: c.title,
-      content: chapters[c.id]!, volume: options.preserveVolumes ? c.volume : null,
+      content: chapters[c.id]!, volume: c.volume,
       illustrations: options.illustrations ? chapterImages[c.id] ?? const [] : const [])).toList());
   final css = '''${Epub3Exporter.stylesheet}${config.toCss()}
 h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
