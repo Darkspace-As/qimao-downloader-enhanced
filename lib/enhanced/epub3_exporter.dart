@@ -210,7 +210,7 @@ a { text-decoration: none; }
       if (newVolume) {
         volumeList = _element('ol', {});
         links.add(_element('li', {}, [
-          _element('a', {'href': href}, [XmlText(group!)]), volumeList!,
+          _element('a', {'href': href}, [XmlText(group)]), volumeList,
         ]));
       }
       final link = _element('li', {}, [
@@ -248,7 +248,7 @@ a { text-decoration: none; }
       addText('EPUB/$href', _page(book, title, [
         _element('section', {'class': 'chapter'}, [
           if (config.showVolumeTitle && newVolume)
-            _element('h2', {'class': 'volume-title'}, [XmlText(group!)]),
+            _element('h2', {'class': 'volume-title'}, [XmlText(group)]),
           _element('h1', {}, [XmlText(title)]),
           if (config.showUpdated && chapter.updated != null)
             _element('p', {'class': 'updated'}, [
@@ -299,7 +299,7 @@ a { text-decoration: none; }
   static XmlElement _item(String id, String href, String media,
       [String? properties]) => _element('item', {
         'id': id, 'href': href, 'media-type': media,
-        if (properties != null) 'properties': properties,
+        'properties': ?properties,
       });
 
   static String _document(XmlElement root) => XmlDocument([
@@ -344,7 +344,9 @@ a { text-decoration: none; }
       return 'png';
     }
     if (bytes.length >= 3 && bytes[0] == 0xff &&
-        bytes[1] == 0xd8 && bytes[2] == 0xff) return 'jpg';
+        bytes[1] == 0xd8 && bytes[2] == 0xff) {
+      return 'jpg';
+    }
     return null;
   }
 }
