@@ -6,6 +6,7 @@ import '../models/book.dart';
 import '../core/book_downloader.dart';
 import '../enhanced/download/download_epub.dart';
 import '../enhanced/download/download_history.dart';
+import '../enhanced/download/download_settings.dart';
 import '../enhanced/download/qimao_review_data.dart';
 import '../enhanced/download/qimao_review_client.dart';
 import '../enhanced/download/qimao_review_collector.dart';
@@ -32,27 +33,35 @@ class BookState {
 
 class BookNotifier extends StateNotifier<BookState> {
   final ApiClient _apiClient;
-  BookNotifier(this._apiClient) : super(BookState());
+  BookNotifier(this._apiClient, {this.onBookLoaded}) : super(BookState());
+  final Future<void> Function(Book)? onBookLoaded;
+  int _generation = 0;
 
   Future<void> fetchBook(String bookId) async {
+    final generation = ++_generation;
     state = BookState(isLoading: true);
     try {
       final bookInfo = await _apiClient.fetchBookInfo(bookId);
       final chapters = await _apiClient.fetchChapterList(bookId);
       final fullBook = bookInfo.copyWith(catalog: chapters);
+      if (!mounted || generation != _generation) return;
       state = BookState(book: fullBook);
+      // Review lookup is independent of successful book search.
+      try { await onBookLoaded?.call(fullBook); } catch (_) { /* provider reports review failure */ }
     } catch (e) {
-      state = BookState(error: e.toString());
+      if (mounted && generation == _generation) state = BookState(error: e.toString());
     }
   }
 
   void clear() {
+    _generation++;
     state = BookState();
   }
 }
 
 final bookProvider = StateNotifierProvider<BookNotifier, BookState>((ref) {
-  return BookNotifier(ref.watch(apiClientProvider));
+  return BookNotifier(ref.watch(apiClientProvider), onBookLoaded: (book) =>
+    ref.read(autoBookReviewLoaderProvider)(book));
 });
 
 
@@ -211,6 +220,48 @@ final downloadReviewSourceProvider = Provider<DownloadReviewSource?>((ref) => nu
 
 // Imported or explicitly retrieved response data stays in this app session.
 final qimaoReviewSessionsProvider = StateProvider<Map<String, QimaoReviewSession>>((ref) => const {});
+
+// Native consent is stored separately from EPUB defaults, and can be revoked.
+final reviewConsentProvider = FutureProvider<bool>((ref) => DownloadSettings.loadReviewConsent());
+final autoReviewStatusProvider = StateProvider<Map<String, String>>((ref) => const {});
+final autoBookReviewLoaderProvider = Provider<Future<void> Function(Book)>((ref) {
+  final fetched = <String, DateTime>{};
+  final pending = <String>{};
+  return (book) async {
+    if (!await ref.read(reviewConsentProvider.future)) return;
+    if (ref.read(downloadProvider).isDownloading) return;
+    final id = book.bookId;
+    final previous = fetched[id];
+    if (pending.contains(id) || (previous != null &&
+        DateTime.now().difference(previous) < const Duration(minutes: 10))) return;
+    // Only selected books are loaded, not every search result.
+    if (pending.isNotEmpty) return;
+    pending.add(id);
+    final status = ref.read(autoReviewStatusProvider.notifier);
+    void setStatus(String message) {
+      final entries = Map<String, String>.of(status.state)..remove(id);
+      entries[id] = message;
+      if (entries.length > 32) entries.remove(entries.keys.first);
+      status.state = entries;
+    }
+    setStatus('正在自动加载评分与书评');
+    try {
+      final response = await QimaoReviewClient().fetchBook(id);
+      if (!await ref.read(reviewConsentProvider.future)) return;
+      final data = QimaoReviewImport.book(id, response);
+      final provider = ref.read(qimaoReviewSessionsProvider.notifier);
+      final entries = Map<String, QimaoReviewSession>.of(provider.state);
+      entries[id] = (entries[id] ?? const QimaoReviewSession()).withBook(data);
+      provider.state = entries;
+      fetched.remove(id);
+      fetched[id] = DateTime.now();
+      if (fetched.length > 32) fetched.remove(fetched.keys.first);
+      setStatus('已自动加载 ${data.reviews.length} 条书评');
+    } catch (_) {
+      setStatus('评价来源暂不可用，正文搜索不受影响');
+    } finally { pending.remove(id); }
+  };
+});
 
 // Keep the collector stable across task state updates, with an in-memory cache.
 final qimaoCollectorProvider = Provider<QimaoReviewCollector>((ref) {
