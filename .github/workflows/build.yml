@@ -268,10 +268,10 @@ jobs:
         with:
           name: linux-build-arm64
           path: build/linux/arm64/release/bundle/ # Arm64 的输出路径
-  # One explicitly requested RC2 release; never publish from fork PRs,
+  # One explicitly requested RC3 release; never publish from fork PRs,
   # other branches, other PRs, failed validation or failed iOS packaging.
-  publish_rc2:
-    name: Publish v3.0.0-rc.2 unsigned IPA
+  publish_rc3:
+    name: Publish v3.0.0-rc.3 unsigned IPA
     needs: [validation, build_ios]
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 1 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dev/v1.1.1-stabilization' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' }}
     runs-on: ubuntu-latest
@@ -290,7 +290,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -eu
-          tag=v3.0.0-rc.2
+          tag=v3.0.0-rc.3
           cd release-assets
           sha256sum -c SHA256SUMS
           python3 - <<'PY'
@@ -316,15 +316,15 @@ jobs:
             exit 1
           fi
           cat > notes.md <<'EOF'
-          ## EPUB First · UI 重构候选版
-          - 单页固定版式扉页，缩小字号及三栏元信息，缺失日期显示未知。
-          - 独立书籍设置与可视化气泡预览，任务管理移入工作台。
-          - 默认下载配置、本书资料、历史筛选、打开、另存与独立删除。
+          ## EPUB First · 真机体验修正版
+          - 600×1300 长屏单页扉页，白底，平台名称与三栏资料加重，减少上下留白。
+          - 扉页标签多选、自定义及按书籍保存；全屏扉页预览。
+          - 正文四种排版预设实时示例；下载任务分区折叠、固定确认按钮。
           - 自动化测试、EPUBCheck、iOS 编译及 IPA 封装必须通过后才能发布。
           
           **预发行版：** IPA 未签名，需自行合法签名安装；尚未进行本版真机验收。混合固定版式依赖阅读器支持，真实在线书评、段评与插图来源尚未接通。版本标签为候选发行编号，包内版本以 manifest.json 为准。
           EOF
           gh release create "$tag" qimao-ios-unsigned.ipa SHA256SUMS manifest.json \
             --repo "$GH_REPO" --target "$HEAD_SHA" --prerelease --latest=false \
-            --title "v3.0.0-rc.2 | EPUB First · UI 优化版" --notes-file notes.md
+            --title "v3.0.0-rc.3 | EPUB First · 真机体验修正版" --notes-file notes.md
           gh release view "$tag" --repo "$GH_REPO" --json url,isPrerelease,assets
