@@ -187,8 +187,11 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
       if (book.category?.trim().isNotEmpty == true) '类型': book.category!,
       if (book.category?.trim().isNotEmpty != true && book.tags.trim().isNotEmpty) '标签': book.tags,
       if (book.publishedDate?.trim().isNotEmpty == true) '上架': book.publishedDate!,
-      if (book.wordsNum > 0) '字数（全书）': book.wordsNum >= 10000 ? '${(book.wordsNum / 10000).toStringAsFixed(1)} 万字' : '${book.wordsNum} 字',
-      if (book.publicationStatus?.trim().isNotEmpty == true) '状态': book.publicationStatus!,
+      if (book.wordsNum > 0 || book.publicationStatus?.trim().isNotEmpty == true)
+        '字数（全书）/ 状态': [
+          if (book.wordsNum > 0) book.wordsNum >= 10000 ? '${(book.wordsNum / 10000).toStringAsFixed(1)} 万字' : '${book.wordsNum} 字',
+          if (book.publicationStatus?.trim().isNotEmpty == true) book.publicationStatus!,
+        ].join(' / '),
     },
     infoFields: {'书名': book.title, '作者': book.author, '书籍 ID': book.bookId,
       '章节数': '${book.catalog.length}', if (book.wordsNum > 0) '字数': '${book.wordsNum}',
