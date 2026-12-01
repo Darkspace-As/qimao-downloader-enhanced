@@ -1,5 +1,6 @@
 // lib/core/book_downloader.dart
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -91,7 +92,7 @@ class BookDownloader {
       return fileData;
     } catch (e) {
       onStatusUpdate('下载失败: $e');
-      print('Web download failed: $e');
+      developer.log('Web download failed: $e');
       rethrow;
     }
   }
@@ -190,7 +191,7 @@ class BookDownloader {
     } catch (e) {
       onStatusUpdate('下载失败: $e');
       // 如果需要，可以在这里添加更详细的日志记录
-      print('Download failed: $e');
+      developer.log('Download failed: $e');
       rethrow;
     } finally {
       // 确保临时文件夹最后一定会被清理
@@ -286,7 +287,7 @@ class BookDownloader {
           epubBuilder.setCoverImage(imageData);
         }
       } catch (e) {
-        print('下载封面失败: $e');
+        developer.log('下载封面失败: $e');
       }
     }
 
@@ -323,7 +324,7 @@ class BookDownloader {
       );
       return response.data;
     } catch (e) {
-      print('Failed to download cover image: $e');
+      developer.log('Failed to download cover image: $e');
       return null;
     }
   }
