@@ -93,4 +93,12 @@ void main() {
     await DownloadSettings.saveBookMetadata('one', {'category': ''}, supportDirectory: root);
     expect(await DownloadSettings.loadBookMetadata('one', supportDirectory: root), isEmpty);
   });
+
+  test('selected tags persist independently for multiple books', () async {
+    await DownloadSettings.saveBookMetadata('one', {'titleTags': '["科幻","脑洞"]'}, supportDirectory: root);
+    await DownloadSettings.saveBookMetadata('two', {'titleTags': '["恐怖"]'}, supportDirectory: root);
+    expect((await DownloadSettings.loadBookMetadata('one', supportDirectory: root))['titleTags'], '["科幻","脑洞"]');
+    expect((await DownloadSettings.loadBookMetadata('two', supportDirectory: root))['titleTags'], '["恐怖"]');
+    expect(await DownloadSettings.loadBookMetadata('three', supportDirectory: root), isEmpty);
+  });
 }
