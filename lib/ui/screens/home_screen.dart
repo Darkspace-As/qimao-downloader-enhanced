@@ -41,6 +41,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   final searchController = TextEditingController();
   final _detailKey = GlobalKey();
   int _page = 0;
+  bool _savingReviewConsent = false;
 
   @override
   void dispose() {
@@ -287,7 +288,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           SwitchListTile(title: const Text('授权访问并自动加载评论'),
             subtitle: const Text('仅在拥有合法访问与使用权时开启。开启后选中书籍自动读取评分与首批书评，下载时按收录设置匹配段评；可随时关闭。'),
             value: consent.asData?.value ?? false,
-            onChanged: consent.isLoading ? null : (value) async {
+            onChanged: consent.isLoading || _savingReviewConsent ? null : (value) async {
+              setState(() => _savingReviewConsent = true);
               try {
                 await DownloadSettings.saveReviewConsent(value);
                 if (!mounted) return;
@@ -300,6 +302,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 }
               } catch (_) {
                 if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('授权设置保存失败')));
+              } finally {
+                if (mounted) setState(() => _savingReviewConsent = false);
               }
             }),
           if (consent.hasError) const ListTile(title: Text('无法读取授权设置，自动访问已禁用')),
