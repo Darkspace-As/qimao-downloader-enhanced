@@ -5,6 +5,7 @@ class DownloadHistory {
   static Future<String?> existingPath(String id) async => null;
   static Future<void> removeRecord(String id) async => throw UnsupportedError('Web history unavailable');
   static Future<void> deleteOutput(String id) async => throw UnsupportedError('Web history unavailable');
+  static Future<void> deleteOutputAndRecord(String id) async => throw UnsupportedError('Web history unavailable');
   static Future<String?> outputModified(String path) async => null;
   static Future<int?> outputBytes(String path) async => null;
 }
