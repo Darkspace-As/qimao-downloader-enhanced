@@ -212,7 +212,7 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
       '上架日期': book.publishedDate?.trim().isNotEmpty == true ? book.publishedDate! : '未知',
       '连载状态': book.publicationStatus?.trim().isNotEmpty == true ? book.publicationStatus! : '未知',
       if (book.tags.trim().isNotEmpty) '标签': book.tags,
-      for (final key in ['评分', '评价人数', '评价评论数', '好评率（来源值）'])
+      for (final key in ['评分', '评价人数', '评价评论数', '好评率（来源值）', '中评率（来源值）', '差评率（来源值）'])
         if (reviews.evaluationFields[key] != null) key: reviews.evaluationFields[key]!},
     chapters: book.catalog.map((c) => EpubChapter(id: c.id, title: c.title,
       content: chapters[c.id]!, volume: c.volume,
