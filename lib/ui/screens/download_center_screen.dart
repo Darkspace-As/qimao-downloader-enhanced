@@ -1,0 +1,221 @@
+import 'dart:io' show File, Platform, FileSystemEntity, FileSystemEntityType;
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:open_file/open_file.dart';
+import 'package:path/path.dart' as p;
+import '../../enhanced/download/download_history.dart';
+import '../../providers/book_provider.dart';
+import 'offline_task_panel.dart';
+
+class DownloadCenterScreen extends ConsumerStatefulWidget {
+  const DownloadCenterScreen({super.key});
+  @override
+  ConsumerState<DownloadCenterScreen> createState() => _DownloadCenterScreenState();
+}
+
+class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
+  Future<List<Map<String, dynamic>>>? _history;
+  final _selected = <String>{};
+  bool _selecting = false;
+  bool _busy = false;
+  bool _wasDownloading = false;
+  String _filter = 'all';
+  String _query = '';
+
+  Future<List<Map<String, dynamic>>> _load() async {
+    final records = await ref.read(downloadHistoryLoaderProvider)();
+    return Future.wait(records.map((record) async {
+      final id = record['recordId'];
+      String? path;
+      if (id is String) {
+        try { path = await DownloadHistory.existingPath(id); } catch (_) {}
+      }
+      return {...record, 'existingPath': path};
+    }));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (!kIsWeb) _history = _load();
+  }
+
+  void _refresh() {
+    if (!mounted) return;
+    setState(() { _history = kIsWeb ? null : _load(); });
+  }
+
+  void _notify(String text) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<bool> _confirm(String title, String detail) async =>
+    await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: Text(title), content: Text(detail), actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('确认')),
+      ])) ?? false;
+
+  Future<void> _remove(List<String> ids, {required bool fileOnly, bool both = false}) async {
+    if (_busy || ids.isEmpty || ref.read(downloadProvider).isDownloading) return;
+    final confirmed = await _confirm(both ? '同时删除文件与记录？' : fileOnly ? '删除下载文件？' : '删除历史记录？',
+      both ? '永久删除所选文件与历史记录。文件校验或删除失败时保留该条记录。' : fileOnly ? '删除所选已校验的 EPUB / TXT 文件，保留历史记录。旧记录或已变化文件不会自动删除。' : '只删除所选历史记录，不会删除实际文件。');
+    if (!mounted || !confirmed || _busy || ref.read(downloadProvider).isDownloading) return;
+    setState(() => _busy = true);
+    var succeeded = 0;
+    final errors = <String>[];
+    for (final id in ids) {
+      try {
+        if (both) { await DownloadHistory.deleteOutputAndRecord(id); }
+        else if (fileOnly) { await DownloadHistory.deleteOutput(id); }
+        else { await DownloadHistory.removeRecord(id); }
+        succeeded++;
+      } catch (e) { errors.add(e.toString()); }
+    }
+    if (!mounted) return;
+    setState(() { _busy = false; _selecting = false; _selected.clear(); });
+    _refresh();
+    _notify('成功 $succeeded 项${errors.isEmpty ? "" : "；失败 ${errors.length} 项：${errors.first}"}');
+  }
+
+  Future<void> _export(String id) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final source = await DownloadHistory.existingPath(id);
+      if (source == null) throw StateError('原文件不存在或已变化');
+      final file = File(source);
+      if (await file.length() > 100 * 1024 * 1024) throw StateError('文件超过 100 MiB，请从文件 App 中复制');
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      final target = await FilePicker.platform.saveFile(dialogTitle: '另存电子书副本',
+        fileName: p.basename(source), type: FileType.custom,
+        allowedExtensions: [p.extension(source).substring(1)], bytes: bytes);
+      if (target == null) return;
+      if (!Platform.isIOS && !Platform.isAndroid) {
+        if (p.normalize(p.absolute(target)) == p.normalize(p.absolute(source))) {
+          throw StateError('请选择不同的保存路径');
+        }
+        if (await FileSystemEntity.type(target, followLinks: false) != FileSystemEntityType.notFound) {
+          throw StateError('目标文件已存在，请选择新文件名');
+        }
+        await File(target).writeAsBytes(bytes, flush: true);
+      }
+      _notify('已另存副本');
+    } catch (e) { _notify('另存失败：$e'); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  Future<void> _open(String id) async {
+    try {
+      final path = await DownloadHistory.existingPath(id);
+      if (path == null) { _notify('文件不存在或已变化'); _refresh(); return; }
+      await OpenFile.open(path);
+    } catch (e) { _notify('打开失败：$e'); }
+  }
+
+  Widget _historyCard(Map<String, dynamic> record, bool active) {
+    final id = record['recordId'];
+    final exists = record['existingPath'] != null;
+    final status = record['status'] == '进行中' && !active ? '中断或未确认' : record['status']?.toString() ?? '未知';
+    final manageable = id is String && !active && !_busy;
+    final fileKind = ['epub', 'singleTxt'].contains(record['format']);
+    final details = [
+      record['format']?.toString().toUpperCase() ?? '',
+      if (record['requestedChapters'] != null) '${record['completedChapters'] ?? '?'} / ${record['requestedChapters']} 章',
+      if (record['bytes'] is num) '${((record['bytes'] as num) / 1024 / 1024).toStringAsFixed(2)} MB',
+      if (record['startedAt'] is String) (DateTime.tryParse(record['startedAt'] as String)?.toLocal().toString().split('.').first ?? ''),
+    ].where((v) => v.isNotEmpty).join(' · ');
+    return Card(child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      leading: _selecting && id is String
+        ? Checkbox(value: _selected.contains(id), onChanged: manageable ? (v) => setState(() {
+          if (v == true) { _selected.add(id); } else { _selected.remove(id); }
+        }) : null)
+        : Icon(exists ? Icons.description_outlined : Icons.history, color: Theme.of(context).colorScheme.primary),
+      title: Text(record['title']?.toString() ?? '未命名', maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('$status · ${fileKind ? exists ? "文件存在" : "文件缺失或未校验" : "不支持目录文件操作"}'),
+        if (details.isNotEmpty) Text(details, style: Theme.of(context).textTheme.bodySmall),
+      ]),
+      onTap: _selecting || id is! String || !exists ? null : () => _open(id),
+      trailing: !_selecting && id is String ? PopupMenuButton<String>(
+        enabled: !_busy, onSelected: (action) async {
+          if (action == 'open') { await _open(id); }
+          if (action == 'export') { await _export(id); }
+          if (action == 'record') { await _remove([id], fileOnly: false); }
+          if (action == 'file') { await _remove([id], fileOnly: true); }
+          if (action == 'both') { await _remove([id], fileOnly: true, both: true); }
+          if (action == 'check') { _refresh(); }
+        },
+        itemBuilder: (_) => [
+          PopupMenuItem(value: 'open', enabled: exists, child: const Text('打开文件')),
+          PopupMenuItem(value: 'export', enabled: exists, child: const Text('另存 / 再次导出文件')),
+          const PopupMenuItem(value: 'check', child: Text('检查文件是否存在')),
+          const PopupMenuDivider(),
+          PopupMenuItem(value: 'record', enabled: manageable, child: const Text('仅删除历史记录')),
+          PopupMenuItem(value: 'file', enabled: manageable && exists, child: const Text('仅删除下载文件')),
+          PopupMenuItem(value: 'both', enabled: manageable && exists, child: const Text('同时删除文件和记录')),
+        ]) : null,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(downloadProvider);
+    if (_wasDownloading && !state.isDownloading && !kIsWeb) _history = _load();
+    _wasDownloading = state.isDownloading;
+    return Scaffold(appBar: AppBar(title: const Text('任务管理'), actions: [
+      if (!kIsWeb) IconButton(tooltip: '刷新历史与文件状态', onPressed: _busy ? null : _refresh, icon: const Icon(Icons.refresh)),
+      if (!kIsWeb) TextButton(onPressed: _busy || state.isDownloading ? null : () => setState(() {
+        _selecting = !_selecting; _selected.clear();
+      }), child: Text(_selecting ? '取消' : '选择')),
+    ]), body: ListView(padding: const EdgeInsets.all(16), children: [
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('当前任务', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8), Text(state.status),
+        if (state.isDownloading) ...[
+          const SizedBox(height: 8), LinearProgressIndicator(value: state.progress.clamp(0.0, 1.0).toDouble()),
+          Text('${(state.progress.clamp(0.0, 1.0) * 100).round()}%'),
+        ],
+      ]))),
+      const SizedBox(height: 16),
+      Text('下载历史', style: Theme.of(context).textTheme.titleLarge),
+      if (!kIsWeb) Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: TextField(
+        onChanged: (v) => setState(() { _query = v.trim().toLowerCase(); _selected.clear(); }),
+        decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: '搜索书名、作者或 ID', border: OutlineInputBorder()),
+      )),
+      if (kIsWeb) const Text('Web 端不提供本地文件历史操作。')
+      else ...[
+        Wrap(spacing: 8, children: [
+          for (final filter in [('all', '全部'), ('exists', '文件存在'), ('missing', '缺失 / 未校验')])
+            ChoiceChip(label: Text(filter.$2), selected: _filter == filter.$1, onSelected: (_) => setState(() {
+              _filter = filter.$1; _selected.clear();
+            })),
+        ]),
+        FutureBuilder<List<Map<String, dynamic>>>(future: _history, builder: (context, snapshot) {
+          if (snapshot.hasError) return Text('无法读取历史：${snapshot.error}');
+          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+          final records = snapshot.data!;
+          final rows = records.where((r) => (_filter == 'all' || (_filter == 'exists' ? r['existingPath'] != null : r['existingPath'] == null)) &&
+            ['title', 'author', 'bookId'].any((key) => (r[key]?.toString() ?? '').toLowerCase().contains(_query))).toList();
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('共 ${records.length} 条 · 文件存在 ${records.where((r) => r['existingPath'] != null).length} 条'),
+            if (rows.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 20), child: Text('暂无符合条件的记录')),
+            for (final row in rows) _historyCard(row, state.isDownloading),
+          ]);
+        }),
+      ],
+      const SizedBox(height: 20),
+      const ExpansionTile(title: Text('辅助：本地导出任务'), children: [OfflineTaskPanel()]),
+    ]), bottomNavigationBar: _selecting ? SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: Wrap(
+      alignment: WrapAlignment.spaceEvenly, spacing: 8, children: [
+        Text('已选 ${_selected.length} 项'),
+        OutlinedButton(onPressed: _busy || _selected.isEmpty || state.isDownloading ? null : () => _remove(_selected.toList(), fileOnly: false), child: const Text('删除记录')),
+        OutlinedButton(onPressed: _busy || _selected.isEmpty || state.isDownloading ? null : () => _remove(_selected.toList(), fileOnly: true), child: const Text('删除文件')),
+        OutlinedButton(onPressed: _busy || _selected.isEmpty || state.isDownloading ? null : () => _remove(_selected.toList(), fileOnly: true, both: true), child: const Text('同时删除')),
+      ]))) : null);
+  }
+}

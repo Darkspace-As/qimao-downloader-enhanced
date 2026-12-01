@@ -42,7 +42,9 @@ class SearchResultView extends ConsumerWidget {
             itemBuilder: (context, index) {
               final book = searchState.searchResults[index];
               final status = book.isOver ? '完结' : '连载中';
-              return RadioListTile<String>(
+              return ListTile(
+                selected: selectedBookId == book.id,
+                leading: Icon(selectedBookId == book.id ? Icons.check_circle : Icons.book_outlined),
                 title: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -57,14 +59,10 @@ class SearchResultView extends ConsumerWidget {
                     ),
                   ],
                 ),
-                value: book.id,
-                groupValue: selectedBookId,
-                onChanged: (value) {
-                  if (value != null) {
-                    ref.read(selectedBookIdProvider.notifier).state = value;
-                    ref.read(bookProvider.notifier).fetchBook(value);
-                    onResultSelected?.call();
-                  }
+                onTap: () {
+                  ref.read(selectedBookIdProvider.notifier).state = book.id;
+                  ref.read(bookProvider.notifier).fetchBook(book.id);
+                  onResultSelected?.call();
                 },
               );
             },

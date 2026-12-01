@@ -1,30 +1,84 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+// SSLA v1.0 or later; non-commercial. Updated 2026-12-01.
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:swiftcat_downloader/main.dart';
+import 'package:swiftcat_downloader/providers/theme_provider.dart';
+import 'package:swiftcat_downloader/providers/book_provider.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('Home exposes offline tools without network requests', (tester) async {
+    await tester.pumpWidget(ProviderScope(overrides: [downloadHistoryLoaderProvider.overrideWithValue(() async => [])], child: const MyApp()));
+    await tester.pumpAndSettle();
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('灵猫小说下载器'), findsOneWidget);
+    expect(find.byTooltip('高级离线导出'), findsNothing);
+    expect(find.byTooltip('独立评论工具'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Search draft survives a theme change', (tester) async {
+    final container = ProviderContainer(overrides: [downloadHistoryLoaderProvider.overrideWithValue(() async => [])]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const MyApp()),
+    );
+    await tester.pumpAndSettle();
+
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'local sample');
+    container.read(themeProvider.notifier).toggleTheme(Brightness.light);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller?.text, 'local sample');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Empty search shows validation rather than a request', (tester) async {
+    await tester.pumpWidget(ProviderScope(overrides: [downloadHistoryLoaderProvider.overrideWithValue(() async => [])], child: const MyApp()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('开始搜索'));
+    await tester.pump();
+    expect(find.text('请输入小说ID、链接或关键词'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  for (final width in [390.0, 1024.0]) {
+    testWidgets('Adaptive navigation and palette preserve draft at width $width', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 844);
+      addTearDown(tester.view.reset);
+      final container = ProviderContainer(overrides: [downloadHistoryLoaderProvider.overrideWithValue(() async => [])]);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container, child: const MyApp(),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byType(width >= 800 ? NavigationRail : NavigationBar), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'my local sample');
+      await tester.tap(find.text('工作台'));
+      await tester.pumpAndSettle();
+      expect(find.text('任务管理'), findsOneWidget);
+      await tester.tap(find.text('任务管理'));
+      await tester.pumpAndSettle();
+      expect(find.text('当前任务'), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('书籍设置').first);
+      await tester.pumpAndSettle();
+      expect(find.text('扉页与书籍资料'), findsOneWidget);
+      await tester.tap(find.text('设置').first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('淡粉'));
+      await tester.tap(find.text('淡粉'));
+      await tester.pumpAndSettle();
+      expect(container.read(paletteProvider), AppPalette.rose);
+      await tester.tap(find.text('发现'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byType(TextField)).controller?.text, 'my local sample');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 }

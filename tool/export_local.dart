@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:archive/archive.dart';
-import '../lib/enhanced/epub3_exporter.dart' as epub;
-import '../lib/enhanced/txt_exporter.dart';
-import '../lib/enhanced/export_store.dart';
-import '../lib/models/book.dart';
-import '../lib/enhanced/reviews/review.dart';
-import '../lib/enhanced/reviews/review_epub_exporter.dart';
+import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart' as epub;
+import 'package:swiftcat_downloader/enhanced/txt_exporter.dart';
+import 'package:swiftcat_downloader/enhanced/export_store.dart';
+import 'package:swiftcat_downloader/models/book.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review_epub_exporter.dart';
 
 /// Usage: dart run tool/export_local.dart input.json output-directory
 /// Input contains user-owned plain text; this tool never accesses the network.

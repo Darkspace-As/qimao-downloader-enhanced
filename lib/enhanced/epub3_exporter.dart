@@ -4,6 +4,9 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 import 'epub_configuration.dart';
+import 'epub_zip.dart';
+import 'epub_title_page.dart';
+export 'epub_title_page.dart';
 export 'epub_configuration.dart';
 
 /// Local encoded PNG/JPEG bytes, never URLs, paths or base64 strings.
@@ -45,6 +48,10 @@ class EpubBook {
   /// Optional plain-text synopsis. Null omits dc:description.
   final String? description;
   final String? copyright;
+  final Map<String, String> infoFields;
+  final EpubTitlePageOptions? titlePage;
+  final Map<String, String> titlePageMetadata;
+  final bool includeCoverPage, groupVolumes;
   final List<EpubChapter> chapters;
 
   /// Optional encoded image bytes, not a path or a data URI.
@@ -58,8 +65,13 @@ class EpubBook {
     this.language = 'zh-CN',
     this.description,
     this.copyright,
+    Map<String, String> infoFields = const {},
+    this.titlePage, this.includeCoverPage = true, this.groupVolumes = true,
+    Map<String, String> titlePageMetadata = const {},
     List<int>? coverBytes,
-  }) : chapters = List.unmodifiable(chapters),
+  }) : titlePageMetadata = Map.unmodifiable(titlePageMetadata),
+       infoFields = Map.unmodifiable(infoFields),
+       chapters = List.unmodifiable(chapters),
        coverBytes = coverBytes == null ? null : List.unmodifiable(coverBytes);
 }
 
@@ -164,11 +176,26 @@ a { text-decoration: none; }
       _item('css', 'styles/book.css', 'text/css'),
     ];
     final spine = <XmlNode>[];
-    if (extension != null) {
-      final imagePath = 'images/cover.$extension';
+    final links = <XmlNode>[];
+    final titlePage = book.titlePage;
+    final titleEnabled = titlePage != null && titlePage.enabled;
+    final imagePath = extension == null ? null : 'images/cover.$extension';
+    if (titleEnabled) {
+      titlePage.validate();
+      manifest.add(_item('title-page', 'title-page.xhtml', 'application/xhtml+xml'));
+      manifest.add(_item('title-page-css', 'styles/title-page.css', 'text/css'));
+      spine.add(_element('itemref', {'idref': 'title-page', 'properties': 'rendition:layout-pre-paginated rendition:spread-none'}));
+      if (titlePage.showInContents) {
+        links.add(_element('li', {}, [_element('a', {'href': 'title-page.xhtml'}, [XmlText('扉页')])]));
+      }
+      addText('EPUB/styles/title-page.css', _titlePageCss(titlePage.layout, titlePage.style));
+      addText('EPUB/title-page.xhtml', _buildTitlePage(book, titlePage, imagePath));
+    }
+    if (imagePath != null && (book.includeCoverPage || (titleEnabled && titlePage.showCover))) {
       archive.addFile(ArchiveFile.bytes('EPUB/$imagePath', cover!));
       manifest.add(_item('cover-image', imagePath,
           extension == 'png' ? 'image/png' : 'image/jpeg', 'cover-image'));
+      if (book.includeCoverPage) {
       manifest.add(_item('cover-page', 'cover.xhtml', 'application/xhtml+xml'));
       spine.add(_element('itemref', {'idref': 'cover-page'}));
       addText('EPUB/cover.xhtml', _page(book, book.title, [
@@ -176,6 +203,7 @@ a { text-decoration: none; }
           _element('img', {'src': imagePath, 'alt': book.title}),
         ]),
       ]));
+      }
     }
 
     void addFrontMatter(String id, String title, String value) {
@@ -186,13 +214,33 @@ a { text-decoration: none; }
         _element('p', {}, [XmlText(value)]),
       ]));
     }
-    if (config.showDescription && book.description != null) {
+    if (book.infoFields.isNotEmpty) {
+      if (extension != null && book.includeCoverPage) {
+        links.add(_element('li', {}, [_element('a', {'href': 'cover.xhtml'}, [XmlText('封面')])]));
+      }
+      for (final field in book.infoFields.entries) {
+        _validateXml(field.key, 'info key');
+        _validateXml(field.value, 'info value');
+      }
+      manifest.add(_item('book-info', 'info.xhtml', 'application/xhtml+xml'));
+      spine.add(_element('itemref', {'idref': 'book-info'}));
+      addText('EPUB/info.xhtml', _page(book, '书籍信息', [
+        _element('h1', {}, [XmlText('书籍信息')]),
+        for (final field in book.infoFields.entries)
+          _element('p', {'class': 'no-indent'}, [XmlText('${field.key}：${field.value}')]),
+        if (config.showDescription && book.description != null) ...[
+          _element('h2', {}, [XmlText('简介')]),
+          for (final paragraph in book.description!.split('\n'))
+            _element('p', {'class': 'no-indent'}, [XmlText(paragraph)]),
+        ],
+      ]));
+      links.add(_element('li', {}, [_element('a', {'href': 'info.xhtml'}, [XmlText('书籍信息')])]));
+    } else if (config.showDescription && book.description != null) {
       addFrontMatter('description', '简介', book.description!);
     }
     if (config.showCopyright && book.copyright != null) {
       addFrontMatter('copyright', '版权', book.copyright!);
     }
-    final links = <XmlNode>[];
     String? previousVolume;
     XmlElement? volumeList;
     for (var i = 0; i < book.chapters.length; i++) {
@@ -207,16 +255,16 @@ a { text-decoration: none; }
       final title = config.formatTitle(chapter.title, i + 1, group);
       _required(title, 'formatted chapter title');
       final newVolume = group != null && group != previousVolume;
-      if (newVolume) {
+      if (book.groupVolumes && newVolume) {
         volumeList = _element('ol', {});
         links.add(_element('li', {}, [
-          _element('a', {'href': href}, [XmlText(group!)]), volumeList!,
+          _element('a', {'href': href}, [XmlText(group)]), volumeList,
         ]));
       }
       final link = _element('li', {}, [
         _element('a', {'href': href}, [XmlText(title)]),
       ]);
-      if (group == null) {
+      if (!book.groupVolumes || group == null) {
         links.add(link);
         volumeList = null;
       } else {
@@ -248,7 +296,7 @@ a { text-decoration: none; }
       addText('EPUB/$href', _page(book, title, [
         _element('section', {'class': 'chapter'}, [
           if (config.showVolumeTitle && newVolume)
-            _element('h2', {'class': 'volume-title'}, [XmlText(group!)]),
+            _element('h2', {'class': 'volume-title'}, [XmlText(group)]),
           _element('h1', {}, [XmlText(title)]),
           if (config.showUpdated && chapter.updated != null)
             _element('p', {'class': 'updated'}, [
@@ -285,8 +333,82 @@ a { text-decoration: none; }
       _element('manifest', {}, manifest),
       _element('spine', {}, spine),
     ])));
-    return ZipEncoder().encodeBytes(archive);
+    // Use the supplied publication time for every ZIP entry as well as OPF.
+    // archive 4.7 uses seconds since the Unix epoch.
+    for (final file in archive.files) {
+      file.lastModTime = time.millisecondsSinceEpoch ~/ 1000;
+    }
+    return encodeEpubZip(archive);
   }
+
+
+  static String _buildTitlePage(EpubBook book, EpubTitlePageOptions options, String? imagePath) {
+    String render(String text) => options.render(text, title: book.title, author: book.author);
+    final layout = options.layout;
+    XmlElement paragraph(String text, String css) {
+      _validateXml(text, 'title page');
+      return _element('p', {'class': css}, [XmlText(layout.fit(text, css))]);
+    }
+    final fields = book.titlePageMetadata.entries.where((e) => e.value.trim().isNotEmpty).toList();
+    return _page(book, '扉页', [
+      _element('section', {'class': 'title-page ${options.style.name}', 'epub:type': 'titlepage'}, [
+        if (options.showPlatform && options.platform.trim().isNotEmpty)
+          _element('div', {'class': 'platform'}, [paragraph(render(options.platform), 'platform-label')]),
+        if (options.showCover && imagePath != null)
+          _element('div', {'class': 'title-cover'}, [_element('img', {'src': imagePath, 'alt': book.title})]),
+        _element('h1', {}, [XmlText(layout.fit(book.title, 'title'))]),
+        paragraph(book.author, 'author'),
+        if (options.showMetadata && fields.isNotEmpty)
+          _element('div', {'class': 'metadata'}, [
+            _element('div', {'class': 'meta-row'}, [
+              for (final field in fields) _element('div', {'class': 'meta-cell'}, [paragraph(field.value, 'meta-value')]),
+            ]),
+            _element('div', {'class': 'meta-row'}, [
+              for (final field in fields) _element('div', {'class': 'meta-cell'}, [paragraph(field.key, 'meta-label')]),
+            ]),
+          ]),
+        if (options.showMessage && (options.message.trim().isNotEmpty || options.signature.trim().isNotEmpty))
+          _element('div', {'class': 'message'}, [
+            if (options.message.trim().isNotEmpty) paragraph(render(options.message), 'message-text'),
+            if (options.signature.trim().isNotEmpty) paragraph(render(options.signature), 'signature'),
+          ]),
+        if (options.showFooter && (options.footer1.trim().isNotEmpty || options.footer2.trim().isNotEmpty))
+          _element('div', {'class': 'footer'}, [
+            if (options.footer1.trim().isNotEmpty) paragraph(render(options.footer1), 'footer-line'),
+            if (options.footer2.trim().isNotEmpty) paragraph(render(options.footer2), 'footer-line'),
+          ]),
+      ]),
+    ], cssHref: 'styles/title-page.css', fixedViewport: true);
+  }
+
+  // Only the title page is pre-paginated; ordinary chapters remain reflowable.
+  // Fixed pixel typography is isolated from the body stylesheet.
+  static String _titlePageCss(TitlePageLayout l, TitlePageStyle template) => '''
+html, body { width: 600px; height: 1300px; margin: 0; padding: 0; }
+body { font-family: sans-serif; color: #292929; background: #ffffff; font-size: 18px; line-height: 1.25; }
+.title-page { position: relative; width: 600px; height: 1300px; text-align: center; }
+.title-page p { text-indent: 0; margin: 0; white-space: normal; overflow-wrap: break-word; overflow: hidden; }
+.platform { position: absolute; top: ${l.platformTop}px; left: 60px; width: 480px; }
+.platform-label { color: #8d5149; font-size: ${l['platformSize']}px; font-weight: 600; max-height: 2.5em; }
+.title-cover { position: absolute; top: ${l.coverTop}px; left: 203px; width: 194px; height: 260px; }
+.title-cover img { width: 100%; height: 100%; object-fit: contain; }
+.title-page h1 { position: absolute; top: ${l.titleTop}px; left: 48px; width: 504px; font-size: ${l['titleSize']}px; font-weight: ${l.cssWeight('title')}; line-height: 1.25; margin: 0; overflow-wrap: break-word; overflow: hidden; max-height: 80px; }
+.author { position: absolute; top: ${l.authorTop}px; left: 48px; width: 504px; font-size: ${l['authorSize']}px; font-weight: ${l.cssWeight('author')}; max-height: 2.5em; }
+.metadata { position: absolute; top: ${l.metadataTop}px; left: 36px; width: 528px; display: table; table-layout: fixed; }
+.meta-row { display: table-row; }
+.meta-cell { display: table-cell; vertical-align: middle; padding: 0 7px; }
+.meta-value { font-size: ${l['valueSize']}px; font-weight: ${l.cssWeight('meta-value')}; line-height: 1.25; max-height: 2.5em; }
+.meta-label { color: #555; font-size: ${l['labelSize']}px; font-weight: ${l.cssWeight('meta-label')}; margin-top: 7px !important; max-height: 2.5em; }
+.message { position: absolute; top: ${l.messageTop}px; left: 75px; width: 450px; box-sizing: border-box; max-height: ${l['messageHeight']}px; overflow: hidden; padding: 14px 0; }
+.message-text { text-align: left; font-size: ${l['messageSize']}px; font-weight: ${l.cssWeight('message-text')}; max-height: ${l.messageLines * 1.25}em; }
+.signature { text-align: right; font-size: ${l['signatureSize']}px; font-weight: ${l.cssWeight('signature')}; max-height: 2.5em; margin-top: 12px !important; }
+.footer { position: absolute; top: ${l.footerTop}px; left: 48px; width: 504px; font-size: ${l['footerSize']}px; line-height: 1.25; }
+.footer-line { text-align: ${l.footerAlignment}; font-weight: ${l.cssWeight('footer-line')}; margin-bottom: 6px !important; max-height: 2.5em; }
+.message::before, .message::after { content: ""; display: block; position: absolute; left: 50%; transform: translateX(-50%); }
+.message::before { top: 0; width: ${l['topLineLength']}%; border-top: ${l['topLineWidth']}px ${l.lineStyle('top', template)} ${l.lineColor('top')}; }
+.message::after { bottom: 0; width: ${l['bottomLineLength']}%; border-top: ${l['bottomLineWidth']}px ${l.lineStyle('bottom', template)} ${l.lineColor('bottom')}; }
+.minimal .platform-label { color: #555; }
+''';
 
   static XmlElement _element(String name, Map<String, String> attributes,
       [List<XmlNode> children = const []]) => XmlElement(
@@ -299,7 +421,7 @@ a { text-decoration: none; }
   static XmlElement _item(String id, String href, String media,
       [String? properties]) => _element('item', {
         'id': id, 'href': href, 'media-type': media,
-        if (properties != null) 'properties': properties,
+        'properties': ?properties,
       });
 
   static String _document(XmlElement root) => XmlDocument([
@@ -307,12 +429,13 @@ a { text-decoration: none; }
   ]).toXmlString();
 
   static String _page(EpubBook book, String title, List<XmlNode> body,
-      {String cssHref = 'styles/book.css'}) => _document(_element('html', {
+      {String cssHref = 'styles/book.css', bool fixedViewport = false}) => _document(_element('html', {
     'xmlns': _xhtml, 'xmlns:epub': _epub,
     'lang': book.language, 'xml:lang': book.language,
   }, [
     _element('head', {}, [
       _element('title', {}, [XmlText(title)]),
+      if (fixedViewport) _element('meta', {'name': 'viewport', 'content': 'width=600,height=${EpubTitlePageOptions.canvasHeight}'}),
       _element('link', {'rel': 'stylesheet', 'type': 'text/css', 'href': cssHref}),
     ]),
     _element('body', {}, body),
@@ -344,7 +467,9 @@ a { text-decoration: none; }
       return 'png';
     }
     if (bytes.length >= 3 && bytes[0] == 0xff &&
-        bytes[1] == 0xd8 && bytes[2] == 0xff) return 'jpg';
+        bytes[1] == 0xd8 && bytes[2] == 0xff) {
+      return 'jpg';
+    }
     return null;
   }
 }

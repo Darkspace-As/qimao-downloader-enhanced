@@ -89,8 +89,8 @@ class TxtExporter {
       RegExp(r'\{(章节标题|章节序号|章节ID)\}'),
       (m) => {'章节标题': c.title, '章节序号': '$index', '章节ID': c.id}[m[1]]!);
     final time = updated[c.id];
-    return '$title\n${time == null ? '' : '$time\n'}\n' +
-      lines.map((p) => '${config.indent}$p').join('\n' * (config.paragraphGap + 1));
+    final body = lines.map((p) => '${config.indent}$p').join('\n' * (config.paragraphGap + 1));
+    return '$title\n${time == null ? '' : '$time\n'}\n$body';
   }
   List<int> _encode(String text) => [if (config.bom) ...[239,187,191],
     ...utf8.encode(text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').replaceAll('\n', config.newline))];

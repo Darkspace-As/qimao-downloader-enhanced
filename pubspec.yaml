@@ -47,6 +47,8 @@ dependencies:
   xml: ^6.1.0                  # 用于解析 XML 数据
 
   # 文件与权限
+  sqflite: 2.4.2
+  sqflite_common_ffi: '>=2.3.6 <2.4.0'
   path_provider: ^2.1.1        # 获取设备文件系统路径
   file_picker: ^10.2.0         # 允许用户选择保存位置
   file_saver: ^0.3.1           # 用于在web端保存文件

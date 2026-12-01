@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/api_client.dart';
 import '../models/book.dart';
 import '../core/book_downloader.dart';
+import '../enhanced/download/download_epub.dart';
+import '../enhanced/download/download_history.dart';
 
 // API Client 的单例 Provider
 final apiClientProvider = Provider((ref) => ApiClient());
@@ -96,46 +98,116 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     required Book book,
     required DownloadFormat format,
     required String savePath,
+    DownloadEpubOptions epubOptions = const DownloadEpubOptions(bookReviews: false, paragraphReviews: false),
   }) async {
     if (state.isDownloading) return;
 
     // 重置数据字段，开始新的下载
     state = DownloadState(isDownloading: true, status: '开始下载...');
 
+    final warnings = <String>[];
+    final record = <String, dynamic>{
+      'title': book.title, 'author': book.author, 'bookId': book.bookId, 'format': format.name,
+      'requestedChapters': book.catalog.length, 'path': savePath,
+      'startedAt': DateTime.now().toUtc().toIso8601String(),
+      'status': '进行中', 'progress': 0.0,
+    };
+    String? historyId;
+    if (!kIsWeb) {
+      try {
+        historyId = await DownloadHistory.begin(record);
+      } catch (error) {
+        state = DownloadState(status: '无法保存下载历史：$error');
+        return;
+      }
+    }
+    // Serialize bounded progress checkpoints; finish waits for pending writes.
+    Future<void> checkpoints = Future<void>.value();
+    var lastCheckpoint = DateTime.now();
+    var checkpointProgress = 0.0;
+    var checkpointFailed = false;
+    void progressChanged(double value) {
+      if (!value.isFinite) return;
+      final progress = value.clamp(0.0, 1.0).toDouble();
+      state = state.copyWith(progress: progress);
+      final id = historyId;
+      if (id == null || progress < checkpointProgress ||
+          (progress - checkpointProgress < .1 &&
+          DateTime.now().difference(lastCheckpoint) < const Duration(seconds: 5))) {
+        return;
+      }
+      checkpointProgress = progress;
+      lastCheckpoint = DateTime.now();
+      final snapshot = <String, dynamic>{...record,
+        'progress': progress, 'message': state.status,
+        'updatedAt': lastCheckpoint.toUtc().toIso8601String()};
+      checkpoints = checkpoints.then((_) async {
+        try { await DownloadHistory.update(id, snapshot); }
+        catch (_) { checkpointFailed = true; }
+      });
+    }
     try {
       if (kIsWeb) {
         // --- Web 平台逻辑 ---
         final fileData = await _downloader.downloadBookForWeb(
           book: book,
           format: format,
+          epubOptions: epubOptions,
+          onEpubWarnings: warnings.addAll,
           onStatusUpdate: (status) => state = state.copyWith(status: status),
-          onProgressUpdate: (progress) =>
-              state = state.copyWith(progress: progress),
+          onProgressUpdate: progressChanged,
         );
         // 下载成功后，将文件数据存入 state
         state = state.copyWith(
-            isDownloading: false, status: '下载成功！', data: fileData);
+            status: warnings.isEmpty ? '下载成功！' : '已生成（部分内容不可用）：${warnings.join('；')}', data: fileData);
       } else {
         // --- 原生平台逻辑 ---
         await _downloader.downloadBook(
           book: book,
           format: format,
+          epubOptions: epubOptions,
+          onEpubWarnings: warnings.addAll,
           savePath: savePath,
           onStatusUpdate: (status) => state = state.copyWith(status: status),
-          onProgressUpdate: (progress) =>
-              state = state.copyWith(progress: progress),
+          onProgressUpdate: progressChanged,
         );
-        state = state.copyWith(isDownloading: false, status: '下载成功！');
+        state = state.copyWith(status: warnings.isEmpty ? '下载成功！' : '已生成（部分内容不可用）：${warnings.join('；')}');
       }
     } catch (e) {
-      state =
-          DownloadState(isDownloading: false, status: '错误: ${e.toString()}');
+      state = state.copyWith(status: '错误: ${e.toString()}');
+    } finally {
+      if (historyId != null) {
+        await checkpoints;
+        try {
+          final done = state.progress >= 1 && !state.status.startsWith('错误:');
+          record.addAll({
+            'status': done ? (warnings.isEmpty ? '完成' : '部分完成') : '失败',
+            'message': state.status, 'progress': state.progress,
+            'finishedAt': DateTime.now().toUtc().toIso8601String(),
+            if (done && format == DownloadFormat.epub) 'completedChapters': book.catalog.length,
+            if (done && format != DownloadFormat.chapterTxt) 'bytes': await DownloadHistory.outputBytes(savePath),
+            if (done && format != DownloadFormat.chapterTxt) 'outputModified': await DownloadHistory.outputModified(savePath),
+          });
+          await DownloadHistory.update(historyId, record);
+          if (checkpointFailed) {
+            state = state.copyWith(status: '${state.status}；部分中间进度未保存');
+          }
+        } catch (error) {
+          state = state.copyWith(status: '${state.status}；历史保存失败：$error');
+        }
+      }
+      state = state.copyWith(isDownloading: false);
     }
   }
 }
 
+// Override only with a verified, authorized review source. Null means unsupported.
+final downloadHistoryLoaderProvider = Provider<Future<List<Map<String, dynamic>>> Function()>((ref) => DownloadHistory.list);
+
+final downloadReviewSourceProvider = Provider<DownloadReviewSource?>((ref) => null);
+
 final downloadProvider =
     StateNotifierProvider<DownloadNotifier, DownloadState>((ref) {
   final apiClient = ref.watch(apiClientProvider);
-  return DownloadNotifier(BookDownloader(apiClient));
+  return DownloadNotifier(BookDownloader(apiClient, reviewSource: ref.watch(downloadReviewSourceProvider)));
 });

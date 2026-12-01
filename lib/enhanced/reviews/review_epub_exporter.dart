@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 import '../epub3_exporter.dart';
+import '../epub_zip.dart';
 import 'review.dart';
 
 export '../epub3_exporter.dart';
@@ -30,8 +31,16 @@ class ReviewEpubExporter {
     DateTime? modified,
     String? css,
     EpubConfiguration? configuration,
+    String? downloadMarker,
+    String markerColor = '#9a9a9a', double markerScale = 1,
+    List<int>? customMarkerBytes,
+    Map<Review, List<EpubIllustration>> reviewImages = const {},
   }) {
-    final original = engine.export(book, modified: modified, css: css,
+    if (markerColor.length != 7 || !RegExp(r'^#[0-9a-fA-F]{6}').hasMatch(markerColor) || !markerScale.isFinite || markerScale < .6 || markerScale > 1.8) {
+      throw ArgumentError('Invalid marker style');
+    }
+    final exportTime = (modified ?? DateTime.now()).toUtc();
+    final original = engine.export(book, modified: exportTime, css: css,
         configuration: configuration);
     if (mode == ReviewEpubMode.disabled) {
       return ReviewEpubResult(original, const []);
@@ -60,6 +69,15 @@ class ReviewEpubExporter {
           return XmlDocument.parse(utf8.decode(file.content));
         });
       }
+      final assets = <String, ArchiveFile>{};
+      var imageBytes = 0;
+      void addAsset(String name, String media, List<int> bytes) {
+        if (assets.containsKey(name)) return;
+        assets[name] = ArchiveFile.bytes('EPUB/images/$name', bytes);
+        _first(read('EPUB/package.opf'), 'manifest').children.add(_el('item', {
+          'id': 'review-asset-${assets.length}', 'href': 'images/$name', 'media-type': media,
+        }));
+      }
       final chapterDocuments = <int, XmlDocument>{};
       final sections = <int, XmlElement>{};
       final paragraphs = <int, List<XmlElement>>{};
@@ -86,6 +104,24 @@ class ReviewEpubExporter {
           if (review.time != null)
             _el('p', {}, [XmlText('时间：${review.time}')]),
         ]);
+        final chapterExists = book.chapters.any((c) => c.id == review.chapterId);
+        final imagePrefix = review.type == ReviewType.book || !chapterExists ? 'images/' : '../images/';
+        var imageNumber = 0;
+        for (final image in reviewImages[review] ?? const <EpubIllustration>[]) {
+          final bytes = image.bytes;
+          final extension = _imageExtension(bytes);
+          if (extension == null || bytes.length > 5 * 1024 * 1024 ||
+              imageBytes + bytes.length > 50 * 1024 * 1024 || imageNumber >= 20) {
+            warnings.add('评论[$number]图片无效或超出大小限制，已跳过。');
+            continue;
+          }
+          imageBytes += bytes.length;
+          final name = 'review-$number-${++imageNumber}.$extension';
+          addAsset(name, extension == 'png' ? 'image/png' : 'image/jpeg', bytes);
+          note.children.add(_el('p', {'class': 'no-indent review-image'}, [
+            _el('img', {'src': '$imagePrefix$name', 'alt': '评论图片'}),
+          ]));
+        }
         if (review.type == ReviewType.book) {
           bookNotes.add(note);
           continue;
@@ -151,7 +187,7 @@ class ReviewEpubExporter {
             if (!groups.keys.any((k) => k.startsWith('${chapterIndex + 1}-'))) {
               doc.rootElement.setAttribute('xmlns:epub', 'http://www.idpf.org/2007/ops');
               _first(doc, 'head').children.add(_el('style', {'type': 'text/css'}, [
-                XmlText(_groupedCss),
+                XmlText(downloadMarker == null ? _groupedCss : '$_groupedCss\n$_downloadReviewCss\n.download-review-bubble { height: ${markerScale}em; }\n.download-review-count, .review-reference { color: $markerColor; }'),
               ]));
             }
             final ref = _el('a', {
@@ -188,20 +224,47 @@ class ReviewEpubExporter {
         final count = entry.value.childElements
             .where((e) => e.name.local == 'article').length;
         final ref = groupReferences[entry.key]!;
-        ref.children.add(XmlText(' [段评 $count]'));
+        if (downloadMarker == 'bubble') {
+          final name = 'comment-marker-$count.svg';
+          addAsset(name, 'image/svg+xml', utf8.encode(_bubbleSvg(count, color: markerColor)));
+          ref.children.add(_el('img', {'class': 'download-review-bubble',
+            'src': '../images/$name', 'alt': '段评 $count 条'}));
+        } else if (downloadMarker == 'topRight' || downloadMarker == 'bottomRight') {
+          const name = 'comment-marker-empty.svg';
+          addAsset(name, 'image/svg+xml', utf8.encode(_bubbleSvg(0, showCount: false, color: markerColor)));
+          ref.children.add(_el('img', {'class': 'download-review-bubble',
+            'src': '../images/$name', 'alt': '段评'}));
+          ref.children.add(_el(downloadMarker == 'topRight' ? 'sup' : 'sub',
+            {'class': 'download-review-count'}, [XmlText('$count')]));
+        } else if (downloadMarker == 'customImage') {
+          final bytes = customMarkerBytes;
+          if (bytes == null || _imageExtension(bytes) != 'png' || bytes.length > 256 * 1024) {
+            throw ArgumentError('Invalid custom PNG marker');
+          }
+          const name = 'comment-marker-custom.png';
+          addAsset(name, 'image/png', bytes);
+          ref.children.add(_el('img', {'class': 'download-review-bubble',
+            'src': '../images/$name', 'alt': '段评'}));
+          ref.children.add(_el('sup', {'class': 'download-review-count'}, [XmlText('$count')]));
+        } else if (downloadMarker == 'number') {
+          ref.children.add(XmlText(' [$count]'));
+        } else {
+          ref.children.add(XmlText(' [段评 $count]'));
+        }
         ref.setAttribute('aria-label', '查看本段的 $count 条段评');
         entry.value.childElements.first.children.add(XmlText('本段评论（$count 条）'));
       }
       if (bookNotes.isNotEmpty) {
         replacements['EPUB/reviews.xhtml'] = XmlDocument([
           XmlProcessing('xml', 'version="1.0" encoding="UTF-8"'),
-          _el('html', {'xmlns': 'http://www.w3.org/1999/xhtml'}, [
+          _el('html', {'xmlns': 'http://www.w3.org/1999/xhtml',
+            'lang': book.language, 'xml:lang': book.language}, [
             _el('head', {}, [
-              _el('title', {}, [XmlText('书籍评论')]),
+              _el('title', {}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]),
               _el('link', {'rel': 'stylesheet', 'href': 'styles/book.css',
                 'type': 'text/css'}),
             ]),
-            _el('body', {}, [_el('h1', {}, [XmlText('书籍评论')]), ...bookNotes]),
+            _el('body', {}, [_el('h1', {}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]), ...bookNotes]),
           ]),
         ]);
         final opf = read('EPUB/package.opf');
@@ -209,11 +272,33 @@ class ReviewEpubExporter {
           'id': 'review-appendix', 'href': 'reviews.xhtml',
           'media-type': 'application/xhtml+xml',
         }));
-        _first(opf, 'spine').children.add(_el('itemref', {'idref': 'review-appendix'}));
+        final spine = _first(opf, 'spine');
         final nav = read('EPUB/nav.xhtml');
-        _first(nav, 'ol').children.add(_el('li', {}, [
-          _el('a', {'href': 'reviews.xhtml'}, [XmlText('书籍评论')]),
-        ]));
+        final list = _first(nav, 'ol');
+        final item = _el('itemref', {'idref': 'review-appendix'});
+        final link = _el('li', {}, [
+          _el('a', {'href': 'reviews.xhtml'}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]),
+        ]);
+        if (downloadMarker == null) {
+          spine.children.add(item);
+          list.children.add(link);
+        } else {
+          final chapterRef = spine.childElements.firstWhere((e) =>
+              e.getAttribute('idref')?.startsWith('chapter-') == true, orElse: () => spine.childElements.first);
+          spine.children.insert(spine.children.indexOf(chapterRef), item);
+          final firstChapter = list.childElements.firstWhere((e) =>
+              e.descendants.whereType<XmlElement>().any((a) => a.getAttribute('href')?.startsWith('text/chapter-') == true), orElse: () => list.childElements.first);
+          list.children.insert(list.children.indexOf(firstChapter), link);
+          if (source.findFile('EPUB/info.xhtml') != null) {
+            final info = read('EPUB/info.xhtml');
+            _first(info, 'body').children.add(_el('p', {'class': 'no-indent'}, [
+              _el('a', {'href': 'reviews.xhtml'}, [XmlText('查看书评')]),
+            ]));
+            _first(replacements['EPUB/reviews.xhtml']!, 'body').children.add(_el('p', {'class': 'no-indent'}, [
+              _el('a', {'href': 'info.xhtml'}, [XmlText('返回书籍信息')]),
+            ]));
+          }
+        }
       }
       final output = Archive();
       final mime = utf8.encode('application/epub+zip');
@@ -227,7 +312,13 @@ class ReviewEpubExporter {
       for (final entry in replacements.entries) {
         output.addFile(ArchiveFile.string(entry.key, entry.value.toXmlString()));
       }
-      return ReviewEpubResult(Uint8List.fromList(ZipEncoder().encode(output)), warnings);
+      for (final file in assets.values) {
+        output.addFile(file);
+      }
+      for (final file in output.files) {
+        file.lastModTime = exportTime.millisecondsSinceEpoch ~/ 1000;
+      }
+      return ReviewEpubResult(encodeEpubZip(output), warnings);
     } catch (error) {
       warnings.add('评论导出失败，已返回未经修改的正文 EPUB：$error');
       return ReviewEpubResult(original, warnings);
@@ -242,7 +333,44 @@ class ReviewEpubExporter {
 .review-footnote .review { margin: .6em 0; padding-top: .5em;
   border-top: 1px solid rgba(128, 128, 128, .25); }
 .review-reference, .review-backlink { color: inherit; }
+.download-review-bubble { height: 1em; width: auto; vertical-align: middle; border: 0; margin-left: .15em; }
+.download-review-count { color: #9a9a9a; font-size: .75em; }
+.review-image img { max-width: 100%; height: auto; }
+.review p, .review-image { text-indent: 0; }
 ''';
+
+  static const _downloadReviewCss = '''
+.chapter-reviews { border-top: 1px solid; margin-top: 2em; }
+.review-footnote { border: 0; padding: 0; margin: 1em 0; }
+.review-footnote .review { border: 0; padding: 0; }
+.review-footnote .review + .review { border-top: 1px solid rgba(128,128,128,.35); padding-top: .6em; }
+.review-reference { text-decoration: none; white-space: nowrap; text-indent: 0; }
+.review-backlink { text-indent: 0; }
+''';
+
+  static String? _imageExtension(List<int> bytes) {
+    const png = [137, 80, 78, 71, 13, 10, 26, 10];
+    if (bytes.length >= png.length &&
+        List.generate(png.length, (i) => bytes[i] == png[i]).every((v) => v)) {
+      return 'png';
+    }
+    if (bytes.length >= 4 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255 &&
+        bytes[bytes.length - 2] == 255 && bytes.last == 217) {
+      return 'jpg';
+    }
+    return null;
+  }
+
+  // Generated local SVG, no user markup or remote resources. Widen for large counts.
+  static String _bubbleSvg(int count, {bool showCount = true, String color = '#9a9a9a'}) {
+    final width = count < 10 ? 28 : count < 100 ? 34 : 44;
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="$width" height="24" '
+        'viewBox="0 0 $width 24"><path d="M5 2 H${width - 5} Q${width - 2} 2 ${width - 2} 5 V15 '
+        'Q${width - 2} 18 ${width - 5} 18 H12 L7 22 V18 H5 Q2 18 2 15 V5 Q2 2 5 2 Z" '
+        'fill="none" stroke="$color" stroke-width="1.8" stroke-linejoin="round"/>'
+        '<text x="${width / 2}" y="14" font-family="sans-serif" font-size="11" font-weight="bold" '
+        'text-anchor="middle" fill="$color">${showCount ? count : ''}</text></svg>';
+  }
 
   static XmlElement _first(XmlDocument doc, String name) =>
       doc.descendants.whereType<XmlElement>().firstWhere((e) => e.name.local == name);

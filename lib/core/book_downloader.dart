@@ -1,5 +1,6 @@
 // lib/core/book_downloader.dart
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -11,7 +12,7 @@ import 'package:path/path.dart' as p;
 
 import 'api_client.dart';
 import '../models/book.dart';
-import 'epub_builder.dart';
+import '../enhanced/download/download_epub.dart';
 
 enum DownloadFormat { singleTxt, chapterTxt, epub }
 
@@ -19,7 +20,8 @@ class BookDownloader {
   final ApiClient _apiClient;
   final Dio _dio = Dio();
 
-  BookDownloader(this._apiClient);
+  final DownloadReviewSource? reviewSource;
+  BookDownloader(this._apiClient, {this.reviewSource});
 
   // --- 新增: Web平台专用的下载方法 ---
   Future<Uint8List> downloadBookForWeb({
@@ -27,6 +29,8 @@ class BookDownloader {
     required DownloadFormat format,
     required Function(String) onStatusUpdate,
     required Function(double) onProgressUpdate,
+    DownloadEpubOptions epubOptions = const DownloadEpubOptions(bookReviews: false, paragraphReviews: false),
+    void Function(List<String>)? onEpubWarnings,
   }) async {
     try {
       onStatusUpdate('正在获取缓存文件链接...');
@@ -80,7 +84,7 @@ class BookDownloader {
           break;
         case DownloadFormat.epub:
         // 明确将 Map<String, String> 传递给 _generateEpubForWeb
-          fileData = await _generateEpubForWeb(book, decryptedChapters);
+          fileData = await _generateEpubForWeb(book, decryptedChapters, epubOptions, onStatusUpdate, onEpubWarnings);
           break;
         case DownloadFormat.chapterTxt:
         // 此处已在函数开头处理，理论上不会执行到
@@ -91,7 +95,7 @@ class BookDownloader {
       return fileData;
     } catch (e) {
       onStatusUpdate('下载失败: $e');
-      print('Web download failed: $e');
+      developer.log('Web download failed: $e');
       rethrow;
     }
   }
@@ -103,6 +107,8 @@ class BookDownloader {
     required String savePath,
     required Function(String) onStatusUpdate,
     required Function(double) onProgressUpdate,
+    DownloadEpubOptions epubOptions = const DownloadEpubOptions(bookReviews: false, paragraphReviews: false),
+    void Function(List<String>)? onEpubWarnings,
   }) async {
     // --- 新增: 如果在Web环境调用了此方法，则抛出异常 ---
     if (kIsWeb) {
@@ -179,7 +185,7 @@ class BookDownloader {
           await _generateSingleTxt(book, decryptedChapters, savePath);
           break;
         case DownloadFormat.epub:
-          await _generateEpub(book, decryptedChapters, savePath);
+          await _generateEpub(book, decryptedChapters, savePath, epubOptions, onStatusUpdate, onEpubWarnings);
           break;
         case DownloadFormat.chapterTxt:
           await _generateChapterTxts(book, decryptedChapters, savePath);
@@ -190,7 +196,7 @@ class BookDownloader {
     } catch (e) {
       onStatusUpdate('下载失败: $e');
       // 如果需要，可以在这里添加更详细的日志记录
-      print('Download failed: $e');
+      developer.log('Download failed: $e');
       rethrow;
     } finally {
       // 确保临时文件夹最后一定会被清理
@@ -265,53 +271,31 @@ class BookDownloader {
 
   // ==================== EPUB 生成核心函数 ====================
 
-  // 为Web平台生成EPUB文件（返回字节数组）
   Future<Uint8List> _generateEpubForWeb(
-      Book book,
-      Map<String, String> chapters,
-      ) async {
-    // 创建EPUB构建器
-    final epubBuilder = EpubBuilder(
-      title: book.title,
-      author: book.author,
-      identifier: 'book-${book.bookId}',
-      language: 'zh-CN',
-    );
-
-    // 下载封面图片
-    if (book.imgUrl.isNotEmpty) {
-      try {
-        final imageData = await _downloadImageForWeb(book.imgUrl);
-        if (imageData != null) {
-          epubBuilder.setCoverImage(imageData);
-        }
-      } catch (e) {
-        print('下载封面失败: $e');
-      }
-    }
-
-    // 添加章节
-    for (var chapterMeta in book.catalog) {
-      if (chapters.containsKey(chapterMeta.id)) {
-        final chapterContent = chapters[chapterMeta.id]!;
-        epubBuilder.addChapter(
-          EpubChapter(title: chapterMeta.title, content: chapterContent),
-        );
-      }
-    }
-
-    // 构建EPUB
-    return epubBuilder.build();
+      Book book, Map<String, String> chapters, DownloadEpubOptions options,
+      void Function(String) status, void Function(List<String>)? onWarnings) async {
+    status('正在准备 EPUB 封面及评论...');
+    final cover = options.needsCover && book.imgUrl.isNotEmpty
+        ? await _downloadImageForWeb(book.imgUrl) : null;
+    final result = await prepareDownloadEpub(book, chapters, options: options,
+      source: reviewSource, cover: cover, onStatus: status);
+    onWarnings?.call(result.warnings);
+    return result.bytes;
   }
 
-  // 生成EPUB文件并保存到本地路径
-  Future<void> _generateEpub(
-      Book book,
-      Map<String, String> chapters,
-      String path,
-      ) async {
-    final epubData = await _generateEpubForWeb(book, chapters);
-    await File(path).writeAsBytes(epubData);
+  Future<void> _generateEpub(Book book, Map<String, String> chapters,
+      String path, DownloadEpubOptions options, void Function(String) status,
+      void Function(List<String>)? onWarnings) async {
+    final bytes = await _generateEpubForWeb(book, chapters, options, status, onWarnings);
+    final target = File(path);
+    final temp = await target.parent.createTemp('.epub-write-');
+    try {
+      final pending = File(p.join(temp.path, 'book.epub'));
+      await pending.writeAsBytes(bytes, flush: true);
+      await pending.rename(target.path);
+    } finally {
+      await temp.delete(recursive: true);
+    }
   }
 
   // 下载封面图片（Web版本）
@@ -323,7 +307,7 @@ class BookDownloader {
       );
       return response.data;
     } catch (e) {
-      print('Failed to download cover image: $e');
+      developer.log('Failed to download cover image: $e');
       return null;
     }
   }

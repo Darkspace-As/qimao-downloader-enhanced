@@ -5,7 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xml/xml.dart';
 
-import '../lib/enhanced/epub3_exporter.dart';
+import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
 
 const special = '中文𠮷 😀 & <标签> "双引号" \'单引号\' ]]> &amp;';
 const chapters = [

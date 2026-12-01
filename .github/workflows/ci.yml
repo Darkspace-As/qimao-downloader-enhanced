@@ -1,0 +1,79 @@
+name: Flutter validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, 'dev/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validation:
+    name: Analyze and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PUB_HOSTED_URL: https://pub.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.38.3'
+      - name: Toolchain
+        run: flutter --version
+      - name: Resolve dependencies for diagnostics
+        id: deps
+        run: flutter pub get
+      - name: Check committed lockfile
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: |
+          git diff -- pubspec.lock
+          git diff --exit-code -- pubspec.lock
+          flutter pub get --enforce-lockfile
+      - name: Upload candidate lockfile for review
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-pubspec-lock
+          path: pubspec.lock
+          if-no-files-found: error
+          retention-days: 7
+      - name: Static analysis
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: flutter analyze
+      - name: Offline Flutter tests
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: flutter test
+      - name: Python EPUB structure checker tests
+        if: ${{ !cancelled() }}
+        run: python3 tool/test_check_epub.py
+
+      - name: Generate and inspect original EPUB samples
+        run: |
+          dart run tool/export_download_sample.dart build/epub-samples
+          sh tool/validate_epub_samples.sh build/epub-samples
+      - name: Upload EPUB validation reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: epubcheck-reports
+          path: build/epub-samples/reports/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload EPUB output samples
+        uses: actions/upload-artifact@v4
+        with:
+          name: epub-first-original-samples
+          path: |
+            build/epub-samples/*.epub
+            build/epub-samples/reports/
+          if-no-files-found: error
+          retention-days: 14

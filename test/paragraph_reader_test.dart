@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
+import 'package:swiftcat_downloader/enhanced/library/reading_state.dart';
 import 'package:swiftcat_downloader/ui/screens/paragraph_reader_screen.dart';
 import 'package:swiftcat_downloader/ui/screens/review_tools_body.dart';
 import 'package:swiftcat_downloader/ui/screens/review_tools_screen_native.dart';
@@ -42,6 +43,28 @@ Future<void> switchChapter(WidgetTester tester, String title) async {
 }
 
 void main() {
+  testWidgets('saved chapter, hidden comments and bookmark are restored', (tester) async {
+    final saves = <ReadingState>[];
+    await tester.pumpWidget(MaterialApp(home: ParagraphReaderScreen(
+      body: ReviewToolsBody.parse(bodyJson()), reviews: [
+        paragraphReview('local', chapterId: 'c2', anchor: ReviewAnchor(index: 0, text: 'Other chapter paragraph')),
+      ],
+      initialProgress: const ReadingState(chapterId: 'c2', showComments: false),
+      onSave: (value) async { saves.add(value); },
+    )));
+    await tester.pumpAndSettle();
+    expect(readerList('c2'), findsOneWidget);
+    expect(find.byIcon(Icons.chat_bubble_outline), findsNothing);
+    await click(tester, find.byTooltip('添加本章书签'));
+    expect(saves.last.bookmarks.containsKey('c2'), isTrue);
+    expect(saves.last.showComments, isFalse);
+    await click(tester, find.byTooltip('沉浸阅读'));
+    expect(find.byTooltip('退出沉浸阅读'), findsOneWidget);
+    await click(tester, find.byTooltip('退出沉浸阅读'));
+    expect(find.byTooltip('沉浸阅读'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('two located comments produce one bubble on their paragraph, none on empty paragraph', (tester) async {
     await mountReader(tester, [paragraphReview('first review'), paragraphReview('second review')]);
     final bubble = find.byTooltip('第 1 段，2 条评论');
@@ -84,7 +107,10 @@ void main() {
     // Scroll the panel itself to verify every record, including lazy-built rows.
     for (final text in ['changed review', 'ambiguous review', 'anchorless review']) {
       await tester.scrollUntilVisible(find.text(text), 150,
-        scrollable: find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)));
+        scrollable: find.descendant(
+          of: find.byKey(const ValueKey('reader-review-panel-list')),
+          matching: find.byWidgetPredicate((widget) => widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down)).first);
       expect(find.text(text), findsOneWidget);
     }
     await click(tester, find.byTooltip('关闭评论，返回正文'));

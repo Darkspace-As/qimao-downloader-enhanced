@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
-import '../lib/enhanced/reviews/review.dart';
-import '../lib/enhanced/reviews/review_exporter.dart';
-import '../lib/enhanced/export_store.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review_exporter.dart';
+import 'package:swiftcat_downloader/enhanced/export_store.dart';
 
 /// No network. Input must be user-owned or lawfully obtained comments.
 Future<void> main(List<String> args) async {

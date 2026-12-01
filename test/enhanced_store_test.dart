@@ -113,7 +113,7 @@ void main() {
     });
     test('文件名设备名、尾点、首尾空白和字节超限提前拒绝', () async {
       for (final name in ['', ' x.txt', 'x.txt ', 'x.', 'CON', 'nul.txt',
-        'LPT9.txt', 'a:b.txt', '${'a' * 241}', '${'章' * 81}']) {
+        'LPT9.txt', 'a:b.txt', 'a' * 241, '章' * 81]) {
         await expectLater(store.writeExport({name: [1]}), throwsArgumentError);
       }
       expect(await root.list().toList(), isEmpty);

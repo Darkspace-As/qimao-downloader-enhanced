@@ -101,10 +101,12 @@ class _ReviewToolsScreenState extends State<ReviewToolsScreen> {
         (Platform.isLinux || Platform.isMacOS || Platform.isWindows)) {
       await File(path).writeAsBytes(bytes, flush: true);
     }
-    if (mounted) setState(() {
-      _savedPath = path;
-      _message = path == null ? '已取消保存' : '已保存到文件';
-    });
+    if (mounted) {
+      setState(() {
+        _savedPath = path;
+        _message = path == null ? '已取消保存' : '已保存到文件';
+      });
+    }
   }
 
   Future<void> _export(bool markdown) async {
@@ -168,7 +170,7 @@ class _ReviewToolsScreenState extends State<ReviewToolsScreen> {
     final ids = values.toSet().toList()..sort();
     return DropdownButtonFormField<int>(
       key: ValueKey('$label:$value:${ids.join('|')}'),
-      value: value == null ? -1 : ids.indexOf(value),
+      initialValue: value == null ? -1 : ids.indexOf(value),
       isExpanded: true,
       decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
       items: [const DropdownMenuItem(value: -1, child: Text('全部')),

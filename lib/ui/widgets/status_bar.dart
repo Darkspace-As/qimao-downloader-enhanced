@@ -28,7 +28,7 @@ class StatusBar extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       color: Theme.of(
         context,
-      ).colorScheme.surfaceContainerHighest.withOpacity(0.5),
+      ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
       child: Row(
         children: [
           Expanded(
@@ -42,7 +42,7 @@ class StatusBar extends ConsumerWidget {
             SizedBox(
               width: 120,
               child: LinearProgressIndicator(
-                value: downloadState.progress,
+                value: downloadState.progress.clamp(0.0, 1.0).toDouble(),
                 minHeight: 6,
                 borderRadius: BorderRadius.circular(3),
               ),
