@@ -229,11 +229,20 @@ class ReviewEpubExporter {
           list.children.add(link);
         } else {
           final chapterRef = spine.childElements.firstWhere((e) =>
-              e.getAttribute('idref') != 'cover-page', orElse: () => spine.childElements.first);
+              e.getAttribute('idref')?.startsWith('chapter-') == true, orElse: () => spine.childElements.first);
           spine.children.insert(spine.children.indexOf(chapterRef), item);
           final firstChapter = list.childElements.firstWhere((e) =>
-              !e.innerText.contains('封面'), orElse: () => list.childElements.first);
+              e.descendants.whereType<XmlElement>().any((a) => a.getAttribute('href')?.startsWith('text/chapter-') == true), orElse: () => list.childElements.first);
           list.children.insert(list.children.indexOf(firstChapter), link);
+          if (source.findFile('EPUB/info.xhtml') != null) {
+            final info = read('EPUB/info.xhtml');
+            _first(info, 'body').children.add(_el('p', {'class': 'no-indent'}, [
+              _el('a', {'href': 'reviews.xhtml'}, [XmlText('查看书评')]),
+            ]));
+            _first(replacements['EPUB/reviews.xhtml']!, 'body').children.add(_el('p', {'class': 'no-indent'}, [
+              _el('a', {'href': 'info.xhtml'}, [XmlText('返回书籍信息')]),
+            ]));
+          }
         }
       }
       final output = Archive();
