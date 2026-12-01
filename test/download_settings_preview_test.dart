@@ -25,4 +25,31 @@ void main() {
     expect(result?.layout, DownloadEpubLayout.loose);
     expect(result?.typography.fontSize, 18);
   });
+
+  testWidgets('title layout font preset updates preview, survives apply and saves', (tester) async {
+    DownloadEpubOptions? result;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) =>
+      TextButton(onPressed: () async {
+        result = await showDownloadEpubOptions(context, const DownloadEpubOptions(),
+          sourceAvailable: false, settingsOnly: true, section: 'title');
+      }, child: const Text('open'))))));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('扉页文字与布局'), 300,
+      scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('扉页文字与布局'));
+    await tester.pumpAndSettle();
+    expect(find.text('标准'), findsOneWidget);
+    await tester.tap(find.text('大'));
+    await tester.pumpAndSettle();
+    final preset = const TitlePageLayout().withFontPreset(1.15);
+    final footer = tester.widget<Text>(find.text('来源：七猫小说 · 个人电子书导出'));
+    expect(footer.style?.fontSize, preset['footerSize']);
+    await tester.tap(find.text('应用扉页布局'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存默认设置'));
+    await tester.pumpAndSettle();
+    expect(result?.titlePage.layout['footerSize'], preset['footerSize']);
+    expect(result?.titlePage.layout['messageSize'], preset['messageSize']);
+  });
 }
