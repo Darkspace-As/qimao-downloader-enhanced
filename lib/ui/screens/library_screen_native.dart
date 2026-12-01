@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -257,6 +258,86 @@ class _LibraryScreenState extends State<LibraryScreen> {
     await _saveBytes(result.name, result.bytes);
   }
 
+
+  Future<void> _backup({LibraryBook? book}) async {
+    final bytes = await _store!.backup(bookId: book?.id);
+    if (!mounted) return;
+    final name = book == null ? 'qimao-library-backup.json' : '${safeExportName(book.title)}-backup.json';
+    await _saveBytes(name, bytes);
+  }
+
+  Future<void> _restore() async {
+    final bytes = await _pick(['json'], libraryBackupLimit);
+    if (bytes == null || !mounted) return;
+    if (!await _confirm('恢复书库备份？', '仅恢复自有或获授权内容，已有书籍 ID 将跳过；不会覆盖当前数据。', '恢复')) return;
+    if (!mounted) return;
+    final result = await _store!.restoreBackup(bytes);
+    await _refresh();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('恢复 ${result.restored} 本，跳过 ${result.skipped} 本已有书籍')));
+    }
+  }
+
+  Future<void> _importTxt() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.custom,
+      allowedExtensions: ['txt'], withData: false);
+    if (result == null || !mounted) return;
+    final selected = result.files.single;
+    if (selected.path == null || selected.size > librarySourceLimit) {
+      throw const FormatException('请选择 10 MB 以内的 UTF-8 TXT');
+    }
+    final file = File(selected.path!);
+    if (await file.length() > librarySourceLimit) throw const FormatException('TXT 过大');
+    final bytes = await file.readAsBytes();
+    if (bytes.length > librarySourceLimit) throw const FormatException('TXT 过大');
+    final text = utf8.decode(bytes).replaceFirst(RegExp('^\uFEFF'), '');
+    if (text.trim().isEmpty) throw const FormatException('TXT 无正文');
+    var title = p.basenameWithoutExtension(selected.name);
+    var author = '';
+    if (!mounted) return;
+    final confirm = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('导入 TXT'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('仅限自有或获授权文本；按整本正文作为一个章节导入，不猜测章节结构。'),
+        TextFormField(initialValue: title, decoration: const InputDecoration(labelText: '书名'), onChanged: (v) => title = v),
+        TextFormField(decoration: const InputDecoration(labelText: '作者（可留空）'), onChanged: (v) => author = v),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('导入')),
+      ],
+    ));
+    if (confirm != true || !mounted) return;
+    await _store!.importSource(jsonEncode({
+      'bookId': 'txt-${sha256.convert(utf8.encode(text))}',
+      'title': title, 'author': author,
+      'chapters': [{'id': 'body', 'title': '正文', 'content': text}],
+    }));
+    await _refresh();
+  }
+
+  Future<void> _files() async {
+    final action = await showDialog<String>(context: context, builder: (context) => SimpleDialog(
+      title: const Text('书库文件管理'),
+      children: [
+        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'json'), child: const Text('导入正文 JSON')),
+        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'txt'), child: const Text('导入 UTF-8 TXT')),
+        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'backup'), child: const Text('备份整库 JSON')),
+        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'restore'), child: const Text('恢复书库备份')),
+        const Padding(padding: EdgeInsets.all(16), child: Text('备份仅包含书库及其关联数据，不包含任务队列或全局设置；文件未加密，请妥善保管。')),
+      ],
+    ));
+    if (!mounted) return;
+    switch (action) {
+      case 'json': await _import();
+      case 'txt': await _importTxt();
+      case 'backup': await _backup();
+      case 'restore': await _restore();
+      default: break;
+    }
+  }
+
   Future<void> _remove(LibraryBook book) async {
     final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('删除书籍？'),
@@ -318,6 +399,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
           if (cover != null) TextButton(onPressed: _busy ? null : () => _run(() async {
             await _store!.setCover(book.id, null); await _refresh();
           }), child: const Text('移除封面')),
+          TextButton(onPressed: _busy ? null : () => _run(() => _backup(book: book)), child: const Text('备份')),
+          TextButton(onPressed: _busy ? null : () => _run(() async {
+            final source = await _store!.readSource(book.id);
+            await _saveBytes('${safeExportName(book.title)}-source.json', Uint8List.fromList(utf8.encode(source)));
+          }), child: const Text('原文 JSON')),
           TextButton(onPressed: _busy ? null : () => _run(() => _remove(book)), child: const Text('删除')),
         ]),
       ]),
@@ -339,7 +425,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('我的书库'), actions: [
         IconButton(tooltip: '刷新书库', icon: const Icon(Icons.refresh), onPressed: _busy ? null : () => _run(_load)),
-        IconButton(tooltip: '导入正文 JSON', icon: const Icon(Icons.add), onPressed: _busy || _store == null ? null : () => _run(_import)),
+        IconButton(tooltip: '书库文件管理', icon: const Icon(Icons.folder_open), onPressed: _busy || _store == null ? null : () => _run(_files)),
       ]),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(20), children: [
         if (_busy) const LinearProgressIndicator(),
