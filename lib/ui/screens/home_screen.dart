@@ -242,7 +242,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }));
     if (!mounted || result == null) return;
     try {
-      await DownloadSettings.saveBookMetadata(book.bookId, result);
+      await DownloadSettings.saveBookMetadata(book.bookId, {...saved, ...result});
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('本书默认资料已保存')));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('保存失败')));
@@ -258,6 +258,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       try {
         final metadata = await DownloadSettings.loadBookMetadata(book.bookId);
         book = book.copyWith(category: metadata['category'], publishedDate: metadata['publishedDate'], publicationStatus: metadata['publicationStatus']);
+        initial = initial.withBookTags(book.bookId, metadata['titleTags']);
       } catch (_) {}
     }
     if (!mounted) return;
@@ -266,7 +267,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       book: book);
     if (options == null || !mounted) return;
     try {
-      await DownloadSettings.save(options);
+      if (section == 'title' && book != null) {
+        final metadata = await DownloadSettings.loadBookMetadata(book.bookId);
+        final encoded = options.bookTagsJson(book.bookId);
+        if (encoded == null) { metadata.remove('titleTags'); } else { metadata['titleTags'] = encoded; }
+        await DownloadSettings.saveBookMetadata(book.bookId, metadata);
+      }
+      await DownloadSettings.save(options.withBookTags('', null));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('默认 EPUB 配置已保存')));
     } catch (_) {
