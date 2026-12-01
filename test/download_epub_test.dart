@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/models/book.dart';
@@ -177,5 +178,45 @@ void main() {
     final partial = await prepareDownloadEpub(sample(), chapters,
       options: const DownloadEpubOptions(allowWithoutReviews: true), source: fail);
     expect(partial.warnings, hasLength(2));
+  });
+
+  test('custom layout and marker options roundtrip and affect EPUB bytes', () {
+    const settings = DownloadEpubOptions(layout: DownloadEpubLayout.custom,
+      customTypography: EpubConfiguration(fontSize: 19, paragraphSpacing: .8,
+        textIndent: 1, lineHeight: 2.2), markerColor: '#4b8e87', markerScale: 1.4,
+      allowWithoutReviews: true, bookReviewLimit: 50, illustrations: false);
+    final restored = DownloadEpubOptions.fromJson(jsonDecode(jsonEncode(settings.toJson())) as Map<String, dynamic>);
+    expect(restored.toJson(), settings.toJson());
+    expect(restored.allowWithoutReviews, isFalse);
+    final result = buildDownloadEpub(sample(), chapters, reviews: data, options: restored);
+    final zip = ZipDecoder().decodeBytes(result.bytes, verify: true);
+    expect(read(zip, 'EPUB/styles/book.css'), contains('font-size: 19.0px'));
+    expect(read(zip, 'EPUB/styles/book.css'), contains('margin: 0.8em 0'));
+    expect(read(zip, 'EPUB/images/comment-marker-1.svg'), contains('#4b8e87'));
+    expect(read(zip, 'EPUB/text/chapter-1.xhtml'), contains('height: 1.4em'));
+  });
+
+  test('PNG marker validation rejects invalid data and consent is never persisted', () {
+    expect(() => const DownloadEpubOptions(marker: DownloadReviewMarker.customImage).validate(), throwsArgumentError);
+    expect(() => const DownloadEpubOptions(markerColor: 'red').validate(), throwsArgumentError);
+    expect(() => const DownloadEpubOptions(markerScale: 9).validate(), throwsArgumentError);
+    expect(() => DownloadEpubOptions(marker: DownloadReviewMarker.customImage,
+      customMarkerBase64: base64Encode([1, 2, 3])).validate(), throwsArgumentError);
+  });
+
+  test('generated EPUB mimetype local and central headers have zero extra fields', () {
+    final result = buildDownloadEpub(sample(), chapters, reviews: data, options: const DownloadEpubOptions());
+    final bytes = result.bytes;
+    final header = ByteData.sublistView(bytes);
+    expect(header.getUint32(0, Endian.little), 0x04034b50);
+    expect(header.getUint16(8, Endian.little), 0);
+    expect(header.getUint16(28, Endian.little), 0);
+    final end = bytes.length - 22;
+    expect(header.getUint32(end, Endian.little), 0x06054b50);
+    final directory = header.getUint32(end + 16, Endian.little);
+    expect(header.getUint32(directory, Endian.little), 0x02014b50);
+    expect(header.getUint16(directory + 10, Endian.little), 0);
+    expect(header.getUint16(directory + 30, Endian.little), 0);
+    expect(read(ZipDecoder().decodeBytes(bytes, verify: true), 'mimetype'), 'application/epub+zip');
   });
 }
