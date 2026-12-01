@@ -62,12 +62,12 @@ void main(List<String> args) {
     reviews: [first, second, third], images: {second: [pixel]});
   for (final marker in DownloadReviewMarker.values) {
     final result = buildDownloadEpub(book, {'1': text.join('\n'), '2': '夜空中，星光闪烁。'},
-      options: DownloadEpubOptions(marker: marker,
+      options: DownloadEpubOptions(marker: marker, preserveVolumes: marker.index.isEven,
         titlePage: EpubTitlePageOptions(style: TitlePageStyle.values[marker.index % 3],
           layout: switch (marker.index % 3) {
             0 => const TitlePageLayout(),
-            1 => const TitlePageLayout().withFontPreset(.85),
-            _ => const TitlePageLayout().withFontPreset(1.15).withValue('upperOffset', 20),
+            1 => const TitlePageLayout().withFontPreset(.85).withValue('footerAlign', 0).withValue('topLineStyle', 2).withValue('bottomLineStyle', 4),
+            _ => const TitlePageLayout().withFontPreset(1.15).withValue('upperOffset', 20).withValue('titleBold', 1).withValue('footerBold', 1).withValue('footerAlign', 2).withValue('bottomLineStyle', 1),
           },
           platform: '原创测试样本', message: '这是扉页导语示例。', footer1: 'EPUB First · 原创测试导出'),
         customMarkerBase64: marker == DownloadReviewMarker.customImage ? base64Encode(customMarker) : null), reviews: reviews,
