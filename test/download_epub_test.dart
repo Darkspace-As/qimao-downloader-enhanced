@@ -121,4 +121,28 @@ void main() {
       options: const DownloadEpubOptions(allowWithoutReviews: true));
     expect(partial.warnings, isNotEmpty);
   });
+
+  test('hot sort and per-resolved-paragraph limits count actual selected reviews', () {
+    final texts = ['原创段落一', '原创段落二'];
+    Review para(String body, int index, int likes) => Review(type: ReviewType.paragraph,
+      bookId: 'sample', chapterId: 'one', body: body, likes: likes,
+      anchor: ReviewAnchor.capture(texts, index));
+    final supplied = DownloadReviewData(bookComplete: true, paragraphComplete: true, reviews: [
+      Review(type: ReviewType.book, bookId: 'sample', body: 'LOW_BOOK', likes: 1),
+      Review(type: ReviewType.book, bookId: 'sample', body: 'HIGH_BOOK', likes: 10),
+      para('LOW_PARAGRAPH', 0, 1), para('HIGH_PARAGRAPH', 0, 10), para('OTHER_PARAGRAPH', 1, 2),
+    ]);
+    final result = buildDownloadEpub(sample(), chapters, reviews: supplied,
+      options: const DownloadEpubOptions(bookReviewLimit: 1, paragraphReviewLimit: 1));
+    final zip = ZipDecoder().decodeBytes(result.bytes);
+    final bookPage = read(zip, 'EPUB/reviews.xhtml');
+    final chapter = read(zip, 'EPUB/text/chapter-1.xhtml');
+    expect(bookPage, contains('HIGH_BOOK'));
+    expect(bookPage, isNot(contains('LOW_BOOK')));
+    expect(chapter, contains('HIGH_PARAGRAPH'));
+    expect(chapter, contains('OTHER_PARAGRAPH'));
+    expect(chapter, isNot(contains('LOW_PARAGRAPH')));
+    expect(result.bookReviewCount, 1);
+    expect(result.paragraphReviewCount, 2);
+  });
 }
