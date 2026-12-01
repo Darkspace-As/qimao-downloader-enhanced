@@ -30,6 +30,7 @@ class ReviewEpubExporter {
     DateTime? modified,
     String? css,
     EpubConfiguration? configuration,
+    String? downloadMarker,
   }) {
     final exportTime = (modified ?? DateTime.now()).toUtc();
     final original = engine.export(book, modified: exportTime, css: css,
@@ -189,7 +190,13 @@ class ReviewEpubExporter {
         final count = entry.value.childElements
             .where((e) => e.name.local == 'article').length;
         final ref = groupReferences[entry.key]!;
-        ref.children.add(XmlText(' [段评 $count]'));
+        if (downloadMarker == 'bubble') {
+          ref.children.add(_el('span', {'class': 'download-review-bubble'}, [XmlText('$count')]));
+        } else if (downloadMarker == 'number') {
+          ref.children.add(XmlText(' [$count]'));
+        } else {
+          ref.children.add(XmlText(' [段评 $count]'));
+        }
         ref.setAttribute('aria-label', '查看本段的 $count 条段评');
         entry.value.childElements.first.children.add(XmlText('本段评论（$count 条）'));
       }
@@ -210,11 +217,24 @@ class ReviewEpubExporter {
           'id': 'review-appendix', 'href': 'reviews.xhtml',
           'media-type': 'application/xhtml+xml',
         }));
-        _first(opf, 'spine').children.add(_el('itemref', {'idref': 'review-appendix'}));
+        final spine = _first(opf, 'spine');
         final nav = read('EPUB/nav.xhtml');
-        _first(nav, 'ol').children.add(_el('li', {}, [
-          _el('a', {'href': 'reviews.xhtml'}, [XmlText('书籍评论')]),
-        ]));
+        final list = _first(nav, 'ol');
+        final item = _el('itemref', {'idref': 'review-appendix'});
+        final link = _el('li', {}, [
+          _el('a', {'href': 'reviews.xhtml'}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]),
+        ]);
+        if (downloadMarker == null) {
+          spine.children.add(item);
+          list.children.add(link);
+        } else {
+          final chapterRef = spine.childElements.firstWhere((e) =>
+              e.getAttribute('idref') != 'cover-page', orElse: () => spine.childElements.first);
+          spine.children.insert(spine.children.indexOf(chapterRef), item);
+          final firstChapter = list.childElements.firstWhere((e) =>
+              !e.innerText.contains('封面'), orElse: () => list.childElements.first);
+          list.children.insert(list.children.indexOf(firstChapter), link);
+        }
       }
       final output = Archive();
       final mime = utf8.encode('application/epub+zip');
@@ -246,6 +266,9 @@ class ReviewEpubExporter {
 .review-footnote .review { margin: .6em 0; padding-top: .5em;
   border-top: 1px solid rgba(128, 128, 128, .25); }
 .review-reference, .review-backlink { color: inherit; }
+.download-review-bubble { display: inline-block; text-indent: 0; color: #9a9a9a;
+  border: 1px solid #9a9a9a; border-radius: .45em; font-size: .75em;
+  padding: 0 .28em; margin-left: .15em; vertical-align: middle; }
 ''';
 
   static XmlElement _first(XmlDocument doc, String name) =>
