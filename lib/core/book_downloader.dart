@@ -275,7 +275,7 @@ class BookDownloader {
       Book book, Map<String, String> chapters, DownloadEpubOptions options,
       void Function(String) status, void Function(List<String>)? onWarnings) async {
     status('正在准备 EPUB 封面及评论...');
-    final cover = options.cover && book.imgUrl.isNotEmpty
+    final cover = options.needsCover && book.imgUrl.isNotEmpty
         ? await _downloadImageForWeb(book.imgUrl) : null;
     final result = await prepareDownloadEpub(book, chapters, options: options,
       source: reviewSource, cover: cover, onStatus: status);
