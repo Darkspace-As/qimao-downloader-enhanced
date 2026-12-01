@@ -101,4 +101,16 @@ void main() {
     expect((await DownloadSettings.loadBookMetadata('two', supportDirectory: root))['titleTags'], '["恐怖"]');
     expect(await DownloadSettings.loadBookMetadata('three', supportDirectory: root), isEmpty);
   });
+
+  test('native title layout survives storage and leaves body settings intact', () async {
+    final defaults = const DownloadEpubOptions();
+    final json = defaults.toJson();
+    json['titlePage'] = {...defaults.titlePage.toJson(),
+      'layout': const TitlePageLayout().withValue('footerSize', 20).withValue('upperOffset', 25).toJson()};
+    final options = DownloadEpubOptions.fromJson(json);
+    await DownloadSettings.save(options, supportDirectory: root);
+    final loaded = await DownloadSettings.load(supportDirectory: root);
+    expect(loaded.titlePage.layout.toJson(), options.titlePage.layout.toJson());
+    expect(loaded.typography.toJson(), defaults.typography.toJson());
+  });
 }
