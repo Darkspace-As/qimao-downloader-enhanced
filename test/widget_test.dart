@@ -37,9 +37,41 @@ void main() {
   testWidgets('Empty search shows validation rather than a request', (tester) async {
     await tester.pumpWidget(const ProviderScope(child: MyApp()));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.search).first);
+    await tester.tap(find.byTooltip('开始搜索'));
     await tester.pump();
     expect(find.text('请输入小说ID、链接或关键词'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  for (final width in [390.0, 1024.0]) {
+    testWidgets('Adaptive navigation and palette preserve draft at width $width', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 844);
+      addTearDown(tester.view.reset);
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container, child: const MyApp(),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byType(width >= 800 ? NavigationRail : NavigationBar), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'my local sample');
+      await tester.tap(find.text('工作台'));
+      await tester.pumpAndSettle();
+      expect(find.text('阅读工作台'), findsOneWidget);
+      await tester.tap(find.text('任务'));
+      await tester.pumpAndSettle();
+      expect(find.text('当前任务'), findsOneWidget);
+      await tester.tap(find.text('设置').first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('淡粉'));
+      await tester.tap(find.text('淡粉'));
+      await tester.pumpAndSettle();
+      expect(container.read(paletteProvider), AppPalette.rose);
+      await tester.tap(find.text('发现'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byType(TextField)).controller?.text, 'my local sample');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 }
