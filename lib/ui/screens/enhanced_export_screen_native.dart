@@ -289,7 +289,7 @@ class _EnhancedExportScreenState extends State<EnhancedExportScreen> {
                   if (_copyright != null) Text('版权：$_copyright'),
                   Text('已导入插图：${_epubChapters.fold<int>(0, (n, c) => n + c.illustrations.length)} 张'),
                   if (_cover != null) Padding(padding: const EdgeInsets.all(12), child: Image.memory(_cover!, height: 160, fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const Text('封面无法显示，请重新选择'))),
+                    errorBuilder: (_, error, stack) => const Text('封面无法显示，请重新选择'))),
                   Wrap(spacing: 8, children: [
                     OutlinedButton(onPressed: () => _run(_pickCover), child: const Text('选择本书封面')),
                     OutlinedButton(onPressed: _cover == null ? null : () => _run(() async {
