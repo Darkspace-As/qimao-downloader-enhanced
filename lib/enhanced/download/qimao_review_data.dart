@@ -46,14 +46,17 @@ class BookEvaluation {
 }
 
 class QimaoBookReviews {
-  const QimaoBookReviews(this.evaluation, this.reviews, {this.nextId});
+  const QimaoBookReviews(this.evaluation, this.reviews, {this.nextId, this.cursorInvalid = false, this.skippedRows = 0});
+  final bool cursorInvalid;
+  final int skippedRows;
   final BookEvaluation evaluation;
   final List<Review> reviews;
   final String? nextId;
 }
 
 class QimaoParagraphReviews {
-  const QimaoParagraphReviews(this.reviews, this.reportedCount, {this.nextId, this.skippedRows = 0});
+  const QimaoParagraphReviews(this.reviews, this.reportedCount, {this.nextId, this.skippedRows = 0, this.cursorInvalid = false});
+  final bool cursorInvalid;
   final List<Review> reviews;
   final int? reportedCount;
   final int skippedRows;
@@ -143,19 +146,27 @@ class QimaoReviewImport {
 
   static String? cursor(Object? value) {
     if (value == null || value == '') return null;
+    if (value is int && value >= 0) return value.toString();
     if (value is! String || value.length > 2048 || value.trim().isEmpty) {
       throw const FormatException('无效分页游标');
     }
     return value;
   }
 
+  static (String?, bool) _safeCursor(Object? value) {
+    try { return (cursor(value), false); }
+    on FormatException { return (null, true); }
+  }
+
   static QimaoBookReviews book(String bookId, Map<String, dynamic> root) {
     final data = _data(root);
     _scope(data, 'book_id', bookId);
     final info = data['evaluates_info'] == null ? <String, dynamic>{} : object(data['evaluates_info']);
-    final rows = _rows(_list(data['list']), bookId);
+    var skipped = 0;
+    final rows = _rows(_list(data['list']), bookId, onInvalidRow: () => skipped++);
+    final (next, invalid) = _safeCursor(data['next_id']);
     return QimaoBookReviews(BookEvaluation.fromJson(info), rows,
-      nextId: cursor(data['next_id']));
+      nextId: next, cursorInvalid: invalid, skippedRows: skipped);
   }
 
   static QimaoParagraphReviews paragraph({required Book book, required String chapterId,
@@ -170,29 +181,32 @@ class QimaoReviewImport {
     _scope(data, 'chapter_id', chapterId);
     _scope(data, 'paragraph_id', paragraphId);
     final rows = <dynamic>[];
-    if (data['comment_list'] != null) rows.addAll(_list(data['comment_list']));
+    var skipped = 0;
+    var readable = false;
+    void addList(Object? value) {
+      if (value == null) return;
+      try { rows.addAll(_list(value)); readable = true; }
+      on FormatException { skipped++; }
+    }
+    addList(data['comment_list']);
     for (final key in preferTimeZone ? ['time_zone', 'hot_zone'] : ['hot_zone', 'time_zone']) {
-      if (data[key] == null) continue;
-      if (data[key] is List && (data[key] as List).isEmpty) continue;
-      final zone = object(data[key]);
-      // An empty/missing list in an optional zone does not invalidate the
-      // other zone. Explicitly malformed non-null lists remain errors.
-      if (zone['comment_list'] != null) rows.addAll(_list(zone['comment_list']));
+      final value = data[key];
+      if (value == null) continue;
+      if (value is List && value.isEmpty) continue;
+      if (value is! Map<String, dynamic>) { skipped++; continue; }
+      addList(value['comment_list']);
     }
-    if (data['hot_zone'] == null && data['time_zone'] == null && data['comment_list'] == null) {
-      throw const FormatException('缺少评论分区');
-    }
+    if (!readable) throw const FormatException('缺少有效评论列表');
     final time = data['time_zone'];
     final hot = data['hot_zone'];
     final timeCount = time is Map<String, dynamic> ? BookEvaluation._count(time['comment_count']) : null;
     final hotCount = hot is Map<String, dynamic> ? BookEvaluation._count(hot['comment_count']) : null;
     // These zones can overlap. Never add their totals.
-    var skipped = 0;
     final parsed = _rows(rows, book.bookId, chapterId: chapterId,
       paragraphId: paragraphId, anchor: anchor, onInvalidRow: () => skipped++);
+    final (next, invalid) = _safeCursor(time is Map<String, dynamic> ? time['next_id'] ?? data['next_id'] : data['next_id']);
     return QimaoParagraphReviews(parsed, timeCount ?? hotCount ?? BookEvaluation._count(data['comment_count']),
-      nextId: cursor(time is Map<String, dynamic> ? time['next_id'] ?? data['next_id'] : data['next_id']),
-      skippedRows: skipped);
+      nextId: next, cursorInvalid: invalid, skippedRows: skipped);
   }
   /// Read only source-provided cursors, within the configured preview limit.
   /// Retain successfully parsed pages if a later page fails.
@@ -221,7 +235,7 @@ class QimaoReviewImport {
       final target = total != null && total < limit ? total : limit;
       if (rows.length >= target) break;
       if (next == null) {
-        warning = '来源未提供更多书评游标';
+        warning = parsed.cursorInvalid ? '来源书评分页游标格式异常，已保留有效书评' : '来源未提供更多书评游标';
         break;
       }
       if (!seen.add(next)) {

@@ -28,6 +28,29 @@ final paragraphResponse = <String, dynamic>{'data': {
 }};
 
 void main() {
+  test('numeric source cursor follows next page and invalid cursor preserves rows', () async {
+    final calls = <String?>[];
+    final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 2, (cursor) async {
+      calls.add(cursor);
+      return {'data': {'list': [{'comment_id': '${calls.length}', 'content': '原创书评'}], 'next_id': cursor == null ? 123 : {'bad': true}}};
+    }, interval: Duration.zero);
+    expect(calls, [null, '123']);
+    expect(result.reviews.length, 2);
+    expect(warning, isNull);
+    final parsed = QimaoReviewImport.book('123', {'data': {'list': [{'content': '原创'}, null], 'next_id': []}});
+    expect(parsed.reviews.length, 1);
+    expect(parsed.skippedRows, 1);
+    expect(parsed.cursorInvalid, isTrue);
+  });
+  test('malformed optional zone retains independent valid paragraph list', () {
+    final parsed = QimaoReviewImport.paragraph(book: book, chapterId: 'c1', paragraphId: 'real-id',
+      anchor: ReviewAnchor(index: 0, text: '原创正文'), root: {'data': {
+        'hot_zone': {'comment_list': 'bad'}, 'time_zone': {'comment_list': [{'content': '有效段评'}], 'next_id': []},
+      }});
+    expect(parsed.reviews.single.body, '有效段评');
+    expect(parsed.skippedRows, 1);
+    expect(parsed.cursorInvalid, isTrue);
+  });
   test('optional empty paragraph zones and invalid rows retain valid comments', () {
     for (final zone in [null, {}, [], {'comment_list': null}]) {
       final parsed = QimaoReviewImport.paragraph(book: book, chapterId: 'c1', paragraphId: 'real-id',

@@ -184,6 +184,8 @@ class QimaoReviewCollector {
         final parsed = QimaoReviewImport.book(book.bookId,
           await request(() => bookPage(book.bookId, cursor, options.sort)));
         if (cursor == null) evaluation = parsed.evaluation;
+        if (parsed.cursorInvalid) note('书评分页游标格式异常，已保留有效书评');
+        if (parsed.skippedRows > 0) note('部分书评记录格式异常，已跳过');
         return (parsed.reviews, parsed.nextId);
       }, retain: options.bookReviews, expectedCount: () => evaluation.commentCount);
       bookComplete = !options.bookReviews || complete;
@@ -231,6 +233,7 @@ class QimaoReviewCollector {
               final parsed = QimaoReviewImport.paragraph(book: book, chapterId: chapter.id,
                 paragraphId: match.id, anchor: match.anchor, preferTimeZone: options.sort == ReviewSort.newest,
                 root: await request(() => paragraphPage(book.bookId, chapter.id, match.id, cursor, options.sort)));
+              if (parsed.cursorInvalid) { paragraphComplete = false; note('部分段评分页游标格式异常'); }
               if (parsed.skippedRows > 0) {
                 malformedCount += parsed.skippedRows;
                 paragraphComplete = false;
