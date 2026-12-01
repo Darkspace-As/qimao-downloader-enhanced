@@ -68,6 +68,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     final defaults = _epubOptions;
     var draft = defaults;
     var partial = false;
+    var onlineReviews = false;
     return Navigator.of(context).push<Book>(MaterialPageRoute(builder: (context) =>
       StatefulBuilder(builder: (context, update) {
         final effective = advanced ? draft : defaults;
@@ -122,19 +123,23 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
                 ]),
               ],
             ],
+            if (epub) Card(child: CheckboxListTile(
+              title: const Text('自动获取评分、书评与段评'),
+              subtitle: const Text('仅在有权访问时开启。根据内容收录配置自动请求；可能增加下载时间。授权仅本次任务有效。'),
+              value: onlineReviews, onChanged: (v) => update(() => onlineReviews = v ?? false))),
             if (unavailable) Card(child: CheckboxListTile(
-              title: const Text('评论覆盖尚未验证'),
-              subtitle: const Text('收录已载入的书评与可靠匹配的段评；尚无全量来源，须允许部分导出。'),
+              title: const Text('允许部分评论收录'),
+              subtitle: const Text('接口、预算或段落匹配失败时保留已取得的内容并标记部分完成；不勾选则严格失败。'),
               value: partial, onChanged: (v) => update(() => partial = v ?? false))),
             if (error != null) Padding(padding: const EdgeInsets.all(12), child: Text(error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error))),
           ])),
           bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(16),
-            child: FilledButton(onPressed: unavailable && !partial ? null : () {
+            child: FilledButton(onPressed: unavailable && !partial && !onlineReviews ? null : () {
               try {
                 final selected = advanced ? selectDownloadChapters(book, int.parse(first.trim()), int.parse(last.trim()))
                   .copyWith(category: category.trim(), publishedDate: publishedDate.trim(), publicationStatus: publicationStatus.trim()) : book;
-                _epubOptions = DownloadEpubOptions.fromJson(effective.toJson(), allowWithoutReviews: partial);
+                _epubOptions = DownloadEpubOptions.fromJson(effective.toJson(), allowWithoutReviews: partial, authorizedOnlineReviews: epub && onlineReviews);
                 Navigator.pop(context, selected);
               } catch (_) { update(() => error = '章节范围或配置无效，请检查后重试'); }
             }, child: const Text('开始下载')))),
@@ -432,7 +437,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
 
   Widget _evaluationCard(Book book) {
     final session = ref.watch(qimaoReviewSessionsProvider)[book.bookId];
-    final fields = session?.bookReviews?.evaluation.fields ?? const <String, String>{};
+    final fields = {...?session?.bookReviews?.evaluation.fields, ...?ref.watch(qimaoEvaluationCacheProvider)[book.bookId]};
     return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('书籍评价', style: Theme.of(context).textTheme.titleMedium),
