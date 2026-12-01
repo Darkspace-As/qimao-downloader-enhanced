@@ -5,6 +5,26 @@ import 'package:path_provider/path_provider.dart';
 import 'download_epub.dart';
 
 class DownloadSettings {
+  static Future<File> _reviewConsentFile(Directory? supportDirectory) async {
+    final root = supportDirectory ?? await getApplicationSupportDirectory();
+    await root.create(recursive: true);
+    return File(p.join(root.path, 'review-consent-v1.json'));
+  }
+  static Future<bool> loadReviewConsent({Directory? supportDirectory}) async {
+    final file = await _reviewConsentFile(supportDirectory);
+    if (!await file.exists() || await file.length() > 128) return false;
+    try {
+      final raw = jsonDecode(await file.readAsString());
+      return raw is Map && raw['version'] == 1 && raw['authorized'] == true;
+    } catch (_) { return false; }
+  }
+  static Future<void> saveReviewConsent(bool value, {Directory? supportDirectory}) async {
+    final file = await _reviewConsentFile(supportDirectory);
+    final temp = File('${file.path}.tmp');
+    await temp.writeAsString(jsonEncode({'version': 1, 'authorized': value}), flush: true);
+    await temp.rename(file.path);
+  }
+
   static Future<File> _file(Directory? supportDirectory) async {
     final root = supportDirectory ?? await getApplicationSupportDirectory();
     await root.create(recursive: true);
