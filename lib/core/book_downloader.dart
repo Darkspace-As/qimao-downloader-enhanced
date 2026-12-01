@@ -287,7 +287,15 @@ class BookDownloader {
       String path, DownloadEpubOptions options, void Function(String) status,
       void Function(List<String>)? onWarnings) async {
     final bytes = await _generateEpubForWeb(book, chapters, options, status, onWarnings);
-    await File(path).writeAsBytes(bytes, flush: true);
+    final target = File(path);
+    final temp = await target.parent.createTemp('.epub-write-');
+    try {
+      final pending = File(p.join(temp.path, 'book.epub'));
+      await pending.writeAsBytes(bytes, flush: true);
+      await pending.rename(target.path);
+    } finally {
+      await temp.delete(recursive: true);
+    }
   }
 
   // 下载封面图片（Web版本）
