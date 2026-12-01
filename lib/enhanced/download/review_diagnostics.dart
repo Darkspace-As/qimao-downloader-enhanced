@@ -71,27 +71,21 @@ class ReviewDiagnostics {
       // Bounded names of other pagination-like schema fields, excluding
       // arbitrary keys, sensitive fields, and every field value.
       fields['paginationCandidates'] = data.keys.whereType<String>().where((key) =>
-        RegExp(r'^[A-Za-z_]{1,40}
-  }
-  static Future<String> read() async { await _pending; await _load(); return _lines.join('\n'); }
-  static Future<void> clear() async {
-    final operation = _pending.then((_) async {
-      await _load();
-      await storage.writeLog('');
-      _lines.clear();
-    });
-    _pending = operation.catchError((Object _) {});
-    await operation;
-  }
-}
-).hasMatch(key) &&
-        RegExp(r'page|cursor|next|offset|has.?more', caseSensitive: false).hasMatch(key) &&
+        RegExp(r'^[A-Za-z_]{1,40}$').hasMatch(key) &&
         !RegExp(r'token|secret|auth|sign|pass|cookie|session|key', caseSensitive: false).hasMatch(key)
       ).take(24).map((key) => '$key:${_shape(data[key])}').toList();
     }
     record('http.shape', fields);
   }
   static Future<String> read() async { await _pending; await _load(); return _lines.join('\n'); }
+  /// A fresh, local UTF-8 text snapshot; JSONL lines remain machine-readable.
+  static Future<({String fileName, List<int> bytes})?> exportText({DateTime? now}) async {
+    final value = await read();
+    if (value.trim().isEmpty) return null;
+    final stamp = (now ?? DateTime.now()).toUtc().toIso8601String()
+      .replaceAll(':', '-').replaceAll('.', '-');
+    return (fileName: 'lingmao-diagnostics-$stamp.txt', bytes: utf8.encode('$value\n'));
+  }
   static Future<void> clear() async {
     final operation = _pending.then((_) async {
       await _load();

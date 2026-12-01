@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../enhanced/download/review_diagnostics.dart';
+import 'diagnostic_export_button.dart';
 
 class ReviewDiagnosticsScreen extends StatefulWidget {
   const ReviewDiagnosticsScreen({super.key});
@@ -31,12 +32,14 @@ class _ReviewDiagnosticsScreenState extends State<ReviewDiagnosticsScreen> {
     body: FutureBuilder<String>(future: _log, builder: (context, snapshot) {
       final value = snapshot.data ?? '';
       return ListView(padding: const EdgeInsets.all(20), children: [
-        const Text('保留最近 400 条评论诊断事件（UTC 时间）。只记录书籍 ID、结构类型、计数及异常类别，不记录正文、昵称、签名或凭据。日志仅保存在本机；复制前请自行检查。'),
+        const Text('保留最近 400 条评论诊断事件（UTC 时间）。只记录书籍 ID、结构类型、计数及异常类别，不记录正文、昵称、签名或凭据。日志仅保存在本机；复制或导出前请自行检查。可将 TXT 保存到文件 App，主动分享给协助排查问题的人。'),
         const SizedBox(height: 12),
         FilledButton.icon(onPressed: value.isEmpty ? null : () async {
           await Clipboard.setData(ClipboardData(text: value));
           if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('诊断日志已复制')));
         }, icon: const Icon(Icons.copy), label: const Text('复制全部日志')),
+        const SizedBox(height: 8),
+        DiagnosticExportButton(enabled: value.isNotEmpty),
         const SizedBox(height: 12),
         if (snapshot.connectionState != ConnectionState.done) const LinearProgressIndicator()
         else SelectableText(value.isEmpty ? '暂无诊断日志，请先执行书评查询或下载。' : value),

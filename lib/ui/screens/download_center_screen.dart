@@ -9,6 +9,7 @@ import '../../enhanced/download/download_history.dart';
 import '../../providers/book_provider.dart';
 import 'offline_task_panel.dart';
 import 'review_diagnostics_screen.dart';
+import 'diagnostic_export_button.dart';
 import '../../enhanced/download/epub_source_snapshot.dart';
 import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/download_epub.dart';
@@ -214,6 +215,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         const SizedBox(height: 8),
         ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('运行状态与详细信息'), initiallyExpanded: metrics.isEmpty, children: [SelectableText(state.status)]),
         TextButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReviewDiagnosticsScreen())), icon: const Icon(Icons.bug_report_outlined), label: const Text('查看诊断日志')),
+        if (!state.isDownloading && (state.status.startsWith('错误:') || state.status.contains('失败') || state.status.contains('部分内容不可用') || state.status.contains('补评副本已保存'))) const DiagnosticExportButton(),
         if (state.isDownloading) ...[
           const SizedBox(height: 8), LinearProgressIndicator(value: state.progress.clamp(0.0, 1.0).toDouble()),
           Text('${(state.progress.clamp(0.0, 1.0) * 100).round()}%'),

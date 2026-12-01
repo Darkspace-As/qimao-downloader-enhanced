@@ -21,6 +21,17 @@ void main() {
     await ReviewDiagnostics.clear();
     expect(await ReviewDiagnostics.read(), isEmpty);
   });
+  test('TXT export preserves UTF-8 JSON lines and does not clear the log', () async {
+    await ReviewDiagnostics.clear();
+    expect(await ReviewDiagnostics.exportText(), isNull);
+    ReviewDiagnostics.record('test', {'label': '中文诊断'});
+    final file = (await ReviewDiagnostics.exportText(now: DateTime.utc(2026, 12, 2)))!;
+    expect(file.fileName, 'lingmao-diagnostics-2026-12-02T00-00-00-000Z.txt');
+    final value = utf8.decode(file.bytes);
+    expect(value, '${await ReviewDiagnostics.read()}\n');
+    expect(jsonDecode(value)['label'], '中文诊断');
+    await ReviewDiagnostics.clear();
+  });
   test('diagnostic buffer keeps only the newest 400 events', () async {
     await ReviewDiagnostics.clear();
     for (var i = 0; i < 405; i++) {
