@@ -50,7 +50,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
   }
 
   Future<void> _perform(Future<void> Function() task) async {
-    if (_busy || !(await ref.read(reviewConsentProvider.future)) || !mounted) return;
+    if (_busy || !(await ref.read(reviewConsentProvider.future).catchError((Object _) => false)) || !mounted) return;
     setState(() { _busy = true; _message = null; });
     try { await task(); }
     catch (e) { if (mounted) setState(() => _message = e.toString()); }
@@ -205,7 +205,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
           const SizedBox(height: 12),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _stat('评分', evaluations['评分']),
-            _stat('评价人数', evaluations['评价人数']),
+            _stat('评价人数', evaluations['评价人数']?.replaceFirst(RegExp(r'人评价$'), '人')),
             _stat('评价评论数', evaluations['评价评论数']),
           ]),
           const SizedBox(height: 12),
