@@ -1,0 +1,140 @@
+import 'dart:convert';
+import '../../models/book.dart';
+import '../reviews/review.dart';
+import 'download_epub.dart';
+
+/// Parser for the user-supplied evaluation and paragraph response examples.
+/// These schemas have not yet been verified against a live authorized service.
+class BookEvaluation {
+  const BookEvaluation({this.score, this.peopleCount, this.commentCount, this.positivePercent});
+  final String? score, positivePercent;
+  final int? peopleCount, commentCount;
+
+  static String? _decimal(Object? value, double max) {
+    final raw = value?.toString().trim() ?? '';
+    if (!RegExp(r'^\d+(\.\d+)?$').hasMatch(raw) || raw.length > 20) return null;
+    final n = double.tryParse(raw);
+    return n != null && n.isFinite && n >= 0 && n <= max ? raw : null;
+  }
+  static int? _count(Object? value) {
+    final raw = value?.toString() ?? '';
+    if (!RegExp(r'^\d{1,15}$').hasMatch(raw)) return null;
+    return int.tryParse(raw);
+  }
+  factory BookEvaluation.fromJson(Map<String, dynamic> json) => BookEvaluation(
+    score: _decimal(json['score'], 100),
+    peopleCount: _count(json['eval_people_count']),
+    commentCount: _count(json['eval_comment_count']),
+    positivePercent: _decimal(json['positive_percent']?.toString().replaceFirst(RegExp(r'%$'), ''), 100),
+  );
+  Map<String, String> get fields => {
+    if (score != null) '评分': score!,
+    if (peopleCount != null) '评价人数': '$peopleCount',
+    if (commentCount != null) '评价评论数': '$commentCount',
+    if (positivePercent != null) '好评率（来源值）': positivePercent!,
+  };
+}
+
+class QimaoBookReviews {
+  const QimaoBookReviews(this.evaluation, this.reviews);
+  final BookEvaluation evaluation;
+  final List<Review> reviews;
+}
+
+class QimaoReviewImport {
+  static Map<String, dynamic> object(Object? value) {
+    if (value is! Map<String, dynamic>) throw const FormatException('响应必须是 JSON 对象');
+    return value;
+  }
+  static Map<String, dynamic> decode(String input) {
+    if (utf8.encode(input).length > 5 * 1024 * 1024) throw const FormatException('JSON 超过 5 MiB');
+    return object(jsonDecode(input));
+  }
+  static Map<String, dynamic> _data(Map<String, dynamic> root) => object(root['data']);
+  static List<dynamic> _list(Object? value) {
+    if (value is! List || value.length > 10000) throw const FormatException('评论列表缺失或超限');
+    return value;
+  }
+  static String? _text(Object? value, {int max = 16000}) {
+    if (value is! String || value.trim().isEmpty || value.length > max) return null;
+    if (value.runes.any((c) => c < 32 && c != 9 && c != 10 && c != 13 ||
+        c == 0xfffe || c == 0xffff)) return null;
+    return value.trim();
+  }
+  static void _scope(Map<String, dynamic> row, String key, String expected) {
+    if (row[key] != null && row[key].toString() != expected) {
+      throw FormatException('响应中的 $key 与所选范围不一致');
+    }
+  }
+  static List<Review> _rows(List<dynamic> rows, String bookId, {String? chapterId,
+    String? paragraphId, ReviewAnchor? anchor}) {
+    final result = <Review>[];
+    final keys = <(String?, String)>{};
+    for (final raw in rows) {
+      final row = object(raw);
+      _scope(row, 'book_id', bookId);
+      if (chapterId != null) _scope(row, 'chapter_id', chapterId);
+      if (paragraphId != null) _scope(row, 'paragraph_id', paragraphId);
+      final body = _text(row['content']);
+      if (body == null) throw const FormatException('评论正文无效');
+      final user = row['user_info'];
+      final nickname = user is Map<String, dynamic> ? _text(user['nickname'], max: 200) : null;
+      // The supplied examples do not identify stable IDs, timestamps or likes.
+      // Do not infer these from unrelated fields or invent them.
+      if (!keys.add((nickname, body))) continue;
+      result.add(Review(type: chapterId == null ? ReviewType.book : ReviewType.paragraph,
+        source: 'qimao-user-supplied-response', bookId: bookId, chapterId: chapterId,
+        nickname: nickname, body: body, anchor: anchor));
+    }
+    return List.unmodifiable(result);
+  }
+
+  static QimaoBookReviews book(String bookId, Map<String, dynamic> root) {
+    final data = _data(root);
+    _scope(data, 'book_id', bookId);
+    final info = object(data['evaluates_info']);
+    final rows = _rows(_list(data['list']), bookId);
+    return QimaoBookReviews(BookEvaluation.fromJson(info), rows);
+  }
+
+  static List<Review> paragraph({required Book book, required String chapterId,
+    required String paragraphId, required ReviewAnchor anchor,
+    required Map<String, dynamic> root}) {
+    if (!book.catalog.any((c) => c.id == chapterId) || paragraphId.trim().isEmpty ||
+        paragraphId.length > 200 || ReviewAnchor.normalize(anchor.text).isEmpty) {
+      throw const FormatException('需要当前书籍的真实章节、段落 ID 与原文');
+    }
+    final data = _data(root);
+    _scope(data, 'book_id', book.bookId);
+    _scope(data, 'chapter_id', chapterId);
+    _scope(data, 'paragraph_id', paragraphId);
+    final rows = <dynamic>[];
+    for (final key in ['hot_zone', 'time_zone']) {
+      if (data[key] == null) continue;
+      rows.addAll(_list(object(data[key])['comment_list']));
+    }
+    if (data['hot_zone'] == null && data['time_zone'] == null) {
+      throw const FormatException('缺少评论分区');
+    }
+    return _rows(rows, book.bookId, chapterId: chapterId, paragraphId: paragraphId, anchor: anchor);
+  }
+}
+
+/// Explicitly imported data, scoped to the selected book. First-page response
+/// examples do not prove pagination or complete paragraph coverage.
+class QimaoReviewSession {
+  QimaoBookReviews? bookReviews;
+  final Map<(String, String), List<Review>> paragraphs = {};
+  DownloadReviewData toDownload(Book book) {
+    final ids = book.catalog.map((c) => c.id).toSet();
+    return DownloadReviewData(
+      reviews: List.unmodifiable([
+        ...?bookReviews?.reviews,
+        for (final entry in paragraphs.entries)
+          if (ids.contains(entry.key.$1)) ...entry.value,
+      ]),
+      evaluationFields: bookReviews?.evaluation.fields ?? const {},
+      bookComplete: false, paragraphComplete: false,
+    );
+  }
+}
