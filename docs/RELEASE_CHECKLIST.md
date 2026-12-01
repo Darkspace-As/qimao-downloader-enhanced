@@ -1,4 +1,24 @@
-# v2.0.0 稳定版验收清单
+# EPUB First v3.0.0 候选验收清单
+
+## 最新已验证基线（2026-12-01）
+
+- Head: `1e45cc9e347c33485828a4478d30dfee52927ef6`。
+- [Flutter validation #273](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46617365104)：锁文件通过、静态分析 0 问题、175/175 Flutter 测试、3 项 Python 测试、六本实际 EPUB 结构检查全部通过。
+- [六本 EPUB 样本](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46617365104/artifacts/15470653191)：真实构建归档 32221 bytes，SHA256 a2fda4af15c511bdaebeaba5702d31e23f1e356e8b3c68141ddfd0e5075c21a6，2026-12-15 09:33:31 UTC 到期。仅原创测试数据和占位图片。
+- [Build candidate apps #67](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46617365144)：候选校验已成功；截至本次查看 iOS 编译仍在执行，不能当作已生成的新 IPA。
+
+## 本轮新增验收门禁
+
+- [x] 已验证样本 ZIP mimetype 无额外字段，资源清单、目录及脚注引用通过内部检查。
+- [x] 六种段评标记生成真实 EPUB 文件。
+- [ ] 独立 EPUBCheck 5.4.0（官方固定版本 HTTPS 分发；记录下载 SHA256，尚无独立已核实的预期摘要）。CI 已新增执行及 JSON 报告保存，warning/error 均阻断候选构建；新结果尚未取得。
+- [ ] 新增原生设置读取/写入/替换/损坏文件处理以及历史检查点实际磁盘测试，待 CI 验证。
+- [ ] iPhone/iPad Apple Books：书评目录、双向段评跳转、图片、六种气泡、字体及夜间阅读。
+- [ ] iOS 真机：下载配置重启保留、章节范围、文件编号与保存、历史状态及权限；不把原生目录离线测试当成真机通过。
+- [ ] 已授权的真实在线评论、正文及插图来源和许可；无来源时不能宣称实现用户核心目标，不生成虚假评论。
+- [ ] 正式版本号、签名身份、完整来源/许可审计、最终 CI、真机验证、Release notes、合并和发布。仍保留同一开发分支和 PR #1。
+
+## 历史基线（v2.0.0，以下仅为历史证据）
 
 更新：2026-12-01。当前为联合开发候选，尚未正式发行。
 
