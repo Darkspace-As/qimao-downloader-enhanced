@@ -40,6 +40,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     var markerScale = initial.markerScale;
     var customMarker = initial.customMarkerBase64;
     var illustrations = initial.illustrations;
+    var preserveVolumes = initial.preserveVolumes;
     final initialTitle = initial.titlePage;
     var titleLayout = initialTitle.layout;
     var titleEnabled = initialTitle.enabled;
@@ -194,6 +195,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
           if (section == 'content' || section == 'all') ...[
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('包含正文插图'),
             value: illustrations, onChanged: (v) => update(() => illustrations = v)),
+          SwitchListTile(title: const Text('导出 EPUB 时保留卷目录分组'), value: preserveVolumes, onChanged: (v) => update(() => preserveVolumes = v)),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('包含封面'),
             value: cover, onChanged: (v) => update(() => cover = v)),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('收录书评'),
@@ -284,7 +286,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               cover: cover, commentImages: commentImages, allowWithoutReviews: allowWithoutReviews,
               bookReviewLimit: bookReviewLimit, paragraphReviewLimit: paragraphReviewLimit, sort: sort,
               markerColor: markerColor, markerScale: markerScale, customMarkerBase64: customMarker,
-              illustrations: illustrations, titlePage: titleOptions(), customTypography: customConfig())),
+              illustrations: illustrations, preserveVolumes: preserveVolumes, titlePage: titleOptions(), customTypography: customConfig())),
             child: Text(settingsOnly ? '保存默认设置' : '应用本次设置')),
         )),
       ))));
