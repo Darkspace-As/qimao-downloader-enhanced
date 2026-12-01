@@ -6,9 +6,12 @@ import 'package:crypto/crypto.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../ui/screens/review_tools_body.dart';
+import '../reviews/review.dart';
 
 const librarySourceLimit = 10 * 1024 * 1024;
 const libraryCoverLimit = 512 * 1024;
+const libraryReviewLimit = 5 * 1024 * 1024;
+const libraryReviewCountLimit = 10000;
 const _chunkSize = 64 * 1024;
 
 class LibraryBook {
@@ -50,7 +53,7 @@ class LibraryStore {
   static Future<LibraryStore> open(DatabaseFactory factory, String path) async {
     final db = await factory.openDatabase(path, options: OpenDatabaseOptions(
       singleInstance: false,
-      version: 1,
+      version: 2,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
         await db.execute('PRAGMA busy_timeout = 5000');
@@ -81,12 +84,27 @@ class LibraryStore {
           )
         ''');
         await db.execute('CREATE INDEX books_recent ON books(last_opened, imported_at)');
+        await _createReviews(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) await _createReviews(db);
       },
       onDowngrade: (db, oldVersion, newVersion) async {
         throw StateError('不支持将书库从 $oldVersion 降级到 $newVersion');
       },
     ));
     return LibraryStore._(db);
+  }
+
+  static Future<void> _createReviews(Database db) async {
+    await db.execute('''
+      CREATE TABLE book_reviews (
+        book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        payload TEXT NOT NULL,
+        PRIMARY KEY (book_id, position)
+      )
+    ''');
   }
 
   Future<void> close() => _db.close();
@@ -209,6 +227,69 @@ class LibraryStore {
       throw const FormatException('封面须为优化后的 PNG，最大 512 KB');
     }
     await _update(id, {'cover': cover});
+  }
+
+
+  /// Validate every row before replacing; reject wrong-book or missing book IDs
+  /// instead of guessing or silently attaching another book's comments.
+  Future<int> replaceReviews(String id, String source) async {
+    if (utf8.encode(source).length > libraryReviewLimit) {
+      throw const FormatException('评论文件超过 5 MB');
+    }
+    final batch = ReviewBatch.importJson(source.replaceFirst(RegExp('^\uFEFF'), ''));
+    if (batch.issues.isNotEmpty) {
+      throw FormatException('评论导入失败：${batch.issues.first}（共 ${batch.issues.length} 个问题）');
+    }
+    if (batch.reviews.isEmpty) throw const FormatException('评论文件为空；清空请使用独立操作');
+    if (batch.reviews.length > libraryReviewCountLimit) throw const FormatException('最多 10000 条评论');
+    if (batch.reviews.any((r) => r.bookId != id)) {
+      throw const FormatException('评论必须全部属于当前书籍，且 bookId 不可缺失');
+    }
+    final rows = batch.reviews.map((r) => jsonEncode(r.toJson())).toList();
+    if (rows.any((row) => utf8.encode(row).length > 64 * 1024) ||
+        rows.fold<int>(0, (sum, row) => sum + utf8.encode(row).length) > libraryReviewLimit) {
+      throw const FormatException('规范化评论超过存储限制（单条 64 KB，总计 5 MB）');
+    }
+    await _db.transaction((txn) async {
+      final book = await txn.query('books', columns: ['id'], where: 'id = ?', whereArgs: [id]);
+      if (book.isEmpty) throw StateError('书籍不存在');
+      await txn.delete('book_reviews', where: 'book_id = ?', whereArgs: [id]);
+      final writes = txn.batch();
+      for (var i = 0; i < rows.length; i++) {
+        writes.insert('book_reviews', {'book_id': id, 'position': i, 'payload': rows[i]});
+      }
+      await writes.commit(noResult: true);
+    });
+    return rows.length;
+  }
+
+  Future<List<Review>> readReviews(String id) async {
+    return _db.transaction((txn) async {
+      if ((await txn.query('books', columns: ['id'], where: 'id = ?', whereArgs: [id])).isEmpty) {
+        throw StateError('书籍不存在');
+      }
+      final result = <Review>[];
+      var bytes = 0;
+      while (true) {
+        final rows = await txn.query('book_reviews', where: 'book_id = ? AND position >= ?',
+          whereArgs: [id, result.length], orderBy: 'position ASC', limit: 8);
+        if (rows.isEmpty) break;
+        for (final row in rows) {
+          final payload = row['payload'] as String;
+          bytes += utf8.encode(payload).length;
+          if (row['position'] != result.length || result.length >= libraryReviewCountLimit ||
+              bytes > libraryReviewLimit) throw const FormatException('评论记录损坏或超过限制');
+          final review = Review.fromJson(jsonDecode(payload) as Map<String, dynamic>);
+          if (review.bookId != id) throw const FormatException('评论所属书籍不一致');
+          result.add(review);
+        }
+      }
+      return List<Review>.unmodifiable(result);
+    });
+  }
+
+  Future<void> clearReviews(String id) async {
+    await _db.delete('book_reviews', where: 'book_id = ?', whereArgs: [id]);
   }
 
   Future<void> remove(String id) async {
