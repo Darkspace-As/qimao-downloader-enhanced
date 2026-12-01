@@ -59,14 +59,21 @@ jobs:
       - name: Generate and inspect original EPUB samples
         run: |
           dart run tool/export_download_sample.dart build/epub-samples
-          for sample in build/epub-samples/*.epub; do
-            echo "$sample"
-            python3 tool/check_epub.py "$sample"
-          done
+          sh tool/validate_epub_samples.sh build/epub-samples
+      - name: Upload EPUB validation reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: epubcheck-reports
+          path: build/epub-samples/reports/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload EPUB output samples
         uses: actions/upload-artifact@v4
         with:
           name: epub-first-original-samples
-          path: build/epub-samples/*.epub
+          path: |
+            build/epub-samples/*.epub
+            build/epub-samples/reports/
           if-no-files-found: error
           retention-days: 14
