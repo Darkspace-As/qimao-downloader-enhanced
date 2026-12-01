@@ -7,6 +7,8 @@ import '../core/book_downloader.dart';
 import '../enhanced/download/download_epub.dart';
 import '../enhanced/download/download_history.dart';
 import '../enhanced/download/qimao_review_data.dart';
+import '../enhanced/download/qimao_review_client.dart';
+import '../enhanced/download/qimao_review_collector.dart';
 
 // API Client 的单例 Provider
 final apiClientProvider = Provider((ref) => ApiClient());
@@ -210,14 +212,46 @@ final downloadReviewSourceProvider = Provider<DownloadReviewSource?>((ref) => nu
 // Imported or explicitly retrieved response data stays in this app session.
 final qimaoReviewSessionsProvider = StateProvider<Map<String, QimaoReviewSession>>((ref) => const {});
 
+// Keep the collector stable across task state updates, with an in-memory cache.
+final qimaoCollectorProvider = Provider<QimaoReviewCollector>((ref) {
+  final client = QimaoReviewClient();
+  return QimaoReviewCollector(
+    bookPage: (id, cursor, sort) => client.fetchBook(id, nextId: cursor,
+      sort: sort == ReviewSort.hot ? '0' : '1'),
+    bubbles: client.fetchBubbles,
+    paragraphPage: (bookId, chapterId, paragraphId, cursor, sort) =>
+      client.fetchParagraph(bookId, chapterId, paragraphId, nextId: cursor,
+        hot: sort == ReviewSort.hot ? '1' : '0'),
+  );
+});
+final qimaoEvaluationCacheProvider = StateProvider<Map<String, Map<String, String>>>((ref) => const {});
+
 final downloadProvider =
     StateNotifierProvider<DownloadNotifier, DownloadState>((ref) {
   final apiClient = ref.watch(apiClientProvider);
   return DownloadNotifier(BookDownloader(apiClient,
-    reviewSource: (book, options) async {
+    contextReviewSource: (book, chapters, options, status) async {
       final source = ref.read(downloadReviewSourceProvider);
-      if (source != null) return source(book, options);
-      return ref.read(qimaoReviewSessionsProvider)[book.bookId]?.toDownload(book) ?? const DownloadReviewData();
+      if (source != null && options.wantsReviews) return source(book, options);
+      final imported = ref.read(qimaoReviewSessionsProvider)[book.bookId]?.toDownload(book);
+      if (!options.authorizedOnlineReviews) return imported ?? const DownloadReviewData();
+      final result = await ref.read(qimaoCollectorProvider).collect(book, chapters, options, status);
+      if (result.evaluationFields.isNotEmpty) {
+        final cache = ref.read(qimaoEvaluationCacheProvider.notifier);
+        final values = {...cache.state, book.bookId: result.evaluationFields};
+        if (values.length > 32) values.remove(values.keys.first);
+        cache.state = values;
+      }
+      // Preserve a previously imported scope if this request returned nothing for it.
+      final liveBook = result.reviews.any((r) => r.chapterId == null);
+      final liveParagraph = result.reviews.any((r) => r.chapterId != null);
+      return DownloadReviewData(reviews: List.unmodifiable([
+        ...result.reviews,
+        for (final row in imported?.reviews ?? const [])
+          if (row.chapterId == null ? !liveBook && !result.bookComplete : !liveParagraph && !result.paragraphComplete) row,
+      ]), evaluationFields: {...?imported?.evaluationFields, ...result.evaluationFields},
+        bookComplete: result.bookComplete, paragraphComplete: result.paragraphComplete,
+        sourceWarnings: result.sourceWarnings);
     },
     evaluationSource: (book) => ref.read(qimaoReviewSessionsProvider)[book.bookId]?.bookReviews?.evaluation.fields ?? const {},
   ));
