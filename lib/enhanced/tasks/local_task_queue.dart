@@ -241,6 +241,13 @@ class LocalTaskQueue extends ChangeNotifier {
     }
   });
 
+  Future<String> readSource(String id) => _serial(() async {
+    _find(id);
+    final source = _input(id);
+    if (await source.length() > localTaskInputLimit) throw const FormatException('正文过大');
+    return source.readAsString();
+  });
+
   Future<void> retry(String id) => _serial(() async {
     final task = _find(id);
     if ([LocalTaskStatus.failed, LocalTaskStatus.interrupted, LocalTaskStatus.canceled].contains(task.status)) {
