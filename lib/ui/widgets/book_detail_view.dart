@@ -64,15 +64,16 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     var advanced = false;
     String? error;
     final epub = _selectedFormat == DownloadFormat.epub;
-    final sourceAvailable = ref.read(downloadReviewSourceProvider) != null;
+    final onlineReviews = epub && (await ref.read(reviewConsentProvider.future));
+    if (!mounted) return null;
+    final sourceAvailable = onlineReviews || ref.read(downloadReviewSourceProvider) != null;
     final defaults = _epubOptions;
     var draft = defaults;
-    var partial = false;
-    var onlineReviews = false;
+    var partial = true;
     return Navigator.of(context).push<Book>(MaterialPageRoute(builder: (context) =>
       StatefulBuilder(builder: (context, update) {
         final effective = advanced ? draft : defaults;
-        final unavailable = epub && effective.wantsReviews && !sourceAvailable;
+        final showReviewPolicy = epub && effective.wantsReviews;
         Widget field(String label, String value, ValueChanged<String> changed, {bool numeric = false, int? maxLength}) =>
           Padding(padding: const EdgeInsets.only(bottom: 12), child: TextFormField(
             key: ValueKey(label), initialValue: value, onChanged: changed, maxLength: maxLength,
@@ -93,7 +94,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
             ]))),
             const SizedBox(height: 12),
             SwitchListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 8), title: const Text('自定义本次任务'),
-              value: advanced, onChanged: (v) => update(() { advanced = v; partial = false; error = null; })),
+              value: advanced, onChanged: (v) => update(() { advanced = v; partial = true; error = null; })),
             if (advanced) ...[
               panel('导出范围', Icons.format_list_numbered, [
                 const Text('包含起止章节，来源可能仍提供整本缓存。'),
@@ -118,16 +119,15 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
                         sourceAvailable: sourceAvailable, section: item.$1, book: book.copyWith(
                           category: category, publishedDate: publishedDate, publicationStatus: publicationStatus));
                       if (!context.mounted || options == null) return;
-                      update(() { draft = options; partial = false; });
+                      update(() { draft = options; partial = true; });
                     }),
                 ]),
               ],
             ],
-            if (epub) Card(child: CheckboxListTile(
-              title: const Text('自动获取评分、书评与段评'),
-              subtitle: const Text('仅在有权访问时开启。根据内容收录配置自动请求；可能增加下载时间。授权仅本次任务有效。'),
-              value: onlineReviews, onChanged: (v) => update(() => onlineReviews = v ?? false))),
-            if (unavailable) Card(child: CheckboxListTile(
+            if (epub) Card(child: ListTile(
+              title: Text(onlineReviews ? '评论自动收录已启用' : '评论自动收录未启用'),
+              subtitle: const Text('授权在设置中统一管理；段评随已取得的正文自动匹配。'))),
+            if (showReviewPolicy) Card(child: CheckboxListTile(
               title: const Text('允许部分评论收录'),
               subtitle: const Text('接口、预算或段落匹配失败时保留已取得的内容并标记部分完成；不勾选则严格失败。'),
               value: partial, onChanged: (v) => update(() => partial = v ?? false))),
@@ -135,7 +135,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
               style: TextStyle(color: Theme.of(context).colorScheme.error))),
           ])),
           bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(16),
-            child: FilledButton(onPressed: unavailable && !partial && !onlineReviews ? null : () {
+            child: FilledButton(onPressed: () {
               try {
                 final selected = advanced ? selectDownloadChapters(book, int.parse(first.trim()), int.parse(last.trim()))
                   .copyWith(category: category.trim(), publishedDate: publishedDate.trim(), publicationStatus: publicationStatus.trim()) : book;
@@ -438,11 +438,13 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
   Widget _evaluationCard(Book book) {
     final session = ref.watch(qimaoReviewSessionsProvider)[book.bookId];
     final fields = {...?ref.watch(qimaoEvaluationCacheProvider)[book.bookId], ...?session?.bookReviews?.evaluation.fields};
+    final reviewStatus = ref.watch(autoReviewStatusProvider)[book.bookId];
     return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('书籍评价', style: Theme.of(context).textTheme.titleMedium),
         Text('评分：${fields['评分'] ?? "未知"} · 评价人数：${fields['评价人数'] ?? "未知"}'),
         if (fields['评价评论数'] != null) Text('评价评论数：${fields['评价评论数']}'),
+        if (reviewStatus != null) Text(reviewStatus),
         Text('已载入书评 ${session?.bookReviews?.reviews.length ?? 0} 条 · 段评 ${session?.paragraphs.length ?? 0} 个段落'),
         OutlinedButton.icon(icon: const Icon(Icons.chat_bubble_outline),
           label: const Text('书评、段评与评分'),
