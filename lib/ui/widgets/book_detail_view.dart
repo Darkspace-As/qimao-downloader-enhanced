@@ -49,7 +49,8 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     Directory? directory;
     try {
       if (Platform.isIOS) {
-        directory = await getApplicationDocumentsDirectory();
+        final documents = await getApplicationDocumentsDirectory();
+        directory = await Directory(p.join(documents.path, '下载书籍', _selectedFormat == DownloadFormat.epub ? 'EPUB' : 'TXT')).create(recursive: true);
       } else {
         directory = Directory('/storage/emulated/0/Download');
         if (!await directory.exists()) {
