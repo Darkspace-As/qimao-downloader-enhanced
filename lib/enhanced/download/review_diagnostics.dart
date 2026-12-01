@@ -5,6 +5,7 @@ import 'review_diagnostics_storage_stub.dart' if (dart.library.io) 'review_diagn
 /// No raw response values, text, credentials, query strings or cursor values.
 class ReviewDiagnostics {
   static const limit = 400;
+  static void configureDirectory(String path) => storage.configureDirectory(path);
   static final _lines = <String>[];
   static Future<void> _pending = Future<void>.value();
   static bool _loaded = false;

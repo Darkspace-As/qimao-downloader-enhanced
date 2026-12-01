@@ -5,6 +5,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:window_size/window_size.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:io' show Platform;
+import 'package:path_provider/path_provider.dart';
+import 'enhanced/download/review_diagnostics.dart';
 
 import 'ui/screens/home_screen.dart';
 import 'providers/theme_provider.dart';
@@ -13,6 +15,10 @@ import 'globals.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initGlobalPackageInfo();
+  if (!kIsWeb) {
+    try { ReviewDiagnostics.configureDirectory((await getApplicationSupportDirectory()).path); }
+    catch (_) { /* Fall back to in-memory diagnostics if storage is unavailable. */ }
+  }
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
     setWindowTitle('灵猫小说下载器');
   }
