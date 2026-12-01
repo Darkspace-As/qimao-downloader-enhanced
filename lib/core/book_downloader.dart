@@ -277,12 +277,8 @@ class BookDownloader {
     status('正在准备 EPUB 封面及评论...');
     final cover = options.cover && book.imgUrl.isNotEmpty
         ? await _downloadImageForWeb(book.imgUrl) : null;
-    final source = reviewSource;
-    final data = options.wantsReviews && source != null
-        ? await source(book, options) : const DownloadReviewData();
-    status('正在生成 EPUB3...');
-    final result = buildDownloadEpub(book, chapters, options: options,
-      reviews: data, cover: cover);
+    final result = await prepareDownloadEpub(book, chapters, options: options,
+      source: reviewSource, cover: cover, onStatus: status);
     onWarnings?.call(result.warnings);
     return result.bytes;
   }
