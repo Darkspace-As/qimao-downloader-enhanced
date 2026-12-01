@@ -45,6 +45,7 @@ class EpubBook {
   /// Optional plain-text synopsis. Null omits dc:description.
   final String? description;
   final String? copyright;
+  final Map<String, String> infoFields;
   final List<EpubChapter> chapters;
 
   /// Optional encoded image bytes, not a path or a data URI.
@@ -58,8 +59,10 @@ class EpubBook {
     this.language = 'zh-CN',
     this.description,
     this.copyright,
+    Map<String, String> infoFields = const {},
     List<int>? coverBytes,
-  }) : chapters = List.unmodifiable(chapters),
+  }) : infoFields = Map.unmodifiable(infoFields),
+       chapters = List.unmodifiable(chapters),
        coverBytes = coverBytes == null ? null : List.unmodifiable(coverBytes);
 }
 
@@ -186,13 +189,34 @@ a { text-decoration: none; }
         _element('p', {}, [XmlText(value)]),
       ]));
     }
-    if (config.showDescription && book.description != null) {
+    final links = <XmlNode>[];
+    if (book.infoFields.isNotEmpty) {
+      if (extension != null) {
+        links.add(_element('li', {}, [_element('a', {'href': 'cover.xhtml'}, [XmlText('封面')])]));
+      }
+      for (final field in book.infoFields.entries) {
+        _validateXml(field.key, 'info key');
+        _validateXml(field.value, 'info value');
+      }
+      manifest.add(_item('book-info', 'info.xhtml', 'application/xhtml+xml'));
+      spine.add(_element('itemref', {'idref': 'book-info'}));
+      addText('EPUB/info.xhtml', _page(book, '书籍信息', [
+        _element('h1', {}, [XmlText('书籍信息')]),
+        for (final field in book.infoFields.entries)
+          _element('p', {'class': 'no-indent'}, [XmlText('${field.key}：${field.value}')]),
+        if (config.showDescription && book.description != null) ...[
+          _element('h2', {}, [XmlText('简介')]),
+          for (final paragraph in book.description!.split('\n'))
+            _element('p', {'class': 'no-indent'}, [XmlText(paragraph)]),
+        ],
+      ]));
+      links.add(_element('li', {}, [_element('a', {'href': 'info.xhtml'}, [XmlText('书籍信息')])]));
+    } else if (config.showDescription && book.description != null) {
       addFrontMatter('description', '简介', book.description!);
     }
     if (config.showCopyright && book.copyright != null) {
       addFrontMatter('copyright', '版权', book.copyright!);
     }
-    final links = <XmlNode>[];
     String? previousVolume;
     XmlElement? volumeList;
     for (var i = 0; i < book.chapters.length; i++) {
