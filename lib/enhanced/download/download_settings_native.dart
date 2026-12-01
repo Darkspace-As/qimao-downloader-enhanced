@@ -45,10 +45,13 @@ class DownloadSettings {
 
   static Map<String, String> _validatedMetadata(Map<String, dynamic> raw) {
     final result = <String, String>{};
-    for (final entry in {'category': 80, 'publishedDate': 40, 'publicationStatus': 40}.entries) {
+    for (final entry in {'category': 80, 'publishedDate': 40, 'publicationStatus': 40, 'titleTags': 2048}.entries) {
       final value = raw[entry.key];
       if (value == null) continue;
       if (value is! String || value.length > entry.value) throw ArgumentError('无效书籍资料');
+      if (entry.key == 'titleTags') {
+        const DownloadEpubOptions().withBookTags('validate', value);
+      }
       if (value.trim().isNotEmpty) result[entry.key] = value.trim();
     }
     return result;
