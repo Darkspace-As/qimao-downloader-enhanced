@@ -39,7 +39,9 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
   Future<void> _run() async {
     final batch = _parsed;
     if (_busy || batch == null || batch.ids.isEmpty || !_authorized ||
-        kIsWeb || ref.read(downloadProvider).isDownloading) return;
+        kIsWeb || ref.read(downloadProvider).isDownloading) {
+      return;
+    }
     setState(() { _busy = true; _stop = false; _error = null; _results.clear(); });
     try {
       final defaults = await DownloadSettings.load();
