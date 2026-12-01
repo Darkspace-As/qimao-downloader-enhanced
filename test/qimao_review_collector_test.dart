@@ -1,0 +1,146 @@
+import 'dart:convert';
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
+import 'package:swiftcat_downloader/enhanced/download/qimao_review_collector.dart';
+import 'package:swiftcat_downloader/models/book.dart';
+
+const hash = '0123456789abcdef0123456789abcdef';
+final book = Book(bookId: '123', title: '原创测试书', author: '测试作者',
+  intro: '原创简介', wordsNum: 12, tags: '测试', imgUrl: '',
+  catalog: [BookChapter(id: 'c1', title: '第一章', sort: 1, contentMd5: hash)]);
+const chapters = {'c1': ' 原创正文 \n另一段\n重复\n重复'};
+String pid(String line) => md5.convert(utf8.encode(line)).toString().substring(0, 8);
+Map<String, dynamic> bubbleResponse(List<Map<String, dynamic>> values) => {
+  'code': 0, 'data': {'chapters': [{'chapter_id': 'c1', 'bubbles': values}]}
+};
+Map<String, dynamic> bookPage(String? cursor, {bool repeated = false}) => {
+  'code': 0, 'data': {
+    if (cursor == null) 'evaluates_info': {'score': '9.5', 'eval_people_count': '1.3万人评价', 'eval_comment_count': 3},
+    'list': [
+      {'comment_id': 'b1', 'content': '原创书评一', 'like_count': 9},
+      if (cursor != null) {'comment_id': 'b2', 'content': '原创书评二'},
+    ],
+    'next_id': cursor == null || repeated ? 'cursor-1' : '',
+  }
+};
+Map<String, dynamic> paragraphPage(String? cursor) => {
+  'data': cursor == null ? {
+    'hot_zone': {'comment_list': [{'comment_id': 'p1', 'content': '原创段评一'}]},
+    'time_zone': {'comment_count': 2, 'comment_list': [{'comment_id': 'p1', 'content': '原创段评一'}], 'next_id': 'p-next'},
+  } : {
+    'comment_list': [{'comment_id': 'p1', 'content': '原创段评一'}, {'comment_id': 'p2', 'content': '原创段评二'}],
+    'next_id': '',
+  }
+};
+const options = DownloadEpubOptions(authorizedOnlineReviews: true,
+  bookReviewLimit: 2, paragraphReviewLimit: 2, allowWithoutReviews: true);
+void main() {
+  test('raw whitespace and duplicate paragraph IDs do not guess a match', () {
+    final result = BubbleMapping.parse('c1', chapters['c1']!, bubbleResponse([
+      {'p': pid(' 原创正文 '), 'c': 2},
+      {'p': pid('原创正文'), 'c': 1},
+      {'p': pid('重复'), 'c': 1},
+    ]));
+    expect(result.matches.single.anchor.index, 0);
+    expect(result.unresolved, [pid('原创正文'), pid('重复')]);
+    expect(BookChapter.fromJson({'id': 'c1', 'content_md5': hash}).contentMd5, hash);
+    expect(BookChapter.fromJson({'id': 'c1', 'content_md5': 'invalid'}).contentMd5, isNull);
+  });
+
+  test('automatic task paginates, deduplicates, limits and embeds actual reviews and ratings', () async {
+    final calls = <String>[];
+    final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
+      bookPage: (id, cursor, sort) async {
+        calls.add('book:$cursor'); return bookPage(cursor);
+      },
+      bubbles: (id, chapter, contentMd5) async {
+        expect(contentMd5, hash);
+        calls.add('bubble'); return bubbleResponse([{'p': pid(' 原创正文 '), 'c': 2}]);
+      },
+      paragraphPage: (id, chapter, paragraph, cursor, sort) async {
+        expect(paragraph, pid(' 原创正文 '));
+        calls.add('paragraph:$cursor'); return paragraphPage(cursor);
+      });
+    final progress = <String>[];
+    final output = await prepareDownloadEpub(book, chapters, options: options,
+      contextSource: collector.collect, onStatus: progress.add);
+    expect(output.warnings, isEmpty);
+    expect(output.bookReviewCount, 2);
+    expect(output.paragraphReviewCount, 2);
+    final zip = ZipDecoder().decodeBytes(output.bytes, verify: true);
+    String read(String path) => utf8.decode(zip.findFile(path)!.content);
+    expect(read('EPUB/info.xhtml'), contains('1.3万人评价'));
+    expect(read('EPUB/info.xhtml'), contains('9.5'));
+    expect(read('EPUB/reviews.xhtml'), contains('原创书评二'));
+    expect(read('EPUB/text/chapter-1.xhtml'), contains('原创段评二'));
+    expect(progress.any((s) => s.contains('段评')), isTrue);
+    expect(calls, ['book:null', 'book:cursor-1', 'bubble', 'paragraph:null', 'paragraph:p-next']);
+    await collector.collect(book, chapters, options, null);
+    expect(calls.length, 5);
+    await collector.collect(book, {...chapters, 'c1': 'changed'}, options, null);
+    expect(calls.length, greaterThan(5));
+  });
+
+  test('authorization never persists; rating-only mode uses one page and no paragraph requests', () async {
+    var calls = 0;
+    final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
+      bookPage: (_, _, _) async { calls++; return bookPage(null); },
+      bubbles: (_, _, _) async => throw StateError('unexpected'),
+      paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected'));
+    expect(DownloadEpubOptions.fromJson(options.toJson()).authorizedOnlineReviews, isFalse);
+    await collector.collect(book, chapters, const DownloadEpubOptions(), null);
+    expect(calls, 0);
+    final result = await prepareDownloadEpub(book, chapters,
+      options: const DownloadEpubOptions(bookReviews: false, paragraphReviews: false, authorizedOnlineReviews: true),
+      contextSource: collector.collect);
+    expect(calls, 1);
+    expect(result.bookReviewCount, 0);
+    final zip = ZipDecoder().decodeBytes(result.bytes);
+    expect(utf8.decode(zip.findFile('EPUB/info.xhtml')!.content), contains('9.5'));
+  });
+
+  test('permission failure stops subsequent calls and preserves prior pages', () async {
+    var calls = 0;
+    final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
+      bookPage: (_, cursor, _) async {
+        calls++;
+        if (cursor != null) throw StateError('denied');
+        return bookPage(null);
+      },
+      bubbles: (_, _, _) async { calls++; throw StateError('unexpected'); },
+      paragraphPage: (_, _, _, _, _) async { calls++; throw StateError('unexpected'); });
+    final result = await collector.collect(book, chapters, options, null);
+    expect(calls, 2);
+    expect(result.reviews.single.body, '原创书评一');
+    expect(result.bookComplete, isFalse);
+    expect(result.paragraphComplete, isFalse);
+    expect(result.sourceWarnings, isNotEmpty);
+    expect(() => buildDownloadEpub(book, chapters, options: const DownloadEpubOptions(), reviews: result), throwsStateError);
+  });
+
+  test('repeated cursor and premature empty page remain incomplete', () async {
+    final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
+      bookPage: (_, cursor, _) async => bookPage(cursor, repeated: true),
+      bubbles: (_, _, _) async => throw StateError('unexpected'),
+      paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected'));
+    final result = await collector.collect(book, chapters, const DownloadEpubOptions(
+      authorizedOnlineReviews: true, bookReviewLimit: 3, paragraphReviews: false), null);
+    expect(result.bookComplete, isFalse);
+    expect(result.reviews.length, 2);
+    expect(result.sourceWarnings, isNotEmpty);
+  });
+
+  test('request budget never marks unchecked chapters as complete', () async {
+    var calls = 0;
+    final collector = QimaoReviewCollector(minimumInterval: Duration.zero, maxRequests: 1,
+      bookPage: (_, _, _) async { calls++; return bookPage(null); },
+      bubbles: (_, _, _) async { calls++; return bubbleResponse([]); },
+      paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected'));
+    final result = await collector.collect(book, chapters, options, null);
+    expect(calls, 1);
+    expect(result.bookComplete, isFalse);
+    expect(result.paragraphComplete, isFalse);
+  });
+}
