@@ -121,6 +121,31 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
         return;
       }
     }
+    // Serialize bounded progress checkpoints; finish waits for pending writes.
+    Future<void> checkpoints = Future<void>.value();
+    var lastCheckpoint = DateTime.now();
+    var checkpointProgress = 0.0;
+    var checkpointFailed = false;
+    void progressChanged(double value) {
+      if (!value.isFinite) return;
+      final progress = value.clamp(0.0, 1.0).toDouble();
+      state = state.copyWith(progress: progress);
+      final id = historyId;
+      if (id == null || progress < checkpointProgress ||
+          (progress - checkpointProgress < .1 &&
+          DateTime.now().difference(lastCheckpoint) < const Duration(seconds: 5))) {
+        return;
+      }
+      checkpointProgress = progress;
+      lastCheckpoint = DateTime.now();
+      final snapshot = <String, dynamic>{...record,
+        'progress': progress, 'message': state.status,
+        'updatedAt': lastCheckpoint.toUtc().toIso8601String()};
+      checkpoints = checkpoints.then((_) async {
+        try { await DownloadHistory.update(id, snapshot); }
+        catch (_) { checkpointFailed = true; }
+      });
+    }
     try {
       if (kIsWeb) {
         // --- Web 平台逻辑 ---
@@ -130,8 +155,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
           epubOptions: epubOptions,
           onEpubWarnings: warnings.addAll,
           onStatusUpdate: (status) => state = state.copyWith(status: status),
-          onProgressUpdate: (progress) =>
-              state = state.copyWith(progress: progress),
+          onProgressUpdate: progressChanged,
         );
         // 下载成功后，将文件数据存入 state
         state = state.copyWith(
@@ -145,8 +169,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
           onEpubWarnings: warnings.addAll,
           savePath: savePath,
           onStatusUpdate: (status) => state = state.copyWith(status: status),
-          onProgressUpdate: (progress) =>
-              state = state.copyWith(progress: progress),
+          onProgressUpdate: progressChanged,
         );
         state = state.copyWith(status: warnings.isEmpty ? '下载成功！' : '已生成（部分内容不可用）：${warnings.join('；')}');
       }
@@ -154,6 +177,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       state = state.copyWith(status: '错误: ${e.toString()}');
     } finally {
       if (historyId != null) {
+        await checkpoints;
         try {
           final done = state.progress >= 1 && !state.status.startsWith('错误:');
           record.addAll({
@@ -164,6 +188,9 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
             if (done && format != DownloadFormat.chapterTxt) 'bytes': await DownloadHistory.outputBytes(savePath),
           });
           await DownloadHistory.update(historyId, record);
+          if (checkpointFailed) {
+            state = state.copyWith(status: '${state.status}；部分中间进度未保存');
+          }
         } catch (error) {
           state = state.copyWith(status: '${state.status}；历史保存失败：$error');
         }
