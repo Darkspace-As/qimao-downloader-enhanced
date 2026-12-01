@@ -1,4 +1,5 @@
 // lib/providers/book_provider.dart
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/api_client.dart';
@@ -226,17 +227,23 @@ final reviewConsentProvider = FutureProvider<bool>((ref) => DownloadSettings.loa
 final autoReviewStatusProvider = StateProvider<Map<String, String>>((ref) => const {});
 final autoBookReviewLoaderProvider = Provider<Future<void> Function(Book)>((ref) {
   final fetched = <String, DateTime>{};
-  final pending = <String>{};
+  Future<void>? active;
   return (book) async {
     if (!await ref.read(reviewConsentProvider.future)) return;
     if (ref.read(downloadProvider).isDownloading) return;
     final id = book.bookId;
     final previous = fetched[id];
-    if (pending.contains(id) || (previous != null &&
-        DateTime.now().difference(previous) < const Duration(minutes: 10))) return;
-    // Only selected books are loaded, not every search result.
-    if (pending.isNotEmpty) return;
-    pending.add(id);
+    if (previous != null && DateTime.now().difference(previous) < const Duration(minutes: 10) &&
+        ref.read(qimaoReviewSessionsProvider)[id]?.bookReviews != null) return;
+    // Serialize selection requests. If the selection changed while waiting,
+    // discard the obsolete request instead of fetching all search results.
+    while (active != null) { await active; }
+    if (ref.read(bookProvider).book?.bookId != id ||
+        ref.read(downloadProvider).isDownloading ||
+        !(await ref.read(reviewConsentProvider.future))) return;
+    if (active != null) return;
+    final finished = Completer<void>();
+    active = finished.future;
     final status = ref.read(autoReviewStatusProvider.notifier);
     void setStatus(String message) {
       final entries = Map<String, String>.of(status.state)..remove(id);
@@ -259,7 +266,7 @@ final autoBookReviewLoaderProvider = Provider<Future<void> Function(Book)>((ref)
       setStatus('已自动加载 ${data.reviews.length} 条书评');
     } catch (_) {
       setStatus('评价来源暂不可用，正文搜索不受影响');
-    } finally { pending.remove(id); }
+    } finally { active = null; finished.complete(); }
   };
 });
 
@@ -267,6 +274,7 @@ final autoBookReviewLoaderProvider = Provider<Future<void> Function(Book)>((ref)
 final qimaoCollectorProvider = Provider<QimaoReviewCollector>((ref) {
   final client = QimaoReviewClient();
   return QimaoReviewCollector(
+    isAuthorized: () => ref.read(reviewConsentProvider.future),
     bookPage: (id, cursor, sort) => client.fetchBook(id, nextId: cursor,
       sort: sort == ReviewSort.hot ? '0' : '1'),
     bubbles: client.fetchBubbles,
@@ -287,7 +295,7 @@ final downloadProvider =
       final source = ref.read(downloadReviewSourceProvider);
       if (source != null && options.wantsReviews) return source(book, options);
       final imported = ref.read(qimaoReviewSessionsProvider)[book.bookId]?.toDownload(book);
-      if (!options.authorizedOnlineReviews) return imported ?? const DownloadReviewData();
+      if (!options.authorizedOnlineReviews || !(await ref.read(reviewConsentProvider.future))) return imported ?? const DownloadReviewData();
       final result = await ref.read(qimaoCollectorProvider).collect(book, chapters, options, status);
       final snapshots = ref.read(qimaoTaskReviewsProvider.notifier);
       final valuesByBook = Map<String, DownloadReviewData>.of(snapshots.state)..remove(book.bookId);
