@@ -29,7 +29,8 @@ void main(List<String> args) {
     reviews: [first, second, third], images: {second: [pixel]});
   for (final marker in DownloadReviewMarker.values) {
     final result = buildDownloadEpub(book, {'1': text.join('\n'), '2': '夜空中，星光闪烁。'},
-      options: DownloadEpubOptions(marker: marker), reviews: reviews,
+      options: DownloadEpubOptions(marker: marker,
+        customMarkerBase64: marker == DownloadReviewMarker.customImage ? base64Encode(pixel.bytes) : null), reviews: reviews,
       cover: pixel.bytes, chapterImages: {'2': [pixel]}, modified: DateTime.utc(2026, 12, 1));
     if (result.warnings.isNotEmpty || result.bookReviewCount != 1 || result.paragraphReviewCount != 2) {
       throw StateError('Unexpected fixture output: ${result.warnings}');
