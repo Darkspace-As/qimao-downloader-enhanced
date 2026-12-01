@@ -66,7 +66,7 @@ class _EpubConfigurationEditorState extends State<EpubConfigurationEditor> {
           min: entry.value.$2, max: entry.value.$3, divisions: entry.value.$4,
           label: '${values[entry.key]}', onChanged: (v) => _update(entry.key, v)),
       ],
-      DropdownButtonFormField<String>(value: widget.value.alignment,
+      DropdownButtonFormField<String>(key: ValueKey(widget.value.alignment), initialValue: widget.value.alignment,
         decoration: const InputDecoration(labelText: '正文对齐'),
         items: const [
           DropdownMenuItem(value: 'start', child: Text('随书写方向')),
