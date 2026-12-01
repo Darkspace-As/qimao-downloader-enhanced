@@ -22,6 +22,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
   bool _busy = false;
   bool _wasDownloading = false;
   String _filter = 'all';
+  String _query = '';
 
   Future<List<Map<String, dynamic>>> _load() async {
     final records = await ref.read(downloadHistoryLoaderProvider)();
@@ -57,17 +58,18 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('确认')),
       ])) ?? false;
 
-  Future<void> _remove(List<String> ids, {required bool fileOnly}) async {
+  Future<void> _remove(List<String> ids, {required bool fileOnly, bool both = false}) async {
     if (_busy || ids.isEmpty || ref.read(downloadProvider).isDownloading) return;
-    final confirmed = await _confirm(fileOnly ? '删除下载文件？' : '删除历史记录？',
-      fileOnly ? '删除所选已校验的 EPUB / TXT 文件，保留历史记录。旧记录或已变化文件不会自动删除。' : '只删除所选历史记录，不会删除实际文件。');
+    final confirmed = await _confirm(both ? '同时删除文件与记录？' : fileOnly ? '删除下载文件？' : '删除历史记录？',
+      both ? '永久删除所选文件与历史记录。文件校验或删除失败时保留该条记录。' : fileOnly ? '删除所选已校验的 EPUB / TXT 文件，保留历史记录。旧记录或已变化文件不会自动删除。' : '只删除所选历史记录，不会删除实际文件。');
     if (!mounted || !confirmed || _busy || ref.read(downloadProvider).isDownloading) return;
     setState(() => _busy = true);
     var succeeded = 0;
     final errors = <String>[];
     for (final id in ids) {
       try {
-        if (fileOnly) { await DownloadHistory.deleteOutput(id); }
+        if (both) { await DownloadHistory.deleteOutput(id); await DownloadHistory.removeRecord(id); }
+        else if (fileOnly) { await DownloadHistory.deleteOutput(id); }
         else { await DownloadHistory.removeRecord(id); }
         succeeded++;
       } catch (e) { errors.add(e.toString()); }
@@ -145,6 +147,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           if (action == 'export') { await _export(id); }
           if (action == 'record') { await _remove([id], fileOnly: false); }
           if (action == 'file') { await _remove([id], fileOnly: true); }
+          if (action == 'both') { await _remove([id], fileOnly: true, both: true); }
           if (action == 'check') { _refresh(); }
         },
         itemBuilder: (_) => [
@@ -154,6 +157,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           const PopupMenuDivider(),
           PopupMenuItem(value: 'record', enabled: manageable, child: const Text('仅删除历史记录')),
           PopupMenuItem(value: 'file', enabled: manageable && exists, child: const Text('仅删除下载文件')),
+          PopupMenuItem(value: 'both', enabled: manageable && exists, child: const Text('同时删除文件和记录')),
         ]) : null,
     ));
   }
@@ -179,6 +183,10 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       ]))),
       const SizedBox(height: 16),
       Text('下载历史', style: Theme.of(context).textTheme.titleLarge),
+      if (!kIsWeb) Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: TextField(
+        onChanged: (v) => setState(() { _query = v.trim().toLowerCase(); _selected.clear(); }),
+        decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: '搜索书名、作者或 ID', border: OutlineInputBorder()),
+      )),
       if (kIsWeb) const Text('Web 端不提供本地文件历史操作。')
       else ...[
         Wrap(spacing: 8, children: [
@@ -191,7 +199,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           if (snapshot.hasError) return Text('无法读取历史：${snapshot.error}');
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
           final records = snapshot.data!;
-          final rows = records.where((r) => _filter == 'all' || (_filter == 'exists' ? r['existingPath'] != null : r['existingPath'] == null)).toList();
+          final rows = records.where((r) => (_filter == 'all' || (_filter == 'exists' ? r['existingPath'] != null : r['existingPath'] == null)) &&
+            ['title', 'author', 'bookId'].any((key) => (r[key]?.toString() ?? '').toLowerCase().contains(_query))).toList();
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('共 ${records.length} 条 · 文件存在 ${records.where((r) => r['existingPath'] != null).length} 条'),
             if (rows.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 20), child: Text('暂无符合条件的记录')),
@@ -206,6 +215,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         Text('已选 ${_selected.length} 项'),
         OutlinedButton(onPressed: _busy || _selected.isEmpty || state.isDownloading ? null : () => _remove(_selected.toList(), fileOnly: false), child: const Text('删除记录')),
         OutlinedButton(onPressed: _busy || _selected.isEmpty || state.isDownloading ? null : () => _remove(_selected.toList(), fileOnly: true), child: const Text('删除文件')),
+        OutlinedButton(onPressed: _busy || _selected.isEmpty || state.isDownloading ? null : () => _remove(_selected.toList(), fileOnly: true, both: true), child: const Text('同时删除')),
       ]))) : null);
   }
 }
