@@ -225,6 +225,8 @@ final qimaoCollectorProvider = Provider<QimaoReviewCollector>((ref) {
   );
 });
 final qimaoEvaluationCacheProvider = StateProvider<Map<String, Map<String, String>>>((ref) => const {});
+// Last automatic task results, separately from manually imported sessions.
+final qimaoTaskReviewsProvider = StateProvider<Map<String, DownloadReviewData>>((ref) => const {});
 
 final downloadProvider =
     StateNotifierProvider<DownloadNotifier, DownloadState>((ref) {
@@ -236,6 +238,11 @@ final downloadProvider =
       final imported = ref.read(qimaoReviewSessionsProvider)[book.bookId]?.toDownload(book);
       if (!options.authorizedOnlineReviews) return imported ?? const DownloadReviewData();
       final result = await ref.read(qimaoCollectorProvider).collect(book, chapters, options, status);
+      final snapshots = ref.read(qimaoTaskReviewsProvider.notifier);
+      final valuesByBook = Map<String, DownloadReviewData>.of(snapshots.state)..remove(book.bookId);
+      valuesByBook[book.bookId] = result;
+      if (valuesByBook.length > 4) valuesByBook.remove(valuesByBook.keys.first);
+      snapshots.state = valuesByBook;
       if (result.evaluationFields.isNotEmpty) {
         final cache = ref.read(qimaoEvaluationCacheProvider.notifier);
         final values = {...cache.state, book.bookId: result.evaluationFields};
@@ -253,6 +260,9 @@ final downloadProvider =
         bookComplete: result.bookComplete, paragraphComplete: result.paragraphComplete,
         sourceWarnings: result.sourceWarnings);
     },
-    evaluationSource: (book) => ref.read(qimaoReviewSessionsProvider)[book.bookId]?.bookReviews?.evaluation.fields ?? const {},
+    evaluationSource: (book) => {
+      ...?ref.read(qimaoEvaluationCacheProvider)[book.bookId],
+      ...?ref.read(qimaoReviewSessionsProvider)[book.bookId]?.bookReviews?.evaluation.fields,
+    },
   ));
 });
