@@ -215,7 +215,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               Wrap(spacing: 8, children: [for (final n in [20, 50, 100, 200, 500])
                 ChoiceChip(label: Text('$n 章'), selected: chaptersPerVolume == n,
                   onSelected: (_) => update(() => chaptersPerVolume = n))]),
-              TextFormField(key: const ValueKey('chaptersPerVolume'), initialValue: '$chaptersPerVolume',
+              TextFormField(key: ValueKey('chaptersPerVolume-$chaptersPerVolume'), initialValue: '$chaptersPerVolume',
                 keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '自定义每卷章数（1–1000）'),
                 onChanged: (v) => update(() => chaptersPerVolume = int.tryParse(v) ?? 0)),
             ],
@@ -224,7 +224,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               Wrap(spacing: 8, children: [for (final n in [50000, 100000, 200000, 500000])
                 ChoiceChip(label: Text('${n ~/ 10000} 万字'), selected: charactersPerVolume == n,
                   onSelected: (_) => update(() => charactersPerVolume = n))]),
-              TextFormField(key: const ValueKey('charactersPerVolume'), initialValue: '$charactersPerVolume',
+              TextFormField(key: ValueKey('charactersPerVolume-$charactersPerVolume'), initialValue: '$charactersPerVolume',
                 keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '自定义每卷字数（1000–5000000）'),
                 onChanged: (v) => update(() => charactersPerVolume = int.tryParse(v) ?? 0)),
             ],
@@ -307,7 +307,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               }), selected: sort == item, onSelected: (_) => update(() => sort = item))]),
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('内嵌评论图片'),
               value: commentImages, onChanged: (v) => update(() => commentImages = v)),
-            if (!sourceAvailable) const Text('可在下载任务中明确授权自动收录评价；来源及段落匹配可能失败，图片仅能随合法来源的数据内嵌。'),
+            if (!sourceAvailable) const Text('在应用设置中统一授权自动评论；来源及段落匹配可能失败，图片仅能随合法来源的数据内嵌。'),
             if (!settingsOnly && section == 'all') CheckboxListTile(contentPadding: EdgeInsets.zero,
               title: const Text('允许评论不可用时仅生成可用内容（标记为部分完成）'),
               value: allowWithoutReviews, onChanged: (v) => update(() => allowWithoutReviews = v ?? false)),
