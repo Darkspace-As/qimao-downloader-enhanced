@@ -59,7 +59,7 @@ class Book {
     );
   }
 
-  Book copyWith({List<BookChapter>? catalog}) {
+  Book copyWith({List<BookChapter>? catalog, String? category, String? publishedDate, String? publicationStatus}) {
     return Book(
       bookId: bookId,
       title: title,
@@ -69,7 +69,8 @@ class Book {
       tags: tags,
       imgUrl: imgUrl,
       catalog: catalog ?? this.catalog,
-      category: category, publishedDate: publishedDate, publicationStatus: publicationStatus,
+      category: category ?? this.category, publishedDate: publishedDate ?? this.publishedDate,
+      publicationStatus: publicationStatus ?? this.publicationStatus,
     );
   }
 }
