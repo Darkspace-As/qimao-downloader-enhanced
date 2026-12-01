@@ -5,7 +5,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../globals.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import '../../enhanced/download/download_history.dart';
 import '../../providers/book_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../providers/theme_provider.dart';
@@ -57,7 +56,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _select(int index) {
-    if (index == 2 && _page != 2) _history = null;
+    if (!kIsWeb && index == 2 && _page != 2) {
+      _history = ref.read(downloadHistoryLoaderProvider)();
+    }
     FocusScope.of(context).unfocus();
     setState(() => _page = index);
   }
@@ -193,7 +194,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _tasks() {
     final state = ref.watch(downloadProvider);
     if (_wasDownloading && !state.isDownloading && _history != null) {
-      _history = DownloadHistory.list();
+      _history = ref.read(downloadHistoryLoaderProvider)();
     }
     _wasDownloading = state.isDownloading;
     return ListView(
@@ -209,13 +210,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             if (state.isDownloading) ...[
               const SizedBox(height: 12),
               LinearProgressIndicator(value: state.progress.clamp(0.0, 1.0).toDouble()),
+              Text('${(state.progress.clamp(0.0, 1.0) * 100).round()}%'),
             ],
           ]),
         )),
         const SizedBox(height: 16),
         Row(children: [
           Expanded(child: Text('下载历史', style: Theme.of(context).textTheme.titleLarge)),
-          IconButton(tooltip: '刷新下载历史', onPressed: () => setState(() => _history = DownloadHistory.list()),
+          IconButton(tooltip: '刷新下载历史', onPressed: () => setState(() => _history = ref.read(downloadHistoryLoaderProvider)()),
             icon: const Icon(Icons.refresh)),
         ]),
         if (kIsWeb) const Text('Web 端暂不保存跨重启下载历史。')
@@ -237,6 +239,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   subtitle: Text([
                     record['format']?.toString() ?? '',
                     '章节 ${record['completedChapters'] ?? '?'}/${record['requestedChapters'] ?? '?'}',
+                    if (record['progress'] is num) '${((record['progress'] as num).clamp(0, 1) * 100).round()}%',
                     if (record['bytes'] != null) '${record['bytes']} 字节',
                     if (record['startedAt'] != null) record['startedAt'].toString(),
                     if (record['message'] != null) record['message'].toString(),
@@ -247,7 +250,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ]);
           },
         ),
-        if (!kIsWeb && _history == null) TextButton(onPressed: () => setState(() => _history = DownloadHistory.list()),
+        if (!kIsWeb && _history == null) TextButton(onPressed: () => setState(() => _history = ref.read(downloadHistoryLoaderProvider)()),
           child: const Text('加载下载历史')),
         const SizedBox(height: 24),
         const ExpansionTile(title: Text('辅助：本地导出任务'), children: [OfflineTaskPanel()]),
