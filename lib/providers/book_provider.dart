@@ -135,7 +135,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
         );
         // 下载成功后，将文件数据存入 state
         state = state.copyWith(
-            isDownloading: false, status: warnings.isEmpty ? '下载成功！' : '已生成（部分内容不可用）：${warnings.join('；')}', data: fileData);
+            status: warnings.isEmpty ? '下载成功！' : '已生成（部分内容不可用）：${warnings.join('；')}', data: fileData);
       } else {
         // --- 原生平台逻辑 ---
         await _downloader.downloadBook(
@@ -148,10 +148,10 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
           onProgressUpdate: (progress) =>
               state = state.copyWith(progress: progress),
         );
-        state = state.copyWith(isDownloading: false, status: warnings.isEmpty ? '下载成功！' : '已生成（部分内容不可用）：${warnings.join('；')}');
+        state = state.copyWith(status: warnings.isEmpty ? '下载成功！' : '已生成（部分内容不可用）：${warnings.join('；')}');
       }
     } catch (e) {
-      state = state.copyWith(isDownloading: false, status: '错误: ${e.toString()}');
+      state = state.copyWith(status: '错误: ${e.toString()}');
     } finally {
       if (historyId != null) {
         try {
@@ -168,6 +168,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
           state = state.copyWith(status: '${state.status}；历史保存失败：$error');
         }
       }
+      state = state.copyWith(isDownloading: false);
     }
   }
 }
