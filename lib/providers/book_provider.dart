@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/api_client.dart';
 import '../models/book.dart';
 import '../core/book_downloader.dart';
+import '../enhanced/download/download_epub.dart';
 
 // API Client 的单例 Provider
 final apiClientProvider = Provider((ref) => ApiClient());
@@ -96,36 +97,42 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     required Book book,
     required DownloadFormat format,
     required String savePath,
+    DownloadEpubOptions epubOptions = const DownloadEpubOptions(bookReviews: false, paragraphReviews: false),
   }) async {
     if (state.isDownloading) return;
 
     // 重置数据字段，开始新的下载
     state = DownloadState(isDownloading: true, status: '开始下载...');
 
+    final warnings = <String>[];
     try {
       if (kIsWeb) {
         // --- Web 平台逻辑 ---
         final fileData = await _downloader.downloadBookForWeb(
           book: book,
           format: format,
+          epubOptions: epubOptions,
+          onEpubWarnings: warnings.addAll,
           onStatusUpdate: (status) => state = state.copyWith(status: status),
           onProgressUpdate: (progress) =>
               state = state.copyWith(progress: progress),
         );
         // 下载成功后，将文件数据存入 state
         state = state.copyWith(
-            isDownloading: false, status: '下载成功！', data: fileData);
+            isDownloading: false, status: warnings.isEmpty ? '下载成功！' : '已生成（部分内容不可用）：${warnings.join('；')}', data: fileData);
       } else {
         // --- 原生平台逻辑 ---
         await _downloader.downloadBook(
           book: book,
           format: format,
+          epubOptions: epubOptions,
+          onEpubWarnings: warnings.addAll,
           savePath: savePath,
           onStatusUpdate: (status) => state = state.copyWith(status: status),
           onProgressUpdate: (progress) =>
               state = state.copyWith(progress: progress),
         );
-        state = state.copyWith(isDownloading: false, status: '下载成功！');
+        state = state.copyWith(isDownloading: false, status: warnings.isEmpty ? '下载成功！' : '已生成（部分内容不可用）：${warnings.join('；')}');
       }
     } catch (e) {
       state =
