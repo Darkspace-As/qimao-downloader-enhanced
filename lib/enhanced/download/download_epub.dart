@@ -18,7 +18,7 @@ class DownloadEpubOptions {
     this.marker = DownloadReviewMarker.bubble,
     this.bookReviews = true, this.paragraphReviews = true,
     this.cover = true, this.commentImages = true,
-    this.allowWithoutReviews = false,
+    this.allowWithoutReviews = false, this.authorizedOnlineReviews = false,
     this.bookReviewLimit = 20, this.paragraphReviewLimit = 3,
     this.sort = ReviewSort.hot,
     this.customTypography = const EpubConfiguration(paragraphSpacing: .6),
@@ -30,6 +30,8 @@ class DownloadEpubOptions {
   final DownloadEpubLayout layout;
   final DownloadReviewMarker marker;
   final bool bookReviews, paragraphReviews, cover, commentImages, allowWithoutReviews;
+  /// Explicit per-task permission; never serialized into saved defaults.
+  final bool authorizedOnlineReviews;
   final int bookReviewLimit, paragraphReviewLimit;
   final ReviewSort sort;
   final EpubConfiguration customTypography;
@@ -81,7 +83,7 @@ class DownloadEpubOptions {
     title['tagBookId'] = encoded == null ? null : bookId;
     title['selectedTags'] = encoded == null ? <String>[] : jsonDecode(encoded);
     json['titlePage'] = title;
-    return DownloadEpubOptions.fromJson(json, allowWithoutReviews: allowWithoutReviews);
+    return DownloadEpubOptions.fromJson(json, allowWithoutReviews: allowWithoutReviews, authorizedOnlineReviews: authorizedOnlineReviews);
   }
 
   String? bookTagsJson(String bookId) => titlePage.tagBookId == bookId
@@ -98,7 +100,7 @@ class DownloadEpubOptions {
     // Per-download consent is intentionally not persisted.
   };
 
-  factory DownloadEpubOptions.fromJson(Map<String, dynamic> json, {bool allowWithoutReviews = false}) {
+  factory DownloadEpubOptions.fromJson(Map<String, dynamic> json, {bool allowWithoutReviews = false, bool authorizedOnlineReviews = false}) {
     if (json['version'] != 1) throw const FormatException('Unknown EPUB options version');
     final defaults = const DownloadEpubOptions().toJson();
     T read<T>(String key) => (json.containsKey(key) ? json[key] : defaults[key]) as T;
@@ -114,7 +116,7 @@ class DownloadEpubOptions {
       markerColor: read<String>('markerColor'), markerScale: read<num>('markerScale').toDouble(),
       customMarkerBase64: read<String?>('customMarkerBase64'),
       titlePage: EpubTitlePageOptions.fromJson(read<Map<String, dynamic>>('titlePage')),
-      allowWithoutReviews: allowWithoutReviews);
+      allowWithoutReviews: allowWithoutReviews, authorizedOnlineReviews: authorizedOnlineReviews);
     value.validate();
     return value;
   }
@@ -136,6 +138,8 @@ class DownloadReviewData {
 
 typedef DownloadReviewSource = Future<DownloadReviewData> Function(
   Book book, DownloadEpubOptions options);
+typedef DownloadContextReviewSource = Future<DownloadReviewData> Function(
+  Book book, Map<String, String> chapters, DownloadEpubOptions options, void Function(String)? onStatus);
 
 class DownloadEpubResult {
   const DownloadEpubResult(this.bytes, this.warnings, this.bookReviewCount, this.paragraphReviewCount);
@@ -252,18 +256,19 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
   required DownloadEpubOptions options, DownloadReviewSource? source,
   List<int>? cover, void Function(String)? onStatus,
   Map<String, String> evaluationFields = const {},
+  DownloadContextReviewSource? contextSource,
 }) async {
   options.validate();
   if (book.catalog.isEmpty || book.catalog.any((c) => chapters[c.id]?.trim().isNotEmpty != true)) {
     throw StateError('正文不完整，无法生成完整 EPUB');
   }
   var data = DownloadReviewData(evaluationFields: evaluationFields);
-  if (options.wantsReviews && source != null) {
+  if ((options.wantsReviews || options.authorizedOnlineReviews) && (source != null || contextSource != null)) {
     onStatus?.call('正在收录书评和段评...');
     try {
-      data = await source(book, options);
+      data = contextSource != null ? await contextSource(book, chapters, options, onStatus) : await source!(book, options);
     } catch (_) {
-      if (!options.allowWithoutReviews) {
+      if (options.wantsReviews && !options.allowWithoutReviews) {
         throw StateError('评论来源获取失败，未生成完整评论版');
       }
     }
