@@ -1,6 +1,10 @@
 import 'download_epub.dart';
 
 class DownloadSettings {
+  static bool _reviewConsent = false;
+  static Future<bool> loadReviewConsent() async => _reviewConsent;
+  static Future<void> saveReviewConsent(bool value) async { _reviewConsent = value; }
+
   static DownloadEpubOptions _value = const DownloadEpubOptions();
   static Future<DownloadEpubOptions> load() async => _value;
   static Future<void> save(DownloadEpubOptions options) async {
