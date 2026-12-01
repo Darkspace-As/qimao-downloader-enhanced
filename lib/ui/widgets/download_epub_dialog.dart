@@ -386,8 +386,38 @@ class _TitleLayoutScreenState extends State<_TitleLayoutScreen> {
           const Text('正数向下，负数向上。调整只影响扉页，不影响正文。长文可能缩短以保持单页。'),
           ExpansionTile(title: const Text('高级字号'), children: [for (final key in TitlePageLayout.fontKeys) control(key)]),
           ExpansionTile(title: const Text('区域位置与间距'), children: [
-            for (final key in TitlePageLayout.limits.keys.where((k) => !TitlePageLayout.fontKeys.contains(k))) control(key),
+            for (final key in TitlePageLayout.positionKeys) control(key),
           ]),
+          ExpansionTile(title: const Text('字体加重与底部对齐'), children: [
+            for (final entry in TitlePageLayout.boldKeys.entries)
+              SwitchListTile(title: Text('${entry.value}加粗'), value: layout[entry.key] == 1,
+                onChanged: (v) => setState(() => layout = layout.withValue(entry.key, v ? 1 : 0))),
+            const Text('底部说明对齐'),
+            Wrap(spacing: 8, children: [
+              for (final item in [(0, '左对齐'), (1, '居中'), (2, '右对齐')])
+                ChoiceChip(label: Text(item.$2), selected: layout['footerAlign'] == item.$1,
+                  onSelected: (_) => setState(() => layout = layout.withValue('footerAlign', item.$1))),
+            ]),
+          ]),
+          for (final edge in ['top', 'bottom'])
+            ExpansionTile(title: Text(edge == 'top' ? '导语上方分隔线' : '导语下方分隔线'), children: [
+              Wrap(spacing: 6, children: [
+                for (final item in [(0, '随模板'), (1, '隐藏'), (2, '实线'), (3, '虚线'), (4, '点线')])
+                  ChoiceChip(label: Text(item.$2), selected: layout['${edge}LineStyle'] == item.$1,
+                    onSelected: (_) => setState(() => layout = layout.withValue('${edge}LineStyle', item.$1))),
+              ]),
+              Wrap(spacing: 8, children: [
+                for (final value in [0xaaaaaa, 0x333333, 0x777777, 0x8d5149, 0x527c78, 0x536e9a])
+                  ChoiceChip(label: Text('#${value.toRadixString(16).padLeft(6, '0')}'),
+                    avatar: CircleAvatar(backgroundColor: Color(0xff000000 | value)),
+                    selected: layout['${edge}LineColor'] == value,
+                    onSelected: (_) => setState(() => layout = layout.withValue('${edge}LineColor', value))),
+              ]),
+              _slider('粗细', layout['${edge}LineWidth'].toDouble(), 1, 3, 2,
+                (v) => setState(() => layout = layout.withValue('${edge}LineWidth', v.round()))),
+              _slider('长度 %', layout['${edge}LineLength'].toDouble(), 40, 100, 12,
+                (v) => setState(() => layout = layout.withValue('${edge}LineLength', v.round()))),
+            ]),
           TextButton(onPressed: () => setState(() => layout = const TitlePageLayout()), child: const Text('恢复默认布局')),
         ])),
       ])),
@@ -408,7 +438,7 @@ class _TitlePreview extends StatelessWidget {
     final page = FittedBox(fit: BoxFit.contain, child: Container(width: 600, height: 1300,
       color: Colors.white, child: Stack(children: [
         if (options.showPlatform && options.platform.trim().isNotEmpty) Positioned(top: l.platformTop.toDouble(), left: 60, width: 480,
-          child: _text(_render(options.platform), 'platform-label', 'platformSize', color: options.style == TitlePageStyle.minimal ? const Color(0xff555555) : const Color(0xff8d5149), weight: FontWeight.w600)),
+          child: _text(_render(options.platform), 'platform-label', 'platformSize', color: options.style == TitlePageStyle.minimal ? const Color(0xff555555) : const Color(0xff8d5149))),
         if (options.showCover) Positioned(top: l.coverTop.toDouble(), left: 203, width: 194, height: 260,
           child: Container(color: const Color(0xffdce7e5), alignment: Alignment.center,
             child: book?.imgUrl.isNotEmpty == true ? Image.network(book!.imgUrl, fit: BoxFit.contain, errorBuilder: (_, _, _) => const Icon(Icons.menu_book_outlined, size: 72)) : const Icon(Icons.menu_book_outlined, size: 72, color: Color(0xff527c78)))),
@@ -430,7 +460,7 @@ class _TitlePreview extends StatelessWidget {
             child: Container(constraints: BoxConstraints(maxHeight: l['messageHeight'].toDouble()),
               clipBehavior: Clip.hardEdge, decoration: const BoxDecoration(),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                if (options.style == TitlePageStyle.classic) const Divider(height: 1),
+                _line('top'),
                 const SizedBox(height: 14),
                 if (options.message.trim().isNotEmpty) _text(_render(options.message), 'message-text', 'messageSize',
                   align: TextAlign.left, maxLines: l.messageLines),
@@ -439,7 +469,7 @@ class _TitlePreview extends StatelessWidget {
                   Align(alignment: Alignment.centerRight, child: _text(_render(options.signature), 'signature', 'signatureSize', align: TextAlign.right)),
                 ],
                 const SizedBox(height: 14),
-                if (options.style == TitlePageStyle.classic) const Divider(height: 1),
+                _line('bottom'),
               ]))),
         if (options.showFooter) Positioned(top: l.footerTop.toDouble(), left: 48, width: 504, child: Column(children: [
           if (options.footer1.trim().isNotEmpty) ...[_text(_render(options.footer1), 'footer-line', 'footerSize'), const SizedBox(height: 6)],
@@ -454,9 +484,41 @@ class _TitlePreview extends StatelessWidget {
     return downloadTitleMetadata(current, options).entries.map((e) => (e.value, e.key)).toList();
   }
   String _render(String value) => options.render(value, title: book?.title ?? '星光下的旅行', author: book?.author ?? '示例作者');
-  Widget _text(String value, String region, String key, {Color color = const Color(0xff292929), TextAlign align = TextAlign.center, int maxLines = 2, FontWeight weight = FontWeight.normal}) =>
-    Text(options.layout.fit(value, region), textScaler: TextScaler.noScaling, textAlign: align, maxLines: maxLines, overflow: TextOverflow.ellipsis,
-      style: TextStyle(fontSize: options.layout[key].toDouble(), color: color, height: 1.25, fontWeight: weight));
+  Widget _text(String value, String region, String key, {Color color = const Color(0xff292929), TextAlign align = TextAlign.center, int maxLines = 2}) =>
+    SizedBox(width: region == 'footer-line' ? 504 : null, child:
+    Text(options.layout.fit(value, region), textScaler: TextScaler.noScaling,
+      textAlign: region == 'footer-line' ? switch (options.layout.footerAlignment) {
+        'left' => TextAlign.left, 'right' => TextAlign.right, _ => TextAlign.center,
+      } : align, maxLines: maxLines, overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: options.layout[key].toDouble(), color: color, height: 1.25,
+        fontWeight: options.layout.bold(region) ? FontWeight.w600 : FontWeight.normal)));
+  Widget _line(String edge) {
+    final layout = options.layout;
+    final style = layout.lineStyle(edge, options.style);
+    if (style == 'none') return const SizedBox(height: 1);
+    final width = 450.0 * layout['${edge}LineLength'] / 100;
+    final thickness = layout['${edge}LineWidth'].toDouble();
+    final color = Color(0xff000000 | layout['${edge}LineColor']);
+    return CustomPaint(size: Size(width, thickness), painter: _TitleLinePainter(style, color, thickness));
+  }
+}
+
+class _TitleLinePainter extends CustomPainter {
+  const _TitleLinePainter(this.style, this.color, this.thickness);
+  final String style;
+  final Color color;
+  final double thickness;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final brush = Paint()..color = color..strokeWidth = thickness;
+    final dash = style == 'solid' ? size.width : style == 'dotted' ? thickness : thickness * 4;
+    for (var x = 0.0; x < size.width; x += dash + thickness * 2) {
+      canvas.drawLine(Offset(x, size.height / 2), Offset((x + dash).clamp(0.0, size.width).toDouble(), size.height / 2), brush);
+    }
+  }
+  @override
+  bool shouldRepaint(_TitleLinePainter oldDelegate) =>
+    style != oldDelegate.style || color != oldDelegate.color || thickness != oldDelegate.thickness;
 }
 
 class _TypographyPreview extends StatelessWidget {
