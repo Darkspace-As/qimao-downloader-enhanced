@@ -79,11 +79,12 @@ void main() {
     expect(await store.readReviews('b'), hasLength(1));
   });
 
-  test('v1 to v2 migration retains source, metadata and favorites', () async {
+  test('v1 to current migration retains source, metadata and favorites', () async {
     await store.importSource(sample('a'));
     await store.setFavorite('a', true);
     await store.close();
     final legacy = await databaseFactoryFfi.openDatabase(path);
+    await legacy.execute('DROP TABLE reading_state');
     await legacy.execute('DROP TABLE book_reviews');
     await legacy.execute('PRAGMA user_version = 1');
     await legacy.close();
