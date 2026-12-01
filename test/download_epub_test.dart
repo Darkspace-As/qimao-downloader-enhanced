@@ -325,4 +325,61 @@ void main() {
     expect(options.withBookTags(book.bookId, null).titlePage.tagBookId, isNull);
     expect(() => options.withBookTags(book.bookId, '["重复","重复"]'), throwsArgumentError);
   });
+
+  test('title page typography migration, presets and bounded geometry', () {
+    final legacy = const EpubTitlePageOptions().toJson()..remove('layout');
+    final layout = EpubTitlePageOptions.fromJson(legacy).layout;
+    expect(layout['footerSize'], 17);
+    expect(layout['messageSize'], 21);
+    expect(layout.coverTop, 153);
+    expect(layout.titleTop, 435);
+    expect(layout.metadataTop, 605);
+    expect(layout.withFontPreset(.85)['footerSize'], lessThan(17));
+    expect(layout.withFontPreset(1.15)['footerSize'], greaterThan(17));
+    expect(() => layout.withValue('footerSize', 100), throwsArgumentError);
+    expect(() => layout.withValue('unknown', 1), throwsArgumentError);
+    for (final upper in [-20, 30]) {
+      for (final gap in [false, true]) {
+        final settings = TitlePageLayout.fromJson({
+          for (final e in TitlePageLayout.limits.entries)
+            e.key: gap ? e.value.$3 : e.value.$1,
+          'upperOffset': upper,
+        });
+        expect(settings.platformTop + settings['platformSize'] * 2.5, lessThan(settings.coverTop));
+        expect(settings.coverTop + 260, lessThan(settings.titleTop));
+        expect(settings.titleTop + 80, lessThan(settings.authorTop));
+        expect(settings.authorTop + 56, lessThanOrEqualTo(settings.metadataTop + 3));
+        expect(settings.metadataTop + settings['valueSize'] * 2.5 + settings['labelSize'] * 2.5 + 7,
+          lessThan(settings.messageTop));
+        expect(settings.messageTop + settings['messageHeight'], lessThan(settings.footerTop));
+        expect(settings.footerTop + 5 * settings['footerSize'] + 12, lessThan(1300));
+        expect(settings.messageLines, inInclusiveRange(1, 4));
+      }
+    }
+    expect(layout.fit('短文案', 'footer-line'), '短文案');
+    expect(layout.fit(List.filled(1000, '字').join(), 'footer-line'), endsWith('…'));
+  });
+
+  test('custom title layout changes actual CSS without changing chapter typography', () {
+    final initial = const DownloadEpubOptions();
+    final json = initial.toJson();
+    final title = Map<String, dynamic>.from(initial.titlePage.toJson());
+    title['layout'] = const TitlePageLayout().withValue('footerSize', 20)
+      .withValue('messageSize', 24).withValue('upperOffset', 20)
+      .withValue('messageOffset', 10).toJson();
+    json['titlePage'] = title;
+    final options = DownloadEpubOptions.fromJson(json);
+    final restored = DownloadEpubOptions.fromJson(jsonDecode(jsonEncode(options.toJson())) as Map<String, dynamic>);
+    expect(restored.titlePage.layout.toJson(), options.titlePage.layout.toJson());
+    final normal = ZipDecoder().decodeBytes(buildDownloadEpub(sample(), chapters, reviews: data, options: initial).bytes);
+    final modified = ZipDecoder().decodeBytes(buildDownloadEpub(sample(), chapters, reviews: data, options: restored).bytes, verify: true);
+    final css = read(modified, 'EPUB/styles/title-page.css');
+    expect(css, contains('.footer { position: absolute; top: 1120px;'));
+    expect(css, contains('font-size: 20px; line-height: 1.25'));
+    expect(css, contains('.message-text { text-align: left; font-size: 24px;'));
+    expect(css, contains('.title-cover { position: absolute; top: 173px;'));
+    expect(css, contains('.message { position: absolute; top: 820px;'));
+    expect(read(modified, 'EPUB/styles/book.css'), read(normal, 'EPUB/styles/book.css'));
+    expect(read(modified, 'EPUB/title-page.xhtml'), contains('width=600,height=1300'));
+  });
 }
