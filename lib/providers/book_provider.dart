@@ -107,7 +107,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
 
     final warnings = <String>[];
     final record = <String, dynamic>{
-      'title': book.title, 'bookId': book.bookId, 'format': format.name,
+      'title': book.title, 'author': book.author, 'bookId': book.bookId, 'format': format.name,
       'requestedChapters': book.catalog.length, 'path': savePath,
       'startedAt': DateTime.now().toUtc().toIso8601String(),
       'status': '进行中', 'progress': 0.0,
