@@ -40,6 +40,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
         }
       }
     } catch (err) {
+      if (!context.mounted) return null;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(behavior: SnackBarBehavior.floating, content: Text('无法获取下载目录')));
