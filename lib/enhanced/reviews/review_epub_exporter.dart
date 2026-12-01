@@ -223,6 +223,13 @@ class ReviewEpubExporter {
           addAsset(name, 'image/svg+xml', utf8.encode(_bubbleSvg(count)));
           ref.children.add(_el('img', {'class': 'download-review-bubble',
             'src': '../images/$name', 'alt': '段评 $count 条'}));
+        } else if (downloadMarker == 'topRight' || downloadMarker == 'bottomRight') {
+          const name = 'comment-marker-empty.svg';
+          addAsset(name, 'image/svg+xml', utf8.encode(_bubbleSvg(0, showCount: false)));
+          ref.children.add(_el('img', {'class': 'download-review-bubble',
+            'src': '../images/$name', 'alt': '段评'}));
+          ref.children.add(_el(downloadMarker == 'topRight' ? 'sup' : 'sub',
+            {'class': 'download-review-count'}, [XmlText('$count')]));
         } else if (downloadMarker == 'number') {
           ref.children.add(XmlText(' [$count]'));
         } else {
@@ -310,6 +317,7 @@ class ReviewEpubExporter {
   border-top: 1px solid rgba(128, 128, 128, .25); }
 .review-reference, .review-backlink { color: inherit; }
 .download-review-bubble { height: 1em; width: auto; vertical-align: middle; border: 0; margin-left: .15em; }
+.download-review-count { color: #9a9a9a; font-size: .75em; }
 .review-image img { max-width: 100%; height: auto; }
 .review p, .review-image { text-indent: 0; }
 ''';
@@ -324,14 +332,14 @@ class ReviewEpubExporter {
   }
 
   // Generated local SVG, no user markup or remote resources. Widen for large counts.
-  static String _bubbleSvg(int count) {
+  static String _bubbleSvg(int count, {bool showCount = true}) {
     final width = count < 10 ? 28 : count < 100 ? 34 : 44;
     return '<svg xmlns="http://www.w3.org/2000/svg" width="$width" height="24" '
         'viewBox="0 0 $width 24"><path d="M5 2 H${width - 5} Q${width - 2} 2 ${width - 2} 5 V15 '
         'Q${width - 2} 18 ${width - 5} 18 H12 L7 22 V18 H5 Q2 18 2 15 V5 Q2 2 5 2 Z" '
         'fill="none" stroke="#9a9a9a" stroke-width="1.8" stroke-linejoin="round"/>'
         '<text x="${width / 2}" y="14" font-family="sans-serif" font-size="11" font-weight="bold" '
-        'text-anchor="middle" fill="#9a9a9a">$count</text></svg>';
+        'text-anchor="middle" fill="#9a9a9a">${showCount ? count : ''}</text></svg>';
   }
 
   static XmlElement _first(XmlDocument doc, String name) =>
