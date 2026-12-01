@@ -174,6 +174,8 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
 }
 
 // Override only with a verified, authorized review source. Null means unsupported.
+final downloadHistoryLoaderProvider = Provider<Future<List<Map<String, dynamic>>> Function()>((ref) => DownloadHistory.list);
+
 final downloadReviewSourceProvider = Provider<DownloadReviewSource?>((ref) => null);
 
 final downloadProvider =
