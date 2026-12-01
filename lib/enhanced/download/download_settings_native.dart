@@ -26,4 +26,38 @@ class DownloadSettings {
     await temp.writeAsString(jsonEncode(options.toJson()), flush: true);
     await temp.rename(file.path);
   }
+
+  static Future<File> _metadataFile(String bookId, Directory? supportDirectory) async {
+    final bytes = utf8.encode(bookId);
+    if (bytes.isEmpty || bytes.length > 120) throw ArgumentError('书籍 ID 无效');
+    final root = supportDirectory ?? await getApplicationSupportDirectory();
+    final directory = await Directory(p.join(root.path, 'book-metadata-v1')).create(recursive: true);
+    return File(p.join(directory.path, '${base64Url.encode(bytes)}.json'));
+  }
+
+  static Future<Map<String, String>> loadBookMetadata(String bookId, {Directory? supportDirectory}) async {
+    final file = await _metadataFile(bookId, supportDirectory);
+    if (!await file.exists()) return {};
+    if (await file.length() > 4096) throw const FormatException('书籍资料过大');
+    final raw = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    return _validatedMetadata(raw);
+  }
+
+  static Map<String, String> _validatedMetadata(Map<String, dynamic> raw) {
+    final result = <String, String>{};
+    for (final entry in {'category': 80, 'publishedDate': 40, 'publicationStatus': 40}.entries) {
+      final value = raw[entry.key];
+      if (value == null) continue;
+      if (value is! String || value.length > entry.value) throw ArgumentError('无效书籍资料');
+      if (value.trim().isNotEmpty) result[entry.key] = value.trim();
+    }
+    return result;
+  }
+
+  static Future<void> saveBookMetadata(String bookId, Map<String, String> metadata, {Directory? supportDirectory}) async {
+    final file = await _metadataFile(bookId, supportDirectory);
+    final temp = File('${file.path}.tmp');
+    await temp.writeAsString(jsonEncode(_validatedMetadata(metadata)), flush: true);
+    await temp.rename(file.path);
+  }
 }
