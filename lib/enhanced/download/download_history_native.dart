@@ -7,20 +7,20 @@ import 'package:path_provider/path_provider.dart';
 /// One private record per task; never read output files through record paths.
 /// Records survive app restart; an unfinished record is displayed as interrupted.
 class DownloadHistory {
-  static Future<Directory> _root() async {
-    final support = await getApplicationSupportDirectory();
+  static Future<Directory> _root(Directory? supportDirectory) async {
+    final support = supportDirectory ?? await getApplicationSupportDirectory();
     return Directory(p.join(support.path, 'download-history-v1')).create(recursive: true);
   }
 
-  static Future<String> begin(Map<String, dynamic> record) async {
-    final dir = await (await _root()).createTemp('task-');
+  static Future<String> begin(Map<String, dynamic> record, {Directory? supportDirectory}) async {
+    final dir = await (await _root(supportDirectory)).createTemp('task-');
     await _write(dir, record);
     return p.basename(dir.path);
   }
 
-  static Future<void> update(String id, Map<String, dynamic> record) async {
+  static Future<void> update(String id, Map<String, dynamic> record, {Directory? supportDirectory}) async {
     if (!RegExp(r'^task-[a-zA-Z0-9_-]+$').hasMatch(id)) throw ArgumentError('Invalid task ID');
-    await _write(Directory(p.join((await _root()).path, id)), record);
+    await _write(Directory(p.join((await _root(supportDirectory)).path, id)), record);
   }
 
   static Future<void> _write(Directory dir, Map<String, dynamic> record) async {
@@ -30,9 +30,9 @@ class DownloadHistory {
     await tmp.rename(target.path);
   }
 
-  static Future<List<Map<String, dynamic>>> list() async {
+  static Future<List<Map<String, dynamic>>> list({Directory? supportDirectory}) async {
     final items = <Map<String, dynamic>>[];
-    await for (final entry in (await _root()).list(followLinks: false)) {
+    await for (final entry in (await _root(supportDirectory)).list(followLinks: false)) {
       if (entry is! Directory) continue;
       final file = File(p.join(entry.path, 'record.json'));
       try {
