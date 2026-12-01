@@ -5,6 +5,8 @@ import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 import 'epub_configuration.dart';
 import 'epub_zip.dart';
+import 'epub_title_page.dart';
+export 'epub_title_page.dart';
 export 'epub_configuration.dart';
 
 /// Local encoded PNG/JPEG bytes, never URLs, paths or base64 strings.
@@ -47,6 +49,9 @@ class EpubBook {
   final String? description;
   final String? copyright;
   final Map<String, String> infoFields;
+  final EpubTitlePageOptions? titlePage;
+  final Map<String, String> titlePageMetadata;
+  final bool includeCoverPage;
   final List<EpubChapter> chapters;
 
   /// Optional encoded image bytes, not a path or a data URI.
@@ -61,8 +66,11 @@ class EpubBook {
     this.description,
     this.copyright,
     Map<String, String> infoFields = const {},
+    this.titlePage, this.includeCoverPage = true,
+    Map<String, String> titlePageMetadata = const {},
     List<int>? coverBytes,
-  }) : infoFields = Map.unmodifiable(infoFields),
+  }) : titlePageMetadata = Map.unmodifiable(titlePageMetadata),
+       infoFields = Map.unmodifiable(infoFields),
        chapters = List.unmodifiable(chapters),
        coverBytes = coverBytes == null ? null : List.unmodifiable(coverBytes);
 }
@@ -168,11 +176,26 @@ a { text-decoration: none; }
       _item('css', 'styles/book.css', 'text/css'),
     ];
     final spine = <XmlNode>[];
-    if (extension != null) {
-      final imagePath = 'images/cover.$extension';
+    final links = <XmlNode>[];
+    final titlePage = book.titlePage;
+    final titleEnabled = titlePage != null && titlePage.enabled;
+    final imagePath = extension == null ? null : 'images/cover.$extension';
+    if (titleEnabled) {
+      titlePage.validate();
+      manifest.add(_item('title-page', 'title-page.xhtml', 'application/xhtml+xml'));
+      manifest.add(_item('title-page-css', 'styles/title-page.css', 'text/css'));
+      spine.add(_element('itemref', {'idref': 'title-page'}));
+      if (titlePage.showInContents) {
+        links.add(_element('li', {}, [_element('a', {'href': 'title-page.xhtml'}, [XmlText('扉页')])]));
+      }
+      addText('EPUB/styles/title-page.css', _titlePageCss);
+      addText('EPUB/title-page.xhtml', _buildTitlePage(book, titlePage, imagePath));
+    }
+    if (imagePath != null && (book.includeCoverPage || (titleEnabled && titlePage.showCover))) {
       archive.addFile(ArchiveFile.bytes('EPUB/$imagePath', cover!));
       manifest.add(_item('cover-image', imagePath,
           extension == 'png' ? 'image/png' : 'image/jpeg', 'cover-image'));
+      if (book.includeCoverPage) {
       manifest.add(_item('cover-page', 'cover.xhtml', 'application/xhtml+xml'));
       spine.add(_element('itemref', {'idref': 'cover-page'}));
       addText('EPUB/cover.xhtml', _page(book, book.title, [
@@ -180,6 +203,7 @@ a { text-decoration: none; }
           _element('img', {'src': imagePath, 'alt': book.title}),
         ]),
       ]));
+      }
     }
 
     void addFrontMatter(String id, String title, String value) {
@@ -190,9 +214,8 @@ a { text-decoration: none; }
         _element('p', {}, [XmlText(value)]),
       ]));
     }
-    final links = <XmlNode>[];
     if (book.infoFields.isNotEmpty) {
-      if (extension != null) {
+      if (extension != null && book.includeCoverPage) {
         links.add(_element('li', {}, [_element('a', {'href': 'cover.xhtml'}, [XmlText('封面')])]));
       }
       for (final field in book.infoFields.entries) {
@@ -317,6 +340,71 @@ a { text-decoration: none; }
     }
     return encodeEpubZip(archive);
   }
+
+
+  static String _buildTitlePage(EpubBook book, EpubTitlePageOptions options, String? imagePath) {
+    String render(String text) => options.render(text, title: book.title, author: book.author);
+    XmlElement paragraph(String text, String css) {
+      _validateXml(text, 'title page');
+      return _element('p', {'class': css}, [XmlText(text)]);
+    }
+    final fields = book.titlePageMetadata.entries.where((e) => e.value.trim().isNotEmpty).toList();
+    return _page(book, '扉页', [
+      _element('section', {'class': 'title-page ${options.style.name}', 'epub:type': 'titlepage'}, [
+        if (options.showPlatform && options.platform.trim().isNotEmpty)
+          _element('div', {'class': 'platform'}, [paragraph(render(options.platform), 'platform-label')]),
+        if (options.showCover && imagePath != null)
+          _element('div', {'class': 'title-cover'}, [_element('img', {'src': imagePath, 'alt': book.title})]),
+        _element('h1', {}, [XmlText(book.title)]),
+        paragraph(book.author, 'author'),
+        if (options.showMetadata && fields.isNotEmpty)
+          _element('div', {'class': 'metadata'}, [
+            for (final field in fields)
+              _element('div', {'class': 'meta-cell'}, [
+                paragraph(field.value, 'meta-value'), paragraph(field.key, 'meta-label'),
+              ]),
+          ]),
+        if (options.showMessage && (options.message.trim().isNotEmpty || options.signature.trim().isNotEmpty))
+          _element('div', {'class': 'message'}, [
+            if (options.message.trim().isNotEmpty) paragraph(render(options.message), 'message-text'),
+            if (options.signature.trim().isNotEmpty) paragraph(render(options.signature), 'signature'),
+          ]),
+        if (options.showFooter && (options.footer1.trim().isNotEmpty || options.footer2.trim().isNotEmpty))
+          _element('div', {'class': 'footer'}, [
+            if (options.footer1.trim().isNotEmpty) paragraph(render(options.footer1), 'footer-line'),
+            if (options.footer2.trim().isNotEmpty) paragraph(render(options.footer2), 'footer-line'),
+          ]),
+      ]),
+    ], cssHref: 'styles/title-page.css');
+  }
+
+  static const _titlePageCss = '''
+body { margin: 5%; font-family: sans-serif; line-height: 1.6; }
+.title-page { text-align: center; padding: 0 4%; }
+.title-page p { text-indent: 0; margin: .35em 0; white-space: pre-wrap; overflow-wrap: break-word; }
+.title-page h1 { font-size: 1.7em; font-weight: normal; line-height: 1.4; margin: .7em 0 .2em; }
+.platform { margin-bottom: 3em; }
+.platform-label { display: inline-block; border: 1px solid #9c7771; color: #8d5149; border-radius: .45em; padding: .1em .6em; font-size: .9em; }
+.title-cover img { width: 42%; max-width: 13em; height: auto; border: 1px solid #bbb; padding: .3em; }
+.author { font-size: .95em; }
+.metadata { margin: 2em 0; text-align: center; }
+.meta-cell { display: inline-block; vertical-align: top; min-width: 25%; max-width: 95%; padding: .3em .5em; }
+.meta-value { font-size: 1.12em; }
+.meta-label { color: #777; font-size: .82em; }
+.message { margin: 3em auto 0; max-width: 30em; border-top: 1px dashed #aaa; border-bottom: 1px dashed #aaa; padding: .8em 0; }
+.message-text { text-align: start; }
+.signature { text-align: end; }
+.footer { margin: 4em 0 1em; font-size: .85em; }
+.simple .platform { margin-bottom: 1.5em; }
+.simple .message { margin-top: 1.5em; border: 0; }
+.simple .footer { margin-top: 2em; }
+.minimal .platform { margin-bottom: .8em; }
+.minimal .platform-label { border: 0; }
+.minimal .title-cover img { border: 0; }
+.minimal .metadata { margin: 1em 0; }
+.minimal .message { margin-top: 1em; border: 0; }
+.minimal .footer { margin-top: 1.5em; }
+''';
 
   static XmlElement _element(String name, Map<String, String> attributes,
       [List<XmlNode> children = const []]) => XmlElement(
