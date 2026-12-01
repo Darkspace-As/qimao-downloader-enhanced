@@ -242,4 +242,63 @@ void main() {
     expect(zip.findFile('EPUB/text/chapter-3.xhtml'), isNull);
     expect(read(zip, 'EPUB/nav.xhtml'), contains('第二卷'));
   });
+
+  test('title page is first, shares cover, uses actual metadata and escaped text', () {
+    final book = Book(bookId: 'title-demo', title: '原创 & 书', author: '真实作者',
+      intro: '简介', wordsNum: 2730000, tags: '测试标签', imgUrl: '',
+      category: '科幻', publishedDate: '2025.07.24', publicationStatus: '连载',
+      catalog: [BookChapter(id: 'one', title: '一', sort: 1)]);
+    final cover = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5XkAAAAASUVORK5CYII=');
+    const options = DownloadEpubOptions(bookReviews: false, paragraphReviews: false,
+      titlePage: EpubTitlePageOptions(message: '阅读 {title} <测试>', signature: '作者：{author}',
+        footer1: '自定义第一行', footer2: '自定义第二行'));
+    final result = buildDownloadEpub(book, {'one': '原创正文'}, options: options, cover: cover);
+    final zip = ZipDecoder().decodeBytes(result.bytes, verify: true);
+    final page = read(zip, 'EPUB/title-page.xhtml');
+    expect(page, contains('images/cover.png'));
+    final doc = XmlDocument.parse(page);
+    expect(doc.rootElement.innerText, contains('阅读 原创 & 书 <测试>'));
+    for (final value in ['真实作者', '科幻', '2025.07.24', '273.0 万字', '连载', '自定义第一行', '自定义第二行']) {
+      expect(doc.rootElement.innerText, contains(value));
+    }
+    final opf = XmlDocument.parse(read(zip, 'EPUB/package.opf'));
+    final spine = opf.descendants.whereType<XmlElement>().where((e) => e.name.local == 'itemref')
+      .map((e) => e.getAttribute('idref')).toList();
+    expect(spine.take(3), ['title-page', 'cover-page', 'book-info']);
+    expect(read(zip, 'EPUB/nav.xhtml'), contains('title-page.xhtml'));
+    expect(zip.files.where((f) => f.name == 'EPUB/images/cover.png').length, 1);
+  });
+
+  test('title page visibility and original cover are independent; unknown metadata omitted', () {
+    final cover = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5XkAAAAASUVORK5CYII=');
+    const options = DownloadEpubOptions(bookReviews: false, paragraphReviews: false, cover: false,
+      titlePage: EpubTitlePageOptions(showInContents: false, showMessage: false, showFooter: false,
+        style: TitlePageStyle.minimal));
+    final zip = ZipDecoder().decodeBytes(buildDownloadEpub(sample(), chapters,
+      options: options, cover: cover).bytes);
+    final page = read(zip, 'EPUB/title-page.xhtml');
+    expect(page, contains('title-page minimal'));
+    expect(page, contains('images/cover.png'));
+    expect(page, isNot(contains('上架')));
+    expect(page, isNot(contains('作者：')));
+    expect(page, isNot(contains('个人电子书导出')));
+    expect(zip.findFile('EPUB/cover.xhtml'), isNull);
+    expect(read(zip, 'EPUB/nav.xhtml'), isNot(contains('title-page.xhtml')));
+    final disabled = ZipDecoder().decodeBytes(buildDownloadEpub(sample(), chapters, cover: cover,
+      options: const DownloadEpubOptions(bookReviews: false, paragraphReviews: false,
+        titlePage: EpubTitlePageOptions(enabled: false))).bytes);
+    expect(disabled.findFile('EPUB/title-page.xhtml'), isNull);
+    expect(disabled.findFile('EPUB/cover.xhtml'), isNotNull);
+  });
+
+  test('title page settings roundtrip and old settings receive defaults', () {
+    const options = DownloadEpubOptions(titlePage: EpubTitlePageOptions(
+      style: TitlePageStyle.simple, platform: '自定义', footer1: '', showMetadata: false,
+      message: '自定义 {title}', signature: ''));
+    final restored = DownloadEpubOptions.fromJson(jsonDecode(jsonEncode(options.toJson())) as Map<String, dynamic>);
+    expect(restored.titlePage.toJson(), options.titlePage.toJson());
+    final legacy = options.toJson()..remove('titlePage');
+    expect(DownloadEpubOptions.fromJson(legacy).titlePage.enabled, isTrue);
+    expect(() => EpubTitlePageOptions(message: List.filled(501, 'a').join()).validate(), throwsArgumentError);
+  });
 }
