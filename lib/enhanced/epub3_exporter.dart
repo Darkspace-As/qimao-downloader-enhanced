@@ -188,7 +188,7 @@ a { text-decoration: none; }
       if (titlePage.showInContents) {
         links.add(_element('li', {}, [_element('a', {'href': 'title-page.xhtml'}, [XmlText('扉页')])]));
       }
-      addText('EPUB/styles/title-page.css', _titlePageCss(titlePage.layout));
+      addText('EPUB/styles/title-page.css', _titlePageCss(titlePage.layout, titlePage.style));
       addText('EPUB/title-page.xhtml', _buildTitlePage(book, titlePage, imagePath));
     }
     if (imagePath != null && (book.includeCoverPage || (titleEnabled && titlePage.showCover))) {
@@ -383,7 +383,7 @@ a { text-decoration: none; }
 
   // Only the title page is pre-paginated; ordinary chapters remain reflowable.
   // Fixed pixel typography is isolated from the body stylesheet.
-  static String _titlePageCss(TitlePageLayout l) => '''
+  static String _titlePageCss(TitlePageLayout l, TitlePageStyle template) => '''
 html, body { width: 600px; height: 1300px; margin: 0; padding: 0; }
 body { font-family: sans-serif; color: #292929; background: #ffffff; font-size: 18px; line-height: 1.25; }
 .title-page { position: relative; width: 600px; height: 1300px; text-align: center; }
@@ -392,19 +392,21 @@ body { font-family: sans-serif; color: #292929; background: #ffffff; font-size: 
 .platform-label { color: #8d5149; font-size: ${l['platformSize']}px; font-weight: 600; max-height: 2.5em; }
 .title-cover { position: absolute; top: ${l.coverTop}px; left: 203px; width: 194px; height: 260px; }
 .title-cover img { width: 100%; height: 100%; object-fit: contain; }
-.title-page h1 { position: absolute; top: ${l.titleTop}px; left: 48px; width: 504px; font-size: ${l['titleSize']}px; font-weight: normal; line-height: 1.25; margin: 0; overflow-wrap: break-word; overflow: hidden; max-height: 80px; }
-.author { position: absolute; top: ${l.authorTop}px; left: 48px; width: 504px; font-size: ${l['authorSize']}px; max-height: 2.5em; }
+.title-page h1 { position: absolute; top: ${l.titleTop}px; left: 48px; width: 504px; font-size: ${l['titleSize']}px; font-weight: ${l.cssWeight('title')}; line-height: 1.25; margin: 0; overflow-wrap: break-word; overflow: hidden; max-height: 80px; }
+.author { position: absolute; top: ${l.authorTop}px; left: 48px; width: 504px; font-size: ${l['authorSize']}px; font-weight: ${l.cssWeight('author')}; max-height: 2.5em; }
 .metadata { position: absolute; top: ${l.metadataTop}px; left: 36px; width: 528px; display: table; table-layout: fixed; }
 .meta-row { display: table-row; }
 .meta-cell { display: table-cell; vertical-align: middle; padding: 0 7px; }
-.meta-value { font-size: ${l['valueSize']}px; font-weight: 600; line-height: 1.25; max-height: 2.5em; }
-.meta-label { color: #555; font-size: ${l['labelSize']}px; font-weight: 600; margin-top: 7px !important; max-height: 2.5em; }
-.message { position: absolute; top: ${l.messageTop}px; left: 75px; width: 450px; box-sizing: border-box; max-height: ${l['messageHeight']}px; overflow: hidden; border-top: 1px dashed #aaa; border-bottom: 1px dashed #aaa; padding: 14px 0; }
-.message-text { text-align: left; font-size: ${l['messageSize']}px; max-height: ${l.messageLines * 1.25}em; }
-.signature { text-align: right; font-size: ${l['signatureSize']}px; max-height: 2.5em; margin-top: 12px !important; }
+.meta-value { font-size: ${l['valueSize']}px; font-weight: ${l.cssWeight('meta-value')}; line-height: 1.25; max-height: 2.5em; }
+.meta-label { color: #555; font-size: ${l['labelSize']}px; font-weight: ${l.cssWeight('meta-label')}; margin-top: 7px !important; max-height: 2.5em; }
+.message { position: absolute; top: ${l.messageTop}px; left: 75px; width: 450px; box-sizing: border-box; max-height: ${l['messageHeight']}px; overflow: hidden; padding: 14px 0; }
+.message-text { text-align: left; font-size: ${l['messageSize']}px; font-weight: ${l.cssWeight('message-text')}; max-height: ${l.messageLines * 1.25}em; }
+.signature { text-align: right; font-size: ${l['signatureSize']}px; font-weight: ${l.cssWeight('signature')}; max-height: 2.5em; margin-top: 12px !important; }
 .footer { position: absolute; top: ${l.footerTop}px; left: 48px; width: 504px; font-size: ${l['footerSize']}px; line-height: 1.25; }
-.footer-line { margin-bottom: 6px !important; max-height: 2.5em; }
-.simple .message, .minimal .message { border: 0; }
+.footer-line { text-align: ${l.footerAlignment}; font-weight: ${l.cssWeight('footer-line')}; margin-bottom: 6px !important; max-height: 2.5em; }
+.message::before, .message::after { content: ""; display: block; position: absolute; left: 50%; transform: translateX(-50%); }
+.message::before { top: 0; width: ${l['topLineLength']}%; border-top: ${l['topLineWidth']}px ${l.lineStyle('top', template)} ${l.lineColor('top')}; }
+.message::after { bottom: 0; width: ${l['bottomLineLength']}%; border-top: ${l['bottomLineWidth']}px ${l.lineStyle('bottom', template)} ${l.lineColor('bottom')}; }
 .minimal .platform-label { color: #555; }
 ''';
 
