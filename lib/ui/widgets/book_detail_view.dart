@@ -66,20 +66,19 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
 
   Future<Book?> _chooseChapters(Book book) async {
     if (book.catalog.isEmpty) return null;
-    final first = TextEditingController(text: '1');
-    final last = TextEditingController(text: '${book.catalog.length}');
+    var first = '1';
+    var last = '${book.catalog.length}';
     String? error;
-    try {
-      return await showDialog<Book>(context: context, builder: (context) =>
+    return showDialog<Book>(context: context, builder: (context) =>
         StatefulBuilder(builder: (context, update) => AlertDialog(
           title: const Text('选择导出章节'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             Text('共 ${book.catalog.length} 章，默认整本。'),
             const Text('选择范围仅影响导出内容，原来源仍可能提供整本缓存。'),
-            TextField(controller: first, keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '起始章序号')),
-            TextField(controller: last, keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '结束章序号')),
+            TextFormField(initialValue: first, onChanged: (v) => first = v,
+              keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '起始章序号')),
+            TextFormField(initialValue: last, onChanged: (v) => last = v,
+              keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '结束章序号')),
             if (error != null) Text(error!),
           ]),
           actions: [
@@ -87,21 +86,18 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
             FilledButton(onPressed: () {
               try {
                 Navigator.pop(context, selectDownloadChapters(book,
-                  int.parse(first.text.trim()), int.parse(last.text.trim())));
+                  int.parse(first.trim()), int.parse(last.trim())));
               } catch (_) {
                 update(() => error = '请输入有效的起止序号');
               }
             }, child: const Text('确定')),
           ],
         )));
-    } finally {
-      first.dispose();
-      last.dispose();
-    }
   }
 
   Future<void> _startDownload(Book book) async {
-    final originalCount = book.catalog.length;
+    final originalCatalog = book.catalog;
+    final originalCount = originalCatalog.length;
     final selection = await _chooseChapters(book);
     if (!mounted || selection == null) return;
     book = selection;
@@ -115,7 +111,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     }
     String? outputPath;
     final fileName = book.title.replaceAll(RegExp(r'[/:*?"<>|]'), '_') +
-      (book.catalog.length == originalCount ? '' : '-${book.catalog.first.sort}-${book.catalog.last.sort}');
+      (book.catalog.length == originalCount ? '' : '-${originalCatalog.indexOf(book.catalog.first) + 1}-${originalCatalog.indexOf(book.catalog.last) + 1}');
 
     try {
       if (kIsWeb) {
