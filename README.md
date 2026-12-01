@@ -87,16 +87,23 @@
 
 ## 下载与验收
 
-- [Release 发行中心](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases)：rc.5 由 Actions 在完整测试、EPUBCheck 和 IPA 完整性验证成功后自动创建预发行版。
+当前已验证发行：**[v3.0.0-rc.5](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/tag/v3.0.0-rc.5)**（预发行，非正式稳定版）。
 
-以下为用户真机反馈前的已验证基线 `f868634`（v3.0.0-rc.1），**历史验收基线，不包含本轮 rc.5 调整**。
+- [直接下载 iOS 未签名 IPA](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.5/qimao-ios-unsigned.ipa)
+- [SHA256SUMS](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.5/SHA256SUMS) · [构建清单](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.5/manifest.json)
+- [CI #465](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46649472641)：静态分析、Flutter/Python 测试、六种实际 EPUB、EPUBCheck 5.4.0 全部通过。
+- [构建与发行 #148](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46649472500)：iOS 编译、文件校验与预发行成功，源码提交 `bf57a55`。
 
-- [iOS 未签名候选 #85](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46620569016/artifacts/15472334321)
-- [六本带旧扉页的 EPUB 样本](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46620569068/artifacts/15471349644)
-- [CI #315](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46620569068)：181 项 Flutter 测试，0 分析问题，六种样本通过 EPUBCheck 5.4.0。
-- [最新 GitHub Actions](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions) · [开发 PR #1](https://github.com/Darkspace-As/qimao-downloader-enhanced/pull/1)
+IPA 需合法签名安装；仍需真机验证。其他平台未随该候选版构建。
 
-Actions 产物需要登录 GitHub 并在保留期内下载。IPA 需要合法签名；本轮新代码尚需完整验证，不将预发行版称为正式稳定版。
+### 主分支开发约定
+
+自 2026-12-01 起，已通过验收的 rc.5 源码经 [PR #1](https://github.com/Darkspace-As/qimao-downloader-enhanced/pull/1) 合并到 `main`，后续直接在 main 开发。保留旧开发分支与快照，不将 web-builds 产物合入源码。
+
+- main 提交自动运行 CI、EPUBCheck 与 iOS 候选构建。
+- 发行新预发行版时，从 Actions → Build candidate apps → Run workflow 选择 main，填写一个未使用的 `prerelease_tag`（例如 `v3.0.0-rc.6`），平台选 ios。通过所有检查后自动创建预发行版并上传 IPA、校验文件和构建清单。
+- 普通 main 提交不自动重发旧版本；发行流程拒绝重复标签、已有 Release 或过时源码。
+- [Actions](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions) · [Releases](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases)
 
 ## 项目结构
 
