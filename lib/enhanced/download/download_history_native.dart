@@ -62,7 +62,9 @@ class DownloadHistory {
     final dir = await _recordDir(id, supportDirectory);
     final file = File(p.join(dir.path, 'record.json'));
     if (await FileSystemEntity.type(file.path, followLinks: false) != FileSystemEntityType.file ||
-        await file.length() > 65536) throw StateError('历史记录损坏');
+        await file.length() > 65536) {
+      throw StateError('历史记录损坏');
+    }
     return jsonDecode(await file.readAsString()) as Map<String, dynamic>;
   }
 
@@ -83,7 +85,9 @@ class DownloadHistory {
     final path = record['path'];
     if (path is! String || !p.isAbsolute(path) ||
         !['epub', 'singleTxt'].contains(record['format']) ||
-        !['完成', '部分完成'].contains(record['status'])) return null;
+        !['完成', '部分完成'].contains(record['status'])) {
+      return null;
+    }
     final ext = record['format'] == 'epub' ? '.epub' : '.txt';
     if (p.extension(path).toLowerCase() != ext) return null;
     if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.file) return null;
