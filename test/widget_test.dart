@@ -12,8 +12,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('灵猫小说下载器'), findsOneWidget);
-    expect(find.byTooltip('高级离线导出'), findsOneWidget);
-    expect(find.byTooltip('独立评论工具'), findsOneWidget);
+    expect(find.byTooltip('高级离线导出'), findsNothing);
+    expect(find.byTooltip('独立评论工具'), findsNothing);
     expect(find.byType(TextField), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -58,10 +58,15 @@ void main() {
       await tester.enterText(find.byType(TextField), 'my local sample');
       await tester.tap(find.text('工作台'));
       await tester.pumpAndSettle();
-      expect(find.text('辅助工具'), findsOneWidget);
-      await tester.tap(find.text('任务'));
+      expect(find.text('任务管理'), findsOneWidget);
+      await tester.tap(find.text('任务管理'));
       await tester.pumpAndSettle();
       expect(find.text('当前任务'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('书籍设置').first);
+      await tester.pumpAndSettle();
+      expect(find.text('扉页与书籍资料'), findsOneWidget);
       await tester.tap(find.text('设置').first);
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('淡粉'));
