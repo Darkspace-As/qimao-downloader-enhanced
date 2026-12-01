@@ -268,10 +268,10 @@ jobs:
         with:
           name: linux-build-arm64
           path: build/linux/arm64/release/bundle/ # Arm64 的输出路径
-  # One explicitly requested RC4 release; never publish from fork PRs,
+  # One explicitly requested RC5 release; never publish from fork PRs,
   # other branches, other PRs, failed validation or failed iOS packaging.
-  publish_rc4:
-    name: Publish v3.0.0-rc.4 unsigned IPA
+  publish_rc5:
+    name: Publish v3.0.0-rc.5 unsigned IPA
     needs: [validation, build_ios]
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 1 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dev/v1.1.1-stabilization' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' }}
     runs-on: ubuntu-latest
@@ -290,7 +290,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -eu
-          tag=v3.0.0-rc.4
+          tag=v3.0.0-rc.5
           cd release-assets
           sha256sum -c SHA256SUMS
           python3 - <<'PY'
@@ -316,15 +316,15 @@ jobs:
             exit 1
           fi
           cat > notes.md <<'EOF'
-          ## EPUB First · 扉页文字与布局微调
-          - 保留 600×1300 单页固定版式，上半区整体下移，导语和底部两行默认字号放大。
-          - 三档字号、八项独立字号、区域位置与间距高级调整，实时预览、恢复默认、持久化及单次覆盖。
-          - 继承 rc.3 的标签选择、正文排版预览与任务管理。
+          ## EPUB First · 扉页细节与批量下载
+          - 扉页底部对齐、独立加粗、上下分隔线样式、颜色、粗细和长度，实时预览及持久化。
+          - 首页批量导入（原生端、每批最多 30 本、串行执行），任务搜索与同时删除文件及记录。
+          - iOS 文件 App 下载书籍目录，保留卷目录分组开关仅影响导航。
           - 自动化测试、EPUBCheck、iOS 编译及 IPA 封装必须通过后才能发布。
           
           **预发行版：** IPA 未签名，需自行合法签名安装；尚未进行本版真机验收。混合固定版式依赖阅读器支持，真实在线书评、段评与插图来源尚未接通。版本标签为候选发行编号，包内版本以 manifest.json 为准。
           EOF
           gh release create "$tag" qimao-ios-unsigned.ipa SHA256SUMS manifest.json \
             --repo "$GH_REPO" --target "$HEAD_SHA" --prerelease --latest=false \
-            --title "v3.0.0-rc.4 | EPUB First · 扉页文字与布局微调" --notes-file notes.md
+            --title "v3.0.0-rc.5 | EPUB First · 扉页细节与批量下载" --notes-file notes.md
           gh release view "$tag" --repo "$GH_REPO" --json url,isPrerelease,assets
