@@ -278,6 +278,10 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
     data = DownloadReviewData(reviews: data.reviews, images: data.images, bookComplete: data.bookComplete,
       paragraphComplete: data.paragraphComplete, evaluationFields: {...evaluationFields, ...data.evaluationFields}, sourceWarnings: data.sourceWarnings);
   }
+  if (!options.allowWithoutReviews && ((options.bookReviews && !data.bookComplete) ||
+      (options.paragraphReviews && !data.paragraphComplete)) && data.sourceWarnings.isNotEmpty) {
+    throw StateError(data.sourceWarnings.join('；'));
+  }
   onStatus?.call('正在生成 EPUB3...');
   final result = buildDownloadEpub(book, chapters, options: options, reviews: data, cover: cover);
   return DownloadEpubResult(result.bytes, List.unmodifiable({...result.warnings, ...data.sourceWarnings}),
