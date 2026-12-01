@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xml/xml.dart';
-import '../lib/enhanced/epub3_exporter.dart';
+import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
 
 String text(Archive zip, String path) => utf8.decode(zip.findFile('EPUB/$path')!.content);
 List<XmlElement> nodes(Archive zip, String path, String name) =>
