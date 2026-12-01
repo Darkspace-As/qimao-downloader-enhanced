@@ -53,9 +53,10 @@ class QimaoBookReviews {
 }
 
 class QimaoParagraphReviews {
-  const QimaoParagraphReviews(this.reviews, this.reportedCount, {this.nextId});
+  const QimaoParagraphReviews(this.reviews, this.reportedCount, {this.nextId, this.skippedRows = 0});
   final List<Review> reviews;
   final int? reportedCount;
+  final int skippedRows;
   final String? nextId;
 }
 
@@ -104,17 +105,26 @@ class QimaoReviewImport {
     }
   }
   static List<Review> _rows(List<dynamic> rows, String bookId, {String? chapterId,
-    String? paragraphId, ReviewAnchor? anchor}) {
+    String? paragraphId, ReviewAnchor? anchor, void Function()? onInvalidRow}) {
     final result = <Review>[];
     final ids = <String>{};
     final legacyKeys = <(String?, String)>{};
     for (final raw in rows) {
-      final row = object(raw);
+      if (raw is! Map<String, dynamic>) {
+        if (onInvalidRow == null) throw const FormatException('评论记录不是对象');
+        onInvalidRow();
+        continue;
+      }
+      final row = raw;
       _scope(row, 'book_id', bookId);
       if (chapterId != null) _scope(row, 'chapter_id', chapterId);
       if (paragraphId != null) _scope(row, 'paragraph_id', paragraphId);
       final body = _text(row['content']);
-      if (body == null) throw const FormatException('评论正文无效');
+      if (body == null) {
+        if (onInvalidRow == null) throw const FormatException('评论正文无效');
+        onInvalidRow();
+        continue;
+      }
       final user = row['user_info'];
       final nickname = _text(row['nickname'], max: 200) ??
         (user is Map<String, dynamic> ? _text(user['nickname'], max: 200) : null);
@@ -160,10 +170,13 @@ class QimaoReviewImport {
     _scope(data, 'chapter_id', chapterId);
     _scope(data, 'paragraph_id', paragraphId);
     final rows = <dynamic>[];
-    if (data['comment_list'] is List) rows.addAll(_list(data['comment_list']));
+    if (data['comment_list'] != null) rows.addAll(_list(data['comment_list']));
     for (final key in preferTimeZone ? ['time_zone', 'hot_zone'] : ['hot_zone', 'time_zone']) {
       if (data[key] == null) continue;
-      rows.addAll(_list(object(data[key])['comment_list']));
+      final zone = object(data[key]);
+      // An empty/missing list in an optional zone does not invalidate the
+      // other zone. Explicitly malformed non-null lists remain errors.
+      if (zone['comment_list'] != null) rows.addAll(_list(zone['comment_list']));
     }
     if (data['hot_zone'] == null && data['time_zone'] == null && data['comment_list'] == null) {
       throw const FormatException('缺少评论分区');
@@ -173,9 +186,12 @@ class QimaoReviewImport {
     final timeCount = time is Map<String, dynamic> ? BookEvaluation._count(time['comment_count']) : null;
     final hotCount = hot is Map<String, dynamic> ? BookEvaluation._count(hot['comment_count']) : null;
     // These zones can overlap. Never add their totals.
-    return QimaoParagraphReviews(_rows(rows, book.bookId, chapterId: chapterId,
-      paragraphId: paragraphId, anchor: anchor), timeCount ?? hotCount ?? BookEvaluation._count(data['comment_count']),
-      nextId: cursor(time is Map<String, dynamic> ? time['next_id'] ?? data['next_id'] : data['next_id']));
+    var skipped = 0;
+    final parsed = _rows(rows, book.bookId, chapterId: chapterId,
+      paragraphId: paragraphId, anchor: anchor, onInvalidRow: () => skipped++);
+    return QimaoParagraphReviews(parsed, timeCount ?? hotCount ?? BookEvaluation._count(data['comment_count']),
+      nextId: cursor(time is Map<String, dynamic> ? time['next_id'] ?? data['next_id'] : data['next_id']),
+      skippedRows: skipped);
   }
   /// One explicit bundle; all entries must validate before replacing a session.
   static QimaoReviewSession bundle(Book current, Map<String, dynamic> root) {
