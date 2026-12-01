@@ -23,6 +23,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
   bool _busy = false;
   bool _authorized = false;
   String? _message;
+  String? _onlineBookCursor;
 
   @override
   void dispose() {
@@ -61,11 +62,13 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
     ));
   }
 
-  Future<void> _book({required bool online}) => _perform(() async {
+  Future<void> _book({required bool online, bool more = false}) => _perform(() async {
     final id = widget.book.bookId;
+    final previous = _session.bookReviews;
+    if (more && (previous == null || _onlineBookCursor == null)) return;
     Map<String, dynamic> raw;
     if (online) {
-      raw = await QimaoReviewClient().fetchBook(id);
+      raw = await QimaoReviewClient().fetchBook(id, nextId: more ? _onlineBookCursor : null);
     } else {
       final input = await _paste('导入书评响应');
       if (input == null || !mounted) return;
@@ -73,8 +76,21 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
     }
     if (!mounted) return;
     final parsed = QimaoReviewImport.book(id, raw);
-    _save(_session.withBook(parsed));
-    setState(() => _message = '已解析 ${parsed.reviews.length} 条书评及评价资料；首批结果不代表全部。');
+    if (more && parsed.nextId != null && parsed.nextId == previous!.nextId) {
+      throw const FormatException('来源返回重复游标，已停止翻页');
+    }
+    var result = parsed;
+    if (more) {
+      final ids = previous!.reviews.map((row) => row.id).whereType<String>().toSet();
+      result = QimaoBookReviews(previous.evaluation, [
+        ...previous.reviews, ...parsed.reviews.where((row) => row.id == null || ids.add(row.id!)),
+      ], nextId: parsed.nextId);
+    }
+    _save(_session.withBook(result));
+    setState(() {
+      _onlineBookCursor = online ? parsed.nextId : null;
+      _message = '本次载入 ${parsed.reviews.length} 条，累计 ${result.reviews.length} 条书评。';
+    });
   });
 
   Future<void> _singleParagraph({required bool online}) => _perform(() async {
@@ -108,6 +124,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
     final root = QimaoReviewImport.decode(input);
     final result = QimaoReviewImport.bundle(widget.book, root);
     _save(result);
+    _onlineBookCursor = null;
     setState(() => _message = '已载入书评与 ${result.paragraphs.length} 个段落的评论；未验证全量覆盖。');
   });
 
@@ -128,7 +145,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
         Text(widget.book.title, style: Theme.of(context).textTheme.titleLarge),
         Text('书籍 ID：${widget.book.bookId}'),
         const SizedBox(height: 12),
-        const Text('使用用户提供的接口结构。仅在有权访问时发起首批公开请求；不提供签名或登录绕过。接口尚未真实验证，失败可导入合法取得的响应。资料仅保存于本次会话，下载 EPUB 时读取。'),
+        const Text('按页读取书评与短评，或查询指定段落的评论。资料保存于本次会话，下载 EPUB 时读取。'),
         CheckboxListTile(title: const Text('确认拥有访问及使用这些评论数据的权限'),
           value: _authorized, onChanged: _busy ? null : (v) => setState(() => _authorized = v ?? false)),
         if (_busy) const LinearProgressIndicator(),
@@ -138,6 +155,9 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
             ListTile(dense: true, title: Text(key), trailing: Text(evaluations[key] ?? '未知')),
           Text('已载入书评：${session?.bookReviews?.reviews.length ?? 0} 条（并非评价总人数）'),
           FilledButton.tonal(onPressed: enabled ? () => _book(online: true) : null, child: const Text('查询评分与首批书评')),
+          if (_onlineBookCursor != null)
+            OutlinedButton(onPressed: enabled ? () => _book(online: true, more: true) : null,
+              child: const Text('加载下一页书评')),
           OutlinedButton(onPressed: enabled ? () => _book(online: false) : null, child: const Text('导入书评 JSON')),
           for (final row in session?.bookReviews?.reviews.take(5) ?? const <Review>[])
             ListTile(dense: true, title: Text(row.nickname ?? '匿名'), subtitle: Text(row.body ?? '', maxLines: 4, overflow: TextOverflow.ellipsis)),
@@ -167,7 +187,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
         TextButton(onPressed: _busy || session == null ? null : () {
           final provider = ref.read(qimaoReviewSessionsProvider.notifier);
           provider.state = Map.of(provider.state)..remove(widget.book.bookId);
-          setState(() => _message = '本书会话评价资料已清空');
+          setState(() { _onlineBookCursor = null; _message = '本书会话评价资料已清空'; });
         }, child: const Text('清空本书会话资料')),
       ])));
   }

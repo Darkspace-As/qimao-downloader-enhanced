@@ -3,11 +3,11 @@ import '../../models/book.dart';
 import '../reviews/review.dart';
 import 'download_epub.dart';
 
-/// Parser for the user-supplied evaluation and paragraph response examples.
-/// These schemas have not yet been verified against a live authorized service.
+/// Parses live API responses and previously supported imported response files.
 class BookEvaluation {
-  const BookEvaluation({this.score, this.peopleCount, this.commentCount, this.positivePercent});
-  final String? score, positivePercent;
+  const BookEvaluation({this.score, this.peopleCount, this.commentCount, this.positivePercent,
+    this.peopleCountDisplay});
+  final String? score, positivePercent, peopleCountDisplay;
   final int? peopleCount, commentCount;
 
   static String? _decimal(Object? value, double max) {
@@ -24,21 +24,28 @@ class BookEvaluation {
   factory BookEvaluation.fromJson(Map<String, dynamic> json) => BookEvaluation(
     score: _decimal(json['score'], 100),
     peopleCount: _count(json['eval_people_count']),
+    peopleCountDisplay: _peopleDisplay(json['eval_people_count']),
     commentCount: _count(json['eval_comment_count']),
     positivePercent: _decimal(json['positive_percent']?.toString().replaceFirst(RegExp(r'%$'), ''), 100),
   );
+  static String? _peopleDisplay(Object? value) {
+    if (value is! String || !RegExp(r'^\d+(\.\d+)?[万亿]?人评价$').hasMatch(value)) return null;
+    return value;
+  }
   Map<String, String> get fields => {
-    if (score != null) '评分': score!,
+    '评分': ?score,
     if (peopleCount != null) '评价人数': '$peopleCount',
+    if (peopleCount == null && peopleCountDisplay != null) '评价人数': peopleCountDisplay!,
     if (commentCount != null) '评价评论数': '$commentCount',
-    if (positivePercent != null) '好评率（来源值）': positivePercent!,
+    '好评率（来源值）': ?positivePercent,
   };
 }
 
 class QimaoBookReviews {
-  const QimaoBookReviews(this.evaluation, this.reviews);
+  const QimaoBookReviews(this.evaluation, this.reviews, {this.nextId});
   final BookEvaluation evaluation;
   final List<Review> reviews;
+  final String? nextId;
 }
 
 class QimaoParagraphReviews {
@@ -56,7 +63,12 @@ class QimaoReviewImport {
     if (utf8.encode(input).length > 5 * 1024 * 1024) throw const FormatException('JSON 超过 5 MiB');
     return object(jsonDecode(input));
   }
-  static Map<String, dynamic> _data(Map<String, dynamic> root) => object(root['data']);
+  static Map<String, dynamic> _data(Map<String, dynamic> root) {
+    if (root['errors'] != null) {
+      throw const FormatException('评论接口返回错误');
+    }
+    return object(root['data']);
+  }
   static List<dynamic> _list(Object? value) {
     if (value is! List || value.length > 10000) throw const FormatException('评论列表缺失或超限');
     return value;
@@ -64,7 +76,9 @@ class QimaoReviewImport {
   static String? _text(Object? value, {int max = 16000}) {
     if (value is! String || value.trim().isEmpty || value.length > max) return null;
     if (value.runes.any((c) => c < 32 && c != 9 && c != 10 && c != 13 ||
-        c == 0xfffe || c == 0xffff)) return null;
+        c == 0xfffe || c == 0xffff)) {
+      return null;
+    }
     return value.trim();
   }
   static void _scope(Map<String, dynamic> row, String key, String expected) {
@@ -75,7 +89,8 @@ class QimaoReviewImport {
   static List<Review> _rows(List<dynamic> rows, String bookId, {String? chapterId,
     String? paragraphId, ReviewAnchor? anchor}) {
     final result = <Review>[];
-    final keys = <(String?, String)>{};
+    final ids = <String>{};
+    final legacyKeys = <(String?, String)>{};
     for (final raw in rows) {
       final row = object(raw);
       _scope(row, 'book_id', bookId);
@@ -84,13 +99,17 @@ class QimaoReviewImport {
       final body = _text(row['content']);
       if (body == null) throw const FormatException('评论正文无效');
       final user = row['user_info'];
-      final nickname = user is Map<String, dynamic> ? _text(user['nickname'], max: 200) : null;
-      // The supplied examples do not identify stable IDs, timestamps or likes.
-      // Do not infer these from unrelated fields or invent them.
-      if (!keys.add((nickname, body))) continue;
+      final nickname = _text(row['nickname'], max: 200) ??
+        (user is Map<String, dynamic> ? _text(user['nickname'], max: 200) : null);
+      final id = _text(row['comment_id']?.toString(), max: 200);
+      if (id != null ? !ids.add(id) : !legacyKeys.add((nickname, body))) continue;
+      final rating = int.tryParse(row['eval_rating']?.toString() ?? '');
       result.add(Review(type: chapterId == null ? ReviewType.book : ReviewType.paragraph,
-        source: 'qimao-user-supplied-response', bookId: bookId, chapterId: chapterId,
-        nickname: nickname, body: body, anchor: anchor));
+        source: 'qimao-response', id: id, bookId: bookId, chapterId: chapterId,
+        nickname: nickname, body: body, anchor: anchor,
+        likes: BookEvaluation._count(row['like_count']),
+        rating: rating != null && rating >= 1 && rating <= 3 ? rating.toDouble() : null));
+      // comment_time is a display string. last_reply_time is not creation time.
     }
     return List.unmodifiable(result);
   }
@@ -98,9 +117,10 @@ class QimaoReviewImport {
   static QimaoBookReviews book(String bookId, Map<String, dynamic> root) {
     final data = _data(root);
     _scope(data, 'book_id', bookId);
-    final info = object(data['evaluates_info']);
+    final info = data['evaluates_info'] == null ? <String, dynamic>{} : object(data['evaluates_info']);
     final rows = _rows(_list(data['list']), bookId);
-    return QimaoBookReviews(BookEvaluation.fromJson(info), rows);
+    return QimaoBookReviews(BookEvaluation.fromJson(info), rows,
+      nextId: _text(data['next_id'], max: 2048));
   }
 
   static QimaoParagraphReviews paragraph({required Book book, required String chapterId,
@@ -115,11 +135,12 @@ class QimaoReviewImport {
     _scope(data, 'chapter_id', chapterId);
     _scope(data, 'paragraph_id', paragraphId);
     final rows = <dynamic>[];
+    if (data['comment_list'] is List) rows.addAll(_list(data['comment_list']));
     for (final key in ['hot_zone', 'time_zone']) {
       if (data[key] == null) continue;
       rows.addAll(_list(object(data[key])['comment_list']));
     }
-    if (data['hot_zone'] == null && data['time_zone'] == null) {
+    if (data['hot_zone'] == null && data['time_zone'] == null && data['comment_list'] == null) {
       throw const FormatException('缺少评论分区');
     }
     final time = data['time_zone'];
@@ -128,7 +149,7 @@ class QimaoReviewImport {
     final hotCount = hot is Map<String, dynamic> ? BookEvaluation._count(hot['comment_count']) : null;
     // These zones can overlap. Never add their totals.
     return QimaoParagraphReviews(_rows(rows, book.bookId, chapterId: chapterId,
-      paragraphId: paragraphId, anchor: anchor), timeCount ?? hotCount);
+      paragraphId: paragraphId, anchor: anchor), timeCount ?? hotCount ?? BookEvaluation._count(data['comment_count']));
   }
   /// One explicit bundle; all entries must validate before replacing a session.
   static QimaoReviewSession bundle(Book current, Map<String, dynamic> root) {

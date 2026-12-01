@@ -1,0 +1,87 @@
+import hashlib
+import unittest
+
+from fetch_qimao_reviews import book_reviews, map_bubbles, paragraph_reviews, review
+
+
+class RecordedClient:
+    def __init__(self, responses):
+        self.responses = iter(responses)
+        self.requests = []
+
+    def request(self, host, path, params, **options):
+        self.requests.append((host, path, params, options))
+        return {'data': next(self.responses)}
+
+
+class ReviewTests(unittest.TestCase):
+    def test_cursor_round_trip_and_short_filter_do_not_change_pagination(self):
+        client = RecordedClient([
+            {'evaluates_info': {'score': '9.5'}, 'next_id': '10@01/+==', 'list': [
+                {'comment_id': '1', 'content': '原创长书评', 'words_num': 99},
+            ]},
+            {'next_id': '', 'list': [
+                {'comment_id': '2', 'content': '原创短评', 'words_num': 4},
+                {'comment_id': '2', 'content': '原创短评', 'words_num': 4},
+            ]},
+        ])
+        result, status = book_reviews(client, '123', 2, '1', '1', 30)
+        self.assertEqual(client.requests[1][2]['next_id'], '10@01/+==')
+        self.assertEqual(client.requests[0][2]['need_common'], '1')
+        self.assertEqual(client.requests[1][2]['need_common'], '0')
+        self.assertEqual(result['data']['evaluates_info']['score'], '9.5')
+        self.assertEqual([r['comment_id'] for r in result['data']['list']], ['2'])
+        self.assertTrue(status['complete'])
+        self.assertEqual(status['fetched'], 2)
+
+    def test_empty_page_with_cursor_is_not_completion(self):
+        client = RecordedClient([{'list': [], 'next_id': 'next'}])
+        _, status = book_reviews(client, '123', 1, '1', '1')
+        self.assertFalse(status['complete'])
+        self.assertEqual(status['next_id'], 'next')
+
+    def test_repeated_cursor_fails(self):
+        client = RecordedClient([{'list': [], 'next_id': 'same'}] * 2)
+        with self.assertRaisesRegex(ValueError, '重复'):
+            book_reviews(client, '123', 2, '1', '1')
+
+    def test_raw_whitespace_hash_and_ambiguous_lines(self):
+        line = '\u3000原创段落 \r'
+        pid = hashlib.md5(line.encode()).hexdigest()[:8]
+        repeated = hashlib.md5('重复'.encode()).hexdigest()[:8]
+        matches, unresolved = map_bubbles(line + '\n重复\n重复', [
+            {'p': pid, 'c': '2'}, {'p': repeated, 'c': '5'},
+        ])
+        self.assertEqual(matches[0]['text'], line)
+        self.assertEqual(matches[0]['index'], 0)
+        self.assertEqual(unresolved, [repeated])
+        self.assertNotEqual(hashlib.md5(line.strip().encode()).hexdigest()[:8], pid)
+
+    def test_paragraph_zones_deduplicate_and_more_uses_get(self):
+        row = {'comment_id': 'a', 'content': '原创段评'}
+        client = RecordedClient([
+            {'hot_zone': {'comment_count': '1', 'comment_list': [row]},
+             'time_zone': {'comment_count': '3', 'comment_list': [row], 'next_id': 'cursor'}},
+            {'comment_count': '3', 'comment_list': [row, {'comment_id': 'b', 'content': '第二条'}],
+             'next_id': ''},
+        ])
+        result, status = paragraph_reviews(client, '123', '456', 'abcdef01', 2, '0')
+        self.assertTrue(client.requests[0][3]['post'])
+        self.assertFalse(client.requests[1][3].get('post', False))
+        self.assertEqual(client.requests[1][2]['next_id'], 'cursor')
+        self.assertEqual(result['data']['time_zone']['comment_count'], '3')
+        self.assertEqual(status['retained'], 2)
+        self.assertTrue(status['complete'])
+
+    def test_source_display_time_is_not_parsed_as_creation_time(self):
+        result = review({'comment_id': '5', 'content': '原创短评', 'nickname': '测试',
+                         'eval_rating': '2', 'like_count': '0', 'comment_time': '05-30 广东',
+                         'last_reply_time': '1770000000'}, '123')
+        self.assertIsNone(result['time'])
+        self.assertEqual(result['likes'], 0)
+        self.assertEqual(result['rating'], 2)
+        self.assertEqual(result['nickname'], '测试')
+
+
+if __name__ == '__main__':
+    unittest.main()

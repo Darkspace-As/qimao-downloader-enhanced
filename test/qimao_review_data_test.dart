@@ -28,6 +28,39 @@ final paragraphResponse = <String, dynamic>{'data': {
 }};
 
 void main() {
+  test('live fields retain IDs and ratings; identical text with distinct IDs survives', () {
+    final parsed = QimaoReviewImport.book('123', {'data': {
+      'evaluates_info': {'score': '9.5', 'eval_people_count': '1.3万人评价', 'eval_comment_count': '12590'},
+      'next_id': '10@cursor',
+      'list': [for (final id in ['100', '101', '100']) {
+        'comment_id': id, 'content': '原创短评', 'nickname': '测试',
+        'like_count': '0', 'eval_rating': '2', 'comment_time': '05-30 广东',
+        'last_reply_time': '1770000000',
+      }],
+    }});
+    expect(parsed.reviews.map((r) => r.id), ['100', '101']);
+    expect(parsed.reviews.first.nickname, '测试');
+    expect(parsed.reviews.first.rating, 2);
+    expect(parsed.reviews.first.likes, 0);
+    expect(parsed.reviews.first.time, isNull);
+    expect(parsed.evaluation.peopleCount, isNull);
+    expect(parsed.evaluation.fields['评价人数'], '1.3万人评价');
+    expect(parsed.nextId, '10@cursor');
+  });
+  test('subsequent pages can omit evaluation statistics', () {
+    final parsed = QimaoReviewImport.book('123', {'data': {'list': [], 'next_id': ''}});
+    expect(parsed.evaluation.fields, isEmpty);
+    expect(parsed.nextId, isNull);
+    expect(() => QimaoReviewImport.book('123', {'errors': {'code': '44010102'}}), throwsFormatException);
+  });
+  test('paragraph continuation accepts top-level list', () {
+    final parsed = QimaoReviewImport.paragraph(book: book, chapterId: 'c1', paragraphId: 'real-id',
+      anchor: ReviewAnchor(index: 0, text: '原创正文'), root: {'data': {
+        'comment_count': '3', 'comment_list': [{'comment_id': '9', 'content': '原创段评', 'nickname': '测试'}],
+      }});
+    expect(parsed.reportedCount, 3);
+    expect(parsed.reviews.single.id, '9');
+  });
   test('reported score, people and comments are independent; zero is retained', () {
     final parsed = QimaoReviewImport.book('123', bookResponse);
     expect(parsed.evaluation.fields, {'评分': '9.2', '评价人数': '0',
