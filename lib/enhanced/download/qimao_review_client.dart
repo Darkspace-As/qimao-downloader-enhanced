@@ -1,24 +1,27 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
+import '../../core/api_client.dart';
 import 'qimao_review_data.dart';
 
-/// Explicit, user-initiated public requests only. No token, app impersonation,
-/// signature recreation, redirects, access-control workarounds or auto retries.
+/// Bounded, user-initiated reads using the existing ApiClient signing protocol.
 class QimaoReviewClient {
   QimaoReviewClient({Dio? transport}) : _dio = transport ?? Dio(BaseOptions(connectTimeout: const Duration(seconds: 15)));
   final Dio _dio;
+  final _api = ApiClient();
   static const _origin = 'https://api-cmnt.wtzw.com';
   static const _maxBytes = 5 * 1024 * 1024;
 
   Future<Map<String, dynamic>> _request(String path, {required String method,
-    Map<String, String>? query, Map<String, String>? data}) async {
+    Map<String, String>? query, Map<String, String>? data,
+    String appVersion = '73720'}) async {
     try {
       final result = await _dio.request<ResponseBody>('$_origin$path',
-        queryParameters: query, data: data,
+        queryParameters: query == null ? null : _api.signParameters(query),
+        data: data == null ? null : _api.signParameters(data),
         options: Options(method: method, responseType: ResponseType.stream,
           followRedirects: false, validateStatus: (_) => true,
           sendTimeout: const Duration(seconds: 15), receiveTimeout: const Duration(seconds: 15),
-          headers: {'Accept': 'application/json'},
+          headers: {..._api.reviewHeaders(appVersion), 'Accept': 'application/json'},
           contentType: 'application/x-www-form-urlencoded'));
       if (result.statusCode != 200) {
         // Consume no denied response; never retry or reconstruct credentials.
@@ -35,9 +38,14 @@ class QimaoReviewClient {
         }
         bytes.addAll(chunk);
       }
-      return QimaoReviewImport.decode(utf8.decode(bytes));
+      final root = QimaoReviewImport.decode(utf8.decode(bytes));
+      if (root['errors'] case final Map errors) {
+        throw StateError('评论接口 ${errors['code']}：${errors['details']}');
+      }
+      if (root['data'] is! Map<String, dynamic>) throw const FormatException('评论响应缺少 data');
+      return root;
     } on DioException {
-      throw StateError('评论来源请求失败；未重试或更换身份，可使用合法 JSON 导入');
+      throw StateError('评论来源请求失败，请稍后重试');
     }
   }
 
@@ -46,18 +54,32 @@ class QimaoReviewClient {
     return value;
   }
 
-  Future<Map<String, dynamic>> fetchBook(String bookId) => _request('/api/v2/community/book-evaluates',
-    method: 'GET', query: {'book_id': _bookId(bookId), 'circle_id': bookId,
-      'need_common': '0', 'tag_id': '1', 'sort': '1'});
+  Future<Map<String, dynamic>> fetchBook(String bookId, {String? nextId,
+    String tagId = '1', String sort = '1'}) {
+    if (!['1', '3', '4', '5', '6'].contains(tagId) || !['0', '1'].contains(sort)) {
+      throw ArgumentError('无效的书评标签或排序');
+    }
+    return _request('/api/v2/community/book-evaluates', method: 'GET', query: {
+      'book_id': _bookId(bookId), 'circle_id': bookId,
+      'need_common': nextId == null ? '1' : '0', 'tag_id': tagId, 'sort': sort,
+      'next_id': ?nextId,
+    });
+  }
 
-  Future<Map<String, dynamic>> fetchParagraph(String bookId, String chapterId, String paragraphId) {
+  Future<Map<String, dynamic>> fetchParagraph(String bookId, String chapterId, String paragraphId,
+    {String? nextId, String hot = '0'}) {
     if (chapterId.trim().isEmpty || paragraphId.trim().isEmpty ||
         chapterId.length > 200 || paragraphId.length > 200) {
       throw ArgumentError('需要实际章节与段落 ID');
     }
-    return _request('/api/v2/paragraph/first', method: 'POST', data: {
+    if (!['0', '1'].contains(hot)) throw ArgumentError('无效的段评排序');
+    final params = {
       'book_id': _bookId(bookId), 'chapter_id': chapterId, 'paragraph_id': paragraphId,
-      'hot': '0', 'exposed_ids': '', 'need_common': '0', 'check_cmt_id': '',
-    });
+      'hot': hot, 'exposed_ids': '', 'need_common': '0', 'check_cmt_id': '',
+      'next_id': ?nextId,
+    };
+    return nextId == null
+      ? _request('/api/v2/paragraph/first', method: 'POST', data: params, appVersion: '80400')
+      : _request('/api/v2/paragraph/more', method: 'GET', query: params, appVersion: '80400');
   }
 }

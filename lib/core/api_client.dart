@@ -26,12 +26,19 @@ class ApiClient {
     return md5.convert(utf8.encode(signStr)).toString();
   }
 
-  Map<String, dynamic> _getHeaders(String bookId) {
+  /// Uses the same parameter encoding as the existing search and catalog client.
+  Map<String, String> signParameters(Map<String, String> params) => {
+    ...params, 'sign': _generateSignature(params, _signKey),
+  };
+
+  Map<String, dynamic> reviewHeaders(String version) => _getHeaders('', version: version);
+
+  Map<String, dynamic> _getHeaders(String bookId, {String? version}) {
     final random = Random(bookId.hashCode);
-    final version = _versionList[random.nextInt(_versionList.length)];
+    final appVersion = version ?? _versionList[random.nextInt(_versionList.length)];
 
     final headers = {
-      "AUTHORIZATION": "", "app-version": version,
+      "AUTHORIZATION": "", "app-version": appVersion,
       "application-id": "com.****.reader", "channel": "unknown",
       "net-env": "1", "platform": "android", "qm-params": "", "reg": "0",
     };
