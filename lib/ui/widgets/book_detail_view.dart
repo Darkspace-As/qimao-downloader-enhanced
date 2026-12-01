@@ -56,6 +56,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     var bookReviews = _epubOptions.bookReviews;
     var paragraphReviews = _epubOptions.paragraphReviews;
     var cover = _epubOptions.cover;
+    var commentImages = _epubOptions.commentImages;
     var allowWithoutReviews = false;
     return showDialog<DownloadEpubOptions>(context: context, builder: (context) =>
       StatefulBuilder(builder: (context, update) => AlertDialog(
@@ -83,13 +84,17 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
               for (final item in DownloadReviewMarker.values)
                 ChoiceChip(label: Text(switch (item) {
                   DownloadReviewMarker.bubble => '气泡 3',
+                  DownloadReviewMarker.topRight => '气泡 ³',
+                  DownloadReviewMarker.bottomRight => '气泡 ₃',
                   DownloadReviewMarker.number => '[3]',
                   DownloadReviewMarker.text => '[段评 3]',
                 }), selected: marker == item, onSelected: (_) => update(() => marker = item)),
             ]),
           ],
           if (bookReviews || paragraphReviews) ...[
-            const Text('当前没有已验证授权的在线评论来源；评论图片自动收录尚未接通。'),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('内嵌评论图片'),
+              value: commentImages, onChanged: (v) => update(() => commentImages = v)),
+            const Text('当前没有已验证授权的在线评论来源；图片仅能随合法来源的数据内嵌。'),
             CheckboxListTile(contentPadding: EdgeInsets.zero,
               title: const Text('允许评论不可用时仅生成可用内容（标记为部分完成）'),
               value: allowWithoutReviews, onChanged: (v) => update(() => allowWithoutReviews = v ?? false)),
@@ -100,7 +105,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
           FilledButton(onPressed: (bookReviews || paragraphReviews) && !allowWithoutReviews
             ? null : () => Navigator.pop(context, DownloadEpubOptions(layout: layout,
               marker: marker, bookReviews: bookReviews, paragraphReviews: paragraphReviews,
-              cover: cover, allowWithoutReviews: allowWithoutReviews)),
+              cover: cover, commentImages: commentImages, allowWithoutReviews: allowWithoutReviews)),
             child: const Text('确认下载')),
         ],
       )));
