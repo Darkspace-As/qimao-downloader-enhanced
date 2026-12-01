@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/api_client.dart';
 import '../models/book.dart';
 import '../core/book_downloader.dart';
+import '../core/ios_book_transfer.dart';
 import '../enhanced/download/download_epub.dart';
 import '../enhanced/download/download_history.dart';
 import '../enhanced/download/download_settings.dart';
@@ -112,6 +113,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     String? id;
     try {
       id = await DownloadHistory.begin(record);
+      await IosBookTransfer.begin();
       final result = await _downloader.supplementEpub(snapshot, path, options, (s) => state = state.copyWith(status: s));
       final message = '补评副本已保存 · 书评 ${result.bookReviewCount} 条 · 已定位段评 ${result.paragraphReviewCount} 条'
         '${result.warnings.isEmpty ? '' : '；${result.warnings.join('；')}'}';
@@ -125,7 +127,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       if (id != null) {
         try { await DownloadHistory.update(id, {...record, 'status': '失败', 'message': state.status}); } catch (_) {}
       }
-    } finally { state = state.copyWith(isDownloading: false); }
+    } finally { await IosBookTransfer.end(); state = state.copyWith(isDownloading: false); }
   }
 
   // --- 新增: 清理下载数据的方法 ---
@@ -188,6 +190,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       });
     }
     try {
+      await IosBookTransfer.begin();
       if (kIsWeb) {
         // --- Web 平台逻辑 ---
         final fileData = await _downloader.downloadBookForWeb(
@@ -237,6 +240,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
           state = state.copyWith(status: '${state.status}；历史保存失败：$error');
         }
       }
+      await IosBookTransfer.end();
       state = state.copyWith(isDownloading: false);
     }
   }

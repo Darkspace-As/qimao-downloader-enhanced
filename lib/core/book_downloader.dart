@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 
 
 import 'api_client.dart';
+import 'ios_book_transfer.dart';
 import '../models/book.dart';
 import '../enhanced/download/download_epub.dart';
 import '../enhanced/download/epub_source_snapshot.dart';
@@ -131,18 +132,16 @@ class BookDownloader {
 
       // 1. 下载ZIP文件
       final zipFilePath = p.join(tempDir.path, '${book.bookId}.zip');
-      await _dio.download(
-        zipLink,
-        zipFilePath,
-        onReceiveProgress: (received, total) {
-          if (total != -1) {
-            onProgressUpdate((received / total) * 0.4); // 下载占40%进度
-          }
-          onStatusUpdate(
-            '正在下载缓存文件... ${(received / 1024 / 1024).toStringAsFixed(2)}MB',
-          );
-        },
-      );
+      void received(int received, int total) {
+        if (total > 0) onProgressUpdate((received / total).clamp(0.0, 1.0).toDouble() * 0.4);
+        onStatusUpdate('正在下载缓存文件... ${(received / 1024 / 1024).toStringAsFixed(2)}MB');
+      }
+      if (IosBookTransfer.supported && Uri.tryParse(zipLink)?.scheme == 'https') {
+        onStatusUpdate('正在通过 iOS 系统后台传输正文...');
+        await IosBookTransfer.download(zipLink, zipFilePath, received);
+      } else {
+        await _dio.download(zipLink, zipFilePath, onReceiveProgress: received);
+      }
 
       // 2. 解压文件
       onStatusUpdate('正在解压文件...');
