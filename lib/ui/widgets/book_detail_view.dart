@@ -437,7 +437,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
 
   Widget _evaluationCard(Book book) {
     final session = ref.watch(qimaoReviewSessionsProvider)[book.bookId];
-    final fields = {...?session?.bookReviews?.evaluation.fields, ...?ref.watch(qimaoEvaluationCacheProvider)[book.bookId]};
+    final fields = {...?ref.watch(qimaoEvaluationCacheProvider)[book.bookId], ...?session?.bookReviews?.evaluation.fields};
     return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('书籍评价', style: Theme.of(context).textTheme.titleMedium),
