@@ -321,12 +321,19 @@ final downloadProvider =
         cache.state = values;
       }
       // Preserve a previously imported scope if this request returned nothing for it.
-      final liveBook = result.reviews.any((r) => r.chapterId == null);
       final liveParagraph = result.reviews.any((r) => r.chapterId != null);
+      // Keep valid same-book preview rows when a later task obtains fewer.
+      // Do not infer completeness from mixed snapshots.
+      final bookRows = QimaoReviewImport.mergePages([
+        ...result.reviews.where((r) => r.chapterId == null),
+        if (!result.bookComplete)
+          ...(imported?.reviews.where((r) => r.chapterId == null) ?? const []),
+      ], limit: options.bookReviewLimit);
       return DownloadReviewData(reviews: List.unmodifiable([
-        ...result.reviews,
-        for (final row in imported?.reviews ?? const [])
-          if (row.chapterId == null ? !liveBook && !result.bookComplete : !liveParagraph && !result.paragraphComplete) row,
+        ...bookRows,
+        ...result.reviews.where((r) => r.chapterId != null),
+        if (!liveParagraph && !result.paragraphComplete)
+          ...(imported?.reviews.where((r) => r.chapterId != null) ?? const []),
       ]), evaluationFields: {...?imported?.evaluationFields, ...result.evaluationFields},
         bookComplete: result.bookComplete, paragraphComplete: result.paragraphComplete,
         sourceWarnings: result.sourceWarnings);
