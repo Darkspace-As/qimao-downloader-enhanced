@@ -201,7 +201,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
       final bytes = await _pick(['json'], libraryReviewLimit);
       if (!mounted || bytes == null) return;
       if (reviews.isNotEmpty && !await _confirm('替换评论？',
-          '新文件验证通过后将替换本书原有 ${reviews.length} 条评论，不影响正文或其他书籍。', '替换')) return;
+          '新文件验证通过后将替换本书原有 ${reviews.length} 条评论，不影响正文或其他书籍。', '替换')) {
+        return;
+      }
       if (!mounted) return;
       final count = await _store!.replaceReviews(book.id, utf8.decode(bytes));
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已保存 $count 条评论')));
@@ -246,7 +248,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
       css: cssEnabled ? prefs['css'] as String? : null);
     if (!mounted) return;
     if (result.warnings.isNotEmpty && !await _confirm('导出警告',
-      '${result.warnings.take(10).join('\n')}\n共 ${result.warnings.length} 条警告。请确认是否仍保存当前结果。', '仍然保存')) return;
+      '${result.warnings.take(10).join('\n')}\n共 ${result.warnings.length} 条警告。请确认是否仍保存当前结果。', '仍然保存')) {
+      return;
+    }
     if (!mounted) return;
     await _saveBytes(result.name, result.bytes);
   }
