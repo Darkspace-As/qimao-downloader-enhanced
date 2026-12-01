@@ -81,8 +81,9 @@ class BookChapter {
   final int sort;
   /// Optional volume label supplied by a verified catalog source.
   final String? volume;
+  final String? contentMd5;
 
-  BookChapter({required this.id, required this.title, required this.sort, this.volume});
+  BookChapter({required this.id, required this.title, required this.sort, this.volume, this.contentMd5});
 
   factory BookChapter.fromJson(Map<String, dynamic> json) {
     return BookChapter(
@@ -91,6 +92,41 @@ class BookChapter {
       title: json['title'] ?? '未知章节',
       // --- 使用了安全的解析函数 ---
       sort: _parseInt(json['chapter_sort']),
+      contentMd5: json['content_md5'] is String && RegExp(r'^[a-fA-F0-9]{32}
+    );
+  }
+}
+
+class SearchResultBook {
+  final String id;
+  final String title;
+  final String author;
+  final bool isOver;
+
+  SearchResultBook({
+    required this.id,
+    required this.title,
+    required this.author,
+    required this.isOver,
+  });
+
+  factory SearchResultBook.fromSearchJson(Map<String, dynamic> json) {
+    // Helper function to remove HTML tags
+    String removeHtmlTags(String htmlText) {
+      RegExp exp = RegExp(r"<[^>]*>", multiLine: true, caseSensitive: true);
+      return htmlText.replaceAll(exp, '');
+    }
+
+    return SearchResultBook(
+      id: json['id']?.toString() ?? '',
+      title: removeHtmlTags(json['title'] ?? '无书名'),
+      author: removeHtmlTags(json['author'] ?? '未知作者'),
+      isOver: json['is_over'] == '1',
+    );
+  }
+}
+).hasMatch(json['content_md5'] as String)
+        ? json['content_md5'] as String : null,
     );
   }
 }
