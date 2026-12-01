@@ -273,7 +273,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               }), selected: sort == item, onSelected: (_) => update(() => sort = item))]),
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('内嵌评论图片'),
               value: commentImages, onChanged: (v) => update(() => commentImages = v)),
-            if (!sourceAvailable) const Text('当前没有已验证授权的在线评论来源；图片仅能随合法来源的数据内嵌。'),
+            if (!sourceAvailable) const Text('可在下载任务中明确授权自动收录评价；来源及段落匹配可能失败，图片仅能随合法来源的数据内嵌。'),
             if (!settingsOnly && section == 'all') CheckboxListTile(contentPadding: EdgeInsets.zero,
               title: const Text('允许评论不可用时仅生成可用内容（标记为部分完成）'),
               value: allowWithoutReviews, onChanged: (v) => update(() => allowWithoutReviews = v ?? false)),
