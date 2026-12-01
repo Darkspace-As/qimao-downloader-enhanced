@@ -6,7 +6,7 @@ import '../reviews/review.dart';
 import '../reviews/review_epub_exporter.dart';
 
 enum DownloadEpubLayout { sample, compact, loose }
-enum DownloadReviewMarker { bubble, number, text }
+enum DownloadReviewMarker { bubble, topRight, bottomRight, number, text }
 
 class DownloadEpubOptions {
   const DownloadEpubOptions({
@@ -32,9 +32,11 @@ class DownloadEpubOptions {
 class DownloadReviewData {
   const DownloadReviewData({
     this.reviews = const [], this.bookComplete = false,
-    this.paragraphComplete = false,
+    this.paragraphComplete = false, this.images = const {},
   });
   final List<Review> reviews;
+  /// Keys are the same Review instances as the reviews list; bytes are local, authorized assets.
+  final Map<Review, List<EpubIllustration>> images;
   final bool bookComplete, paragraphComplete;
 }
 
@@ -53,6 +55,7 @@ class DownloadEpubResult {
 DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   required DownloadEpubOptions options, DownloadReviewData reviews = const DownloadReviewData(),
   List<int>? cover, DateTime? modified,
+  Map<String, List<EpubIllustration>> chapterImages = const {},
 }) {
   final missing = book.catalog.where((c) => chapters[c.id]?.trim().isNotEmpty != true).toList();
   if (book.catalog.isEmpty || missing.isNotEmpty) {
@@ -75,15 +78,19 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
       '章节数': '${book.catalog.length}', if (book.wordsNum > 0) '字数': '${book.wordsNum}',
       if (book.tags.trim().isNotEmpty) '标签': book.tags},
     chapters: book.catalog.map((c) => EpubChapter(id: c.id, title: c.title,
-      content: chapters[c.id]!)).toList());
+      content: chapters[c.id]!, volume: c.volume,
+      illustrations: chapterImages[c.id] ?? const [])).toList());
   final css = '''${Epub3Exporter.stylesheet}${config.toCss()}
 h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
 .review p, .review-backlink, .no-indent { text-indent: 0; }
+.review-image img { max-width: 100%; height: auto; }
+.review + .review { border-top: 1px solid rgba(128,128,128,.35); padding-top: .6em; }
 ''';
   final result = ReviewEpubExporter().export(epub, reviews: selected,
     mode: selected.isEmpty ? ReviewEpubMode.disabled : ReviewEpubMode.groupedFootnotes,
     configuration: config, css: css, modified: modified,
-    downloadMarker: options.marker.name);
+    downloadMarker: options.marker.name,
+    reviewImages: options.commentImages ? reviews.images : const {});
   warnings.addAll(result.warnings);
   if (result.warnings.isNotEmpty && !options.allowWithoutReviews) {
     throw StateError(result.warnings.join('；'));
