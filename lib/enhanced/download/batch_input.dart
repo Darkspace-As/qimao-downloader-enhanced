@@ -4,7 +4,9 @@ String? parseBookIdInput(String input) {
   if (RegExp(r'^\d{1,30}$').hasMatch(value)) return value;
   final uri = Uri.tryParse(value);
   if (uri == null || !['http', 'https'].contains(uri.scheme) ||
-      uri.userInfo.isNotEmpty || uri.hasPort) return null;
+      uri.userInfo.isNotEmpty || uri.hasPort) {
+    return null;
+  }
   final pattern = switch (uri.host.toLowerCase()) {
     'www.qimao.com' => RegExp(r'^/shuku/(\d{1,30})/?$'),
     'app-share.wtzw.com' => RegExp(r'^/article-detail/(\d{1,30})/?$'),
