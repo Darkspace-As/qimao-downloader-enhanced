@@ -112,6 +112,12 @@ class QimaoReviewCollector {
         [chapter.id, chapter.contentMd5, sha256.convert(utf8.encode(chapters[chapter.id] ?? '')).toString()],
     ]))).toString();
 
+  String _checkpointKey(Book book, DownloadEpubOptions options) =>
+    ReviewCheckpoint.pageKey(['chapter-scoped-v2', book.bookId, options.sort.name]);
+
+  String _chapterVersion(BookChapter chapter, String text) =>
+    ReviewCheckpoint.pageKey([chapter.id, chapter.contentMd5, text]);
+
   Future<DownloadReviewData> collect(Book book, Map<String, String> chapters, DownloadEpubOptions options,
       void Function(String)? status) async {
     if (_active) throw StateError('已有评论收录任务');
@@ -134,9 +140,10 @@ class QimaoReviewCollector {
       status?.call('使用本次会话已核验的评论缓存');
       return cached.$2;
     }
-    final checkpoint = useCheckpoints ? await ReviewCheckpoint.open(key) : null;
+    final checkpoint = useCheckpoints ? await ReviewCheckpoint.open(_checkpointKey(book, options)) : null;
+    ReviewDiagnostics.record('checkpoint.open', {'bookId': book.bookId, 'schema': 'chapter-scoped-v2', 'storedPages': checkpoint?.pages.length ?? 0, 'enabled': useCheckpoints});
     final clock = Stopwatch()..start();
-    var reusedPages = 0;
+    var reusedPages = 0, bookCacheHits = 0, bubbleCacheHits = 0, paragraphCacheHits = 0;
     var checkpointFailed = false;
     var bookIssue = false;
     String? stopReason;
@@ -146,6 +153,7 @@ class QimaoReviewCollector {
     var textUnits = 0;
     var stopped = false;
     var unresolvedCount = 0, malformedCount = 0, checkedChapters = 0;
+    var completedParagraphScopes = 0, attemptedParagraphScopes = 0;
     String? firstFormatIssue;
     var lastRequest = Duration.zero;
     final rows = <Review>[];
@@ -159,6 +167,7 @@ class QimaoReviewCollector {
     void publish({String phase = 'collecting'}) {
       onMetrics?.call({'reviewPhase': phase, 'bookCollected': bookRows,
         'paragraphCollected': paragraphRows, 'checkedChapters': checkedChapters,
+        'completedParagraphScopes': completedParagraphScopes, 'attemptedParagraphScopes': attemptedParagraphScopes,
         'requests': requests, 'requestLimit': maxRequests, 'reusedPages': reusedPages,
         'unresolved': unresolvedCount, 'malformed': malformedCount,
         'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete,
@@ -213,7 +222,15 @@ class QimaoReviewCollector {
       if (saved != null) {
         try {
           final parsed = parse(saved);
-          if (cacheable(parsed)) { reusedPages++; return parsed; }
+          if (cacheable(parsed)) {
+            reusedPages++;
+            switch (scope.first) {
+              case 'book': bookCacheHits++;
+              case 'bubble': bubbleCacheHits++;
+              case 'paragraph': paragraphCacheHits++;
+            }
+            return parsed;
+          }
         } catch (_) { /* invalid cache is not trusted */ }
         checkpoint?.discard(id);
       }
@@ -316,9 +333,10 @@ class QimaoReviewCollector {
           note('部分章节缺少目录校验值或原文');
           continue;
         }
+        final chapterVersion = _chapterVersion(chapter, text);
         status?.call('正在匹配段评章节 ${i + 1}/${book.catalog.length} · 已收录 ${rows.length} 条评论');
         try {
-          final mapping = await verifiedPage(['bubble', chapter.id],
+          final mapping = await verifiedPage(['bubble', chapterVersion],
             () => bubbles(book.bookId, chapter.id, hash),
             (raw) => BubbleMapping.parse(chapter.id, text, raw), (parsed) => parsed.malformedRows == 0);
           if (mapping.unresolved.isNotEmpty) {
@@ -337,22 +355,26 @@ class QimaoReviewCollector {
             status?.call('段评 ${i + 1}/${book.catalog.length} 章 · ${j + 1}/${mapping.matches.length} 段');
             final limit = match.count < options.paragraphReviewLimit ? match.count : options.paragraphReviewLimit;
             final paragraphCursors = <String>{};
+            attemptedParagraphScopes++;
+            var scopeIssue = false;
             try {
             final complete = await collectPages(limit, (cursor) async {
-              final parsed = await verifiedPage(['paragraph', chapter.id, match.id, cursor],
+              final parsed = await verifiedPage(['paragraph', chapterVersion, match.id, cursor],
                 () => paragraphPage(book.bookId, chapter.id, match.id, cursor, options.sort),
                 (raw) => QimaoReviewImport.paragraph(book: book, chapterId: chapter.id,
                   paragraphId: match.id, anchor: match.anchor, preferTimeZone: options.sort == ReviewSort.newest, root: raw),
                 (parsed) => !parsed.cursorInvalid && parsed.skippedRows == 0 &&
                   (parsed.nextId == null || !paragraphCursors.contains(parsed.nextId)));
               if (parsed.nextId != null) paragraphCursors.add(parsed.nextId!);
-              if (parsed.cursorInvalid) { paragraphComplete = false; note('部分段评分页游标格式异常'); }
+              if (parsed.cursorInvalid) { scopeIssue = true; paragraphComplete = false; note('部分段评分页游标格式异常'); }
               if (parsed.skippedRows > 0) {
+                scopeIssue = true;
                 malformedCount += parsed.skippedRows;
                 paragraphComplete = false;
               }
               return (parsed.reviews, parsed.nextId);
             }, retain: true, expectedCount: () => match.count);
+            if (complete && !scopeIssue) completedParagraphScopes++;
             if (!complete) {
               paragraphComplete = false;
               note('部分段落未达到收录上限');
@@ -388,12 +410,12 @@ class QimaoReviewCollector {
     if (_pauseRequested) { if (options.paragraphReviews) paragraphComplete = false; notes.insert(0, '评论收录已暂停；可用相同书籍和收录设置再次下载以恢复'); }
     if (checkpointFailed) note('部分评论检查点未保存（存储空间或写入异常）');
     if (reusedPages > 0) status?.call('已复用 $reusedPages 页本地评论检查点');
-    ReviewDiagnostics.record('checkpoint.end', {'bookId': book.bookId, 'reusedPages': reusedPages, 'saveFailed': checkpointFailed, 'paused': _pauseRequested});
+    ReviewDiagnostics.record('checkpoint.end', {'bookId': book.bookId, 'reusedPages': reusedPages, 'bookCacheHits': bookCacheHits, 'bubbleCacheHits': bubbleCacheHits, 'paragraphCacheHits': paragraphCacheHits, 'storedPages': checkpoint?.pages.length ?? 0, 'saveFailed': checkpointFailed, 'paused': _pauseRequested});
     if (unresolvedCount > 0) note('$unresolvedCount 个段落无法唯一匹配，已跳过');
     if (malformedCount > 0) note('$malformedCount 处局部响应格式异常，已跳过');
     if (firstFormatIssue != null) note('首次解析异常：$firstFormatIssue');
     if (options.paragraphReviews && !paragraphComplete) note('已核验 $checkedChapters/${book.catalog.length} 章气泡；未保证全量段评');
-    ReviewDiagnostics.record('collect.end', {'bookId': book.bookId, 'requests': requests, 'elapsedMs': clock.elapsedMilliseconds, 'checked': checkedChapters, 'bookRows': rows.where((r) => r.chapterId == null).length, 'paragraphRows': rows.where((r) => r.chapterId != null).length, 'malformed': malformedCount, 'unresolved': unresolvedCount, 'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete});
+    ReviewDiagnostics.record('collect.end', {'bookId': book.bookId, 'requests': requests, 'elapsedMs': clock.elapsedMilliseconds, 'checked': checkedChapters, 'attemptedParagraphScopes': attemptedParagraphScopes, 'completedParagraphScopes': completedParagraphScopes, 'bookRows': rows.where((r) => r.chapterId == null).length, 'paragraphRows': rows.where((r) => r.chapterId != null).length, 'malformed': malformedCount, 'unresolved': unresolvedCount, 'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete});
     publish(phase: _pauseRequested ? 'paused' : 'finished');
     final data = DownloadReviewData(reviews: List.unmodifiable(rows),
       evaluationFields: Map.unmodifiable(evaluation.fields), bookComplete: bookComplete,

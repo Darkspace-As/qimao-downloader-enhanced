@@ -94,6 +94,25 @@ void main() {
     expect(result.reviews.length, 1);
     expect(warning, contains('未提供更多'));
   });
+  test('explicit multi-page import deduplicates and exports 20 provided reviews without inventing continuation', () {
+    final pages = [for (var p = 0; p < 4; p++) {'data': {
+      'book_id': '123',
+      if (p == 0) 'evaluates_info': {'eval_comment_count': 1319},
+      'list': [for (var i = p * 5; i < p * 5 + 5; i++) {'comment_id': '$i', 'content': '原创书评$i'}],
+    }}];
+    final root = {'bookId': '123', 'bookResponses': [...pages, pages.first]};
+    final parsed = QimaoReviewImport.bookInput('123', root);
+    expect(parsed.reviews.length, 20);
+    expect(parsed.nextId, isNull);
+    expect(parsed.evaluation.commentCount, 1319);
+    final session = QimaoReviewImport.bundle(book, root);
+    expect(session.toDownload(book).bookComplete, isFalse);
+    final epub = buildDownloadEpub(book, {'c1': '原创正文'}, options: const DownloadEpubOptions(
+      bookReviewLimit: 20, paragraphReviews: false, allowWithoutReviews: true), reviews: session.toDownload(book));
+    expect(epub.bookReviewCount, 20);
+    expect(() => QimaoReviewImport.bookInput('123', {...root, 'bookId': 'other'}), throwsFormatException);
+  });
+
   test('preview does not retry source failure', () async {
     var requests = 0;
     final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 20, (cursor) async {

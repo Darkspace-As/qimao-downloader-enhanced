@@ -171,6 +171,35 @@ class QimaoReviewImport {
       nextId: next, cursorInvalid: invalid, skippedRows: skipped);
   }
 
+  /// Explicitly supplied pages from the same book, not a verified online
+  /// pagination chain. The imported bundle never authorizes further requests.
+  static QimaoBookReviews bookPages(String bookId, List<dynamic> pages) {
+    if (pages.isEmpty || pages.length > 100) throw const FormatException('书评资料页数必须为 1–100');
+    var evaluation = const BookEvaluation();
+    final rows = <Review>[];
+    var skipped = 0;
+    for (final page in pages) {
+      final parsed = book(bookId, object(page));
+      if (evaluation.fields.isEmpty && parsed.evaluation.fields.isNotEmpty) {
+        evaluation = parsed.evaluation;
+      }
+      rows.addAll(parsed.reviews);
+      skipped += parsed.skippedRows;
+      if (rows.length > 10000) throw const FormatException('书评资料数量超限');
+    }
+    return QimaoBookReviews(evaluation, mergePages(rows), skippedRows: skipped);
+  }
+
+  static QimaoBookReviews bookInput(String bookId, Map<String, dynamic> root) {
+    if (!root.containsKey('bookResponses')) return book(bookId, root);
+    if (root['bookId']?.toString() != bookId || root.containsKey('bookResponse')) {
+      throw const FormatException('多页书评资料的书籍身份或结构不正确');
+    }
+    final pages = root['bookResponses'];
+    if (pages is! List) throw const FormatException('书评资料页列表无效');
+    return bookPages(bookId, pages);
+  }
+
   static QimaoParagraphReviews paragraph({required Book book, required String chapterId,
     required String paragraphId, required ReviewAnchor anchor,
     required Map<String, dynamic> root, bool preferTimeZone = false}) {
@@ -262,7 +291,9 @@ class QimaoReviewImport {
       throw const FormatException('导入资料不属于当前书籍');
     }
     var result = const QimaoReviewSession();
-    if (root['bookResponse'] != null) {
+    if (root.containsKey('bookResponses')) {
+      result = result.withBook(bookInput(current.bookId, root));
+    } else if (root['bookResponse'] != null) {
       result = result.withBook(book(current.bookId, object(root['bookResponse'])));
     }
     final paragraphs = root['paragraphs'] ?? const [];

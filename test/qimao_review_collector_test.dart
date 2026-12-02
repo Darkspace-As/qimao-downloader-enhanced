@@ -58,7 +58,35 @@ void main() {
     expect(second.paragraphComplete, isTrue);
     calls.clear();
     await make().collect(book, {...chapters, 'c1': 'changed'}, options, null);
-    expect(calls.first, 'book:null');
+    expect(calls, ['bubble']);
+  });
+
+  test('append-only catalog update reuses old chapters and queries only new chapter', () async {
+    await ReviewCheckpoint.clearAll();
+    addTearDown(ReviewCheckpoint.clearAll);
+    final calls = <String>[];
+    QimaoReviewCollector make() => QimaoReviewCollector(useCheckpoints: true,
+      minimumInterval: Duration.zero,
+      bookPage: (_, cursor, _) async { calls.add('book:$cursor'); return bookPage(cursor); },
+      bubbles: (_, id, _) async {
+        calls.add('bubble:$id');
+        return {'data': {'chapters': [{'chapter_id': id, 'bubbles': [
+          {'p': pid(id == 'c1' ? ' 原创正文 ' : '新增正文'), 'c': 2}
+        ]}]}};
+      },
+      paragraphPage: (_, id, _, cursor, _) async {
+        calls.add('paragraph:$id:$cursor');
+        return paragraphPage(cursor);
+      });
+    await make().collect(book, chapters, options, null);
+    calls.clear();
+    final appended = book.copyWith(catalog: [...book.catalog,
+      BookChapter(id: 'c2', title: '新章', sort: 2, contentMd5: hash)]);
+    final next = await make().collect(appended, {...chapters, 'c2': '新增正文'}, options, null);
+    expect(calls, ['bubble:c2', 'paragraph:c2:null', 'paragraph:c2:p-next']);
+    expect(next.reviews.where((r) => r.chapterId == 'c1').length, 2);
+    expect(next.reviews.where((r) => r.chapterId == 'c2').length, 2);
+    expect(next.paragraphComplete, isTrue);
   });
 
   test('terminal partial pages and empty paragraphs are reused without claiming completeness', () async {

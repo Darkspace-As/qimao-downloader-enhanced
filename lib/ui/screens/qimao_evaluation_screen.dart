@@ -83,7 +83,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
       raw = QimaoReviewImport.decode(input);
     }
     if (!mounted) return;
-    final parsed = QimaoReviewImport.book(id, raw);
+    final parsed = online ? QimaoReviewImport.book(id, raw) : QimaoReviewImport.bookInput(id, raw);
     if (!more) {
       _seenBookCursors.clear();
       _bookPages = 0;
@@ -95,7 +95,11 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
     if (!more && online && parsed.nextId != null) _seenBookCursors.add(parsed.nextId!);
     final result = more ? QimaoBookReviews(previous!.evaluation,
       QimaoReviewImport.mergePages([...previous.reviews, ...parsed.reviews]), nextId: parsed.nextId)
-      : parsed;
+      : !online && previous != null
+        ? QimaoBookReviews(parsed.evaluation.fields.isEmpty ? previous.evaluation : parsed.evaluation,
+          QimaoReviewImport.mergePages([...previous.reviews, ...parsed.reviews]),
+          skippedRows: parsed.skippedRows)
+        : parsed;
     _save(_session.withBook(result));
     setState(() {
       if (online) _bookPages++;
@@ -228,7 +232,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
           if (_onlineBookCursor != null)
             OutlinedButton(onPressed: enabled ? () => _book(online: true, more: true) : null,
               child: Text('加载下一页书评（$_bookPages/10）')),
-          OutlinedButton(onPressed: enabled ? () => _book(online: false) : null, child: const Text('导入书评 JSON')),
+          OutlinedButton(onPressed: enabled ? () => _book(online: false) : null, child: const Text('导入 / 追加书评 JSON（支持多页）')),
         ]))),
         const SizedBox(height: 12),
         Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
