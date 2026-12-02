@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/enhanced/download/qimao_review_collector.dart';
+import 'package:swiftcat_downloader/enhanced/download/qimao_review_data.dart';
 import 'package:swiftcat_downloader/enhanced/download/review_checkpoint.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 
@@ -291,6 +292,32 @@ void main() {
     expect(result.bookReviewCount, 0);
     final zip = ZipDecoder().decodeBytes(result.bytes);
     expect(utf8.decode(zip.findFile('EPUB/info.xhtml')!.content), contains('9.5'));
+  });
+
+  test('known folded parameter error preserves ratings and lets paragraph collection start', () async {
+    var calls = 0;
+    final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
+      bookPage: (_, cursor, _) async {
+        if (cursor == null) return {'data': {
+          'evaluates_info': {'score': '9.5', 'eval_people_count': 10, 'eval_comment_count': 10},
+          'list': [{'comment_id': 'b1', 'content': '原创书评'}],
+          'fold_data': {'is_have': '1'},
+        }};
+        if (cursor == QimaoBookPaging.folded(null)) return {'data': {
+          'comment_list': [{'comment_id': 'vote1', 'content': '', 'eval_rating': 1}],
+          'next_id': 'next',
+        }, '_qimao_book_source': 'folded'};
+        throw const FoldedReviewParameterException();
+      },
+      bubbles: (_, _, _) async { calls++; return bubbleResponse([{'p': pid(' 原创正文 '), 'c': 2}]); },
+      paragraphPage: (_, _, _, cursor, _) async => paragraphPage(cursor));
+    final result = await collector.collect(book, chapters, const DownloadEpubOptions(
+      authorizedOnlineReviews: true, bookReviewLimit: 20, paragraphReviewLimit: 2, allowWithoutReviews: true), null);
+    expect(calls, 1);
+    expect(result.reviews.where((r) => r.isRatingOnly).length, 1);
+    expect(result.reviews.where((r) => r.chapterId != null).length, 2);
+    expect(result.bookComplete, isFalse);
+    expect(result.paragraphComplete, isTrue);
   });
 
   test('permission failure stops subsequent calls and preserves prior pages', () async {

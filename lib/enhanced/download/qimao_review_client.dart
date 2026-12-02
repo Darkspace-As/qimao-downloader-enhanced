@@ -43,11 +43,18 @@ class QimaoReviewClient {
       }
       final root = QimaoReviewImport.decode(utf8.decode(bytes));
       ReviewDiagnostics.responseShape(path, root, bytes.length);
-      if (root['errors'] case final Map errors) {
-        throw StateError('评论接口 ${errors['code']}：${errors['details']}');
-      }
-      if (root['code'] != null && root['code'].toString() != '0') {
-        throw StateError('来源返回非成功状态，停止本次请求');
+      final errors = root['errors'];
+      if (errors != null || (root['code'] != null && root['code'].toString() != '0')) {
+        final rawCode = (errors is Map ? errors['code'] : root['code'])?.toString();
+        final code = rawCode != null && RegExp(r'^\d{1,10}$').hasMatch(rawCode) ? rawCode : 'unknown';
+        final localParameterError = path == '/api/v2/book-comment/fold-list' &&
+          code == FoldedReviewParameterException.code && errors is Map &&
+          (root['code'] == null || root['code'].toString() == '0' || root['code'].toString() == code);
+        ReviewDiagnostics.record('http.businessError', {
+          'endpoint': path, 'businessCode': code, 'classification': localParameterError ? 'folded_parameter' : 'unclassified',
+        });
+        if (localParameterError) throw const FoldedReviewParameterException();
+        throw StateError('来源返回业务错误（$code），停止本次请求');
       }
       if (root['data'] is! Map<String, dynamic>) throw const FormatException('评论响应缺少 data');
       return root;
@@ -74,7 +81,8 @@ class QimaoReviewClient {
       final cursor = QimaoBookPaging.sourceCursor(nextId);
       final root = await _request('/api/v2/book-comment/fold-list', method: 'GET', query: {
         'book_id': _bookId(bookId), 'circle_id': bookId,
-        'tag_id': tagId, 'sort': sort, 'need_common': '0', 'next_id': ?cursor,
+        // The folded endpoint only accepts the independently verified order.
+        'tag_id': tagId, 'sort': '1', 'need_common': '0', 'next_id': ?cursor,
       }, appVersion: '80400');
       return {...root, '_qimao_book_source': 'folded'};
     }

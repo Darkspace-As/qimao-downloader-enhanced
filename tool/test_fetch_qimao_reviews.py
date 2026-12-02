@@ -66,6 +66,16 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(client.requests[2][2]['sort'], '1')
         self.assertEqual(client.requests[1][3]['app_version'], '80400')
 
+    def test_hot_normal_sort_does_not_leak_into_folded_request(self):
+        client = RecordedClient([
+            {'list': [], 'fold_data': {'is_have': '1'}},
+            {'comment_list': [], 'next_id': 'fold-cursor'},
+            {'comment_list': []},
+        ])
+        book_reviews(client, '123', 3, '1', '0')
+        self.assertEqual([r[2]['sort'] for r in client.requests], ['0', '1', '1'])
+        self.assertEqual(client.requests[2][2]['next_id'], 'fold-cursor')
+
     def test_folded_hint_is_not_source_exhaustion(self):
         client = RecordedClient([{'list': [], 'fold_data': {'is_have': '1'}}])
         _, status = book_reviews(client, '123', 1, '1', '1')

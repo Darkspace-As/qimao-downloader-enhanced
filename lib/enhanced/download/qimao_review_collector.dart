@@ -237,6 +237,9 @@ class QimaoReviewCollector {
       publish();
       try {
         return await read().timeout(remaining < const Duration(seconds: 20) ? remaining : const Duration(seconds: 20));
+      } on FoldedReviewParameterException {
+        // A confirmed local parameter error ends the book scope, not all scopes.
+        rethrow;
       } catch (_) {
         // Do not retry or switch identity on transport or permission failures.
         stopped = true;
@@ -341,9 +344,10 @@ class QimaoReviewCollector {
       return false;
     }
 
+    var bookPagesComplete = false;
     try {
       status?.call('正在获取评分、评价人数及书评');
-      final complete = await collectPages(options.bookReviewLimit, (cursor, allowNetwork) async {
+      bookPagesComplete = await collectPages(options.bookReviewLimit, (cursor, allowNetwork) async {
         final parsed = await verifiedPage(['book', 'folded-v2', cursor],
           () => bookPage(book.bookId, cursor, options.sort),
           (raw) => QimaoReviewImport.book(book.bookId, raw),
@@ -364,29 +368,50 @@ class QimaoReviewCollector {
         return (parsed.reviews, parsed.nextId);
       }, retain: options.bookReviews, expectedCount: () => evaluation.commentCount,
         terminalComplete: () => bookSourceExhausted && !bookIssue);
-      if (options.bookReviews) {
-        final existing = rows.where((r) => r.chapterId == null).toList();
-        final chosen = QimaoReviewImport.selectBookEvaluations([...existing, ...ratingCandidates], limit: options.bookReviewLimit);
-        rows.removeWhere((r) => r.chapterId == null);
-        rows.addAll(chosen);
-        bookRows = chosen.length;
-        bookRatingsWritten = chosen.where((r) => r.isRatingOnly).length;
-      }
-      bookComplete = !options.bookReviews || (!bookIssue && (complete || bookRows >= options.bookReviewLimit));
-      bookCompletion = !options.bookReviews ? 'disabled' : !bookComplete ? 'partial' : bookRows >= options.bookReviewLimit ? 'target' : 'source';
-      if (!bookComplete) {
-        bookStopReason = scopeStopReason ?? bookStopReason ?? '书评未达到本次收录上限';
-        note(bookStopReason!);
-        if (bookRatingOnlyRows > 0 && bookRatingsWritten == 0) note('来源含无文字评分，文字优先收录');
-      } else { bookStopReason = null; }
-      if (evaluation.score == null || (evaluation.peopleCount == null && evaluation.peopleCountDisplay == null)) {
-        note('评分或评价人数未返回');
-      }
+    } on FoldedReviewParameterException {
+      bookIssue = true;
+      bookStopReason = '折叠书评参数错误（44010102），段评仍可独立核验';
+      note(bookStopReason!);
+      ReviewDiagnostics.record('book.scopeFailure', {'bookId': book.bookId,
+        'businessCode': FoldedReviewParameterException.code, 'paragraphsMayContinue': true});
     } catch (_) {
       stopped = true;
+      bookIssue = true;
       bookStopReason = _pauseRequested ? '书评收录已暂停' : stopReason ?? '书籍评价请求失败或响应异常';
       note(bookStopReason!);
     }
+    // Finalize the valid rows even when a later page failed.
+    if (options.bookReviews) {
+      final existing = rows.where((r) => r.chapterId == null).toList();
+      final candidates = QimaoReviewImport.selectBookEvaluations([...existing, ...ratingCandidates], limit: options.bookReviewLimit);
+      rows.removeWhere((r) => r.chapterId == null);
+      for (final review in candidates) {
+        if (review.isRatingOnly) {
+          final units = (review.nickname?.length ?? 0);
+          if (rows.length >= maxRows || textUnits + units > maxTextUnits) {
+            bookIssue = true;
+            stopped = true;
+            note('达到评论内存保护上限');
+            break;
+          }
+          textUnits += units;
+        }
+        rows.add(review);
+      }
+      bookRows = rows.length;
+      bookRatingsWritten = rows.where((r) => r.isRatingOnly).length;
+    }
+    bookComplete = !options.bookReviews || (!bookIssue && (bookPagesComplete || bookRows >= options.bookReviewLimit));
+    bookCompletion = !options.bookReviews ? 'disabled' : !bookComplete ? 'partial' : bookRows >= options.bookReviewLimit ? 'target' : 'source';
+    if (!bookComplete) {
+      bookStopReason = scopeStopReason ?? bookStopReason ?? '书评未达到本次收录上限';
+      note(bookStopReason!);
+      if (bookRatingOnlyRows > 0 && bookRatingsWritten == 0) note('来源含无文字评分，文字优先收录');
+    } else { bookStopReason = null; }
+    if (evaluation.score == null || (evaluation.peopleCount == null && evaluation.peopleCountDisplay == null)) {
+      note('评分或评价人数未返回');
+    }
+    publish();
     if (options.paragraphReviews) {
       paragraphComplete = true;
       final remaining = maxRequests - requests;

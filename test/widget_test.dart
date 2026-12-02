@@ -56,8 +56,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(width >= 800 ? NavigationRail : NavigationBar), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'my local sample');
-      await tester.tap(find.text('工作台'));
+      expect(find.text('工作台'), findsNothing);
+      if (width >= 800) {
+        expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).destinations.length, 3);
+      } else {
+        expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations.length, 3);
+      }
+      await tester.tap(find.text('设置').first);
       await tester.pumpAndSettle();
+      for (final label in ['主题显示', '任务管理', '高级离线导出', '独立评论工具', '评论临时处理区', '我的书库', '使用指南', '工具与诊断', '关于灵猫']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(tester.getTopLeft(find.text('使用指南')).dy, lessThan(tester.getTopLeft(find.text('工具与诊断')).dy));
+      expect(tester.getTopLeft(find.text('工具与诊断')).dy, lessThan(tester.getTopLeft(find.text('关于灵猫')).dy));
       expect(find.text('任务管理'), findsOneWidget);
       await tester.tap(find.text('任务管理'));
       await tester.pumpAndSettle();
@@ -71,6 +82,8 @@ void main() {
       await tester.tap(find.text('设置').first);
       await tester.pumpAndSettle();
       expect(find.text('淡粉'), findsNothing);
+      await tester.ensureVisible(find.text('主题显示'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('主题显示'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('淡粉'));
@@ -80,6 +93,8 @@ void main() {
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(find.text('诊断日志'), findsNothing);
+      await tester.ensureVisible(find.text('工具与诊断'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('工具与诊断'));
       await tester.pumpAndSettle();
       expect(find.text('诊断日志'), findsOneWidget);

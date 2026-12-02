@@ -46,6 +46,13 @@ class BookEvaluation {
   };
 }
 
+/// Confirmed endpoint-local invalid-parameter response. Never used for access
+/// denial, throttling, transport errors, or unclassified business responses.
+class FoldedReviewParameterException implements Exception {
+  const FoldedReviewParameterException();
+  static const code = '44010102';
+}
+
 class QimaoBookReviews {
   const QimaoBookReviews(this.evaluation, this.reviews, {this.nextId, this.cursorInvalid = false, this.skippedRows = 0, this.ratingOnlyRows = 0, this.sourceExhausted = false, this.ratingOnlyReviews = const []});
   final List<Review> ratingOnlyReviews;
@@ -311,6 +318,10 @@ class QimaoReviewImport {
       QimaoBookReviews parsed;
       try {
         parsed = book(bookId, await readPage(next));
+      } on FoldedReviewParameterException {
+        if (page == 0) rethrow;
+        warning = '折叠书评参数错误（44010102），已保留有效评价';
+        break;
       } catch (_) {
         if (page == 0) rethrow;
         warning = '后续书评来源请求或解析失败';

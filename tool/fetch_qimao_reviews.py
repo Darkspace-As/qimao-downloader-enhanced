@@ -116,7 +116,7 @@ def book_reviews(client, book_id, pages, tag, sort, short_max=None, evaluation_l
     source_pages = {'normal': 0, 'folded': 0}
     for page in range(pages):
         params = {'book_id': book_id, 'circle_id': book_id, 'tag_id': tag,
-                  'sort': sort, 'need_common': '1' if page == 0 else '0'}
+                  'sort': '1' if folded else sort, 'need_common': '1' if page == 0 else '0'}
         if cursor is not None:
             params['next_id'] = cursor
         folded = source == 'folded'

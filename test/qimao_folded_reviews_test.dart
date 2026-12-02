@@ -40,6 +40,29 @@ Map<String, dynamic> textPage() => {'data': {
 }};
 
 void main() {
+  for (final sort in ['0', '1']) {
+    test('normal order $sort and folded order 1 use the correct endpoint parameters', () async {
+      final adapter = PagesAdapter([normalPage(), votesPage(), textPage()]);
+      final client = QimaoReviewClient(transport: Dio()..httpClientAdapter = adapter);
+      final (preview, warning) = await QimaoReviewImport.loadBookPreview('123', 20,
+        (cursor) => client.fetchBook('123', nextId: cursor, sort: sort), interval: Duration.zero);
+      expect(adapter.requests.map((r) => r.queryParameters['sort']), [sort, '1', '1']);
+      expect(adapter.requests.last.queryParameters['next_id'], '1796_2655/+==');
+      expect(preview.reviews.length, 7);
+      expect(warning, isNull);
+    });
+  }
+
+  test('only known folded parameter error is classified as local, other errors stop', () async {
+    for (final code in ['44010102', '44010103']) {
+      final adapter = PagesAdapter([{'data': null, 'errors': {'code': code, 'details': 'private diagnostic text'}}]);
+      final client = QimaoReviewClient(transport: Dio()..httpClientAdapter = adapter);
+      await expectLater(client.fetchBook('123', nextId: QimaoBookPaging.folded(null), sort: '0'),
+        code == '44010102' ? throwsA(isA<FoldedReviewParameterException>()) : throwsStateError);
+      expect(adapter.requests.length, 1);
+    }
+  });
+
   test('six written reviews plus fourteen real votes fill twenty slots and export', () async {
     final normal = normalPage();
     final folded = {'data': {'comment_list': [

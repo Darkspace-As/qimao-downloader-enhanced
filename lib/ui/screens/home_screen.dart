@@ -25,13 +25,12 @@ import '../../enhanced/download/review_checkpoint.dart';
 import '../../enhanced/download/epub_source_snapshot.dart';
 import '../../enhanced/download/batch_input.dart';
 
-const _labels = ['发现', '工作台', '书籍设置', '设置'];
+const _labels = ['发现', '书籍设置', '设置'];
 const _icons = [
-  Icons.explore_outlined, Icons.library_books_outlined,
-  Icons.auto_stories_outlined, Icons.settings_outlined,
+  Icons.explore_outlined, Icons.auto_stories_outlined, Icons.settings_outlined,
 ];
 const _selectedIcons = [
-  Icons.explore, Icons.library_books, Icons.auto_stories, Icons.settings,
+  Icons.explore, Icons.auto_stories, Icons.settings,
 ];
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -167,31 +166,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
   }
 
-  Widget _workspace() => ListView(
-    padding: const EdgeInsets.all(24),
-    children: [
-      const _SectionHeading(title: '工作台', subtitle: '下载任务与辅助工具'),
-      _ToolCard(icon: Icons.download_outlined, title: '任务管理',
-        subtitle: '当前任务 · 下载历史 · 文件操作', onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DownloadCenterScreen()))),
-      const SizedBox(height: 12),
-      _ToolCard(icon: Icons.menu_book_outlined, title: '高级离线导出',
-        subtitle: 'TXT / EPUB3 · 排版 · 封面', onTap: _openExport),
-      const SizedBox(height: 12),
-      _ToolCard(icon: Icons.comment_outlined, title: '独立评论工具',
-        subtitle: '导入正文和评论 JSON，进入段评阅读器', onTap: _openReviews),
-      const SizedBox(height: 12),
-      _ToolCard(icon: Icons.storage_outlined, title: '评论临时处理区',
-        subtitle: '分页查询 · JSONL / SQLite · 完整评论分卷 EPUB',
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LongReviewArchiveScreen()))),
-      const SizedBox(height: 12),
-      _ToolCard(icon: Icons.shelves, title: '我的书库',
-        subtitle: '本地书架 · 收藏 · 分类标签 · 阅读',
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => const LibraryScreen(),
-        ))),
-    ],
-  );
-
   Widget _bookSettings() => ListView(padding: const EdgeInsets.all(20), children: [
     const _SectionHeading(title: '书籍设置', subtitle: '设置一次，后续下载自动使用。'),
     _ToolCard(icon: Icons.auto_stories_outlined, title: '扉页与书籍资料',
@@ -283,27 +257,51 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
-  Widget _settings() => ListView(
+  Widget _settings() => LayoutBuilder(builder: (context, constraints) => SingleChildScrollView(
     padding: const EdgeInsets.all(24),
-    children: [
-      const _SectionHeading(title: '设置', subtitle: '应用外观、工具与诊断、使用帮助'),
-      Card(child: Column(children: [
-        ListTile(leading: const Icon(Icons.palette_outlined), title: const Text('主题显示'),
-          subtitle: const Text('显示模式与主题配色'), trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _AppearanceSettingsScreen()))),
-        const Divider(height: 1),
-        ListTile(leading: const Icon(Icons.help_outline), title: const Text('使用指南'),
-          trailing: const Icon(Icons.chevron_right), onTap: _openGuide),
-        const Divider(height: 1),
-        ListTile(leading: const Icon(Icons.info_outline), title: const Text('关于灵猫'),
-          trailing: const Icon(Icons.chevron_right), onTap: _openAbout),
-      ])),
-      const SizedBox(height: 16),
-      Card(child: ListTile(leading: const Icon(Icons.build_outlined), title: const Text('工具与诊断'),
-        subtitle: const Text('评论授权、诊断日志与缓存维护'), trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _MaintenanceSettingsScreen())))),
-    ],
-  );
+    child: ConstrainedBox(
+      constraints: BoxConstraints(minHeight: (constraints.maxHeight - 48).clamp(0.0, double.infinity).toDouble()),
+      child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const _SectionHeading(title: '设置', subtitle: '应用外观、下载管理与辅助工具'),
+          Card(child: ListTile(leading: const Icon(Icons.palette_outlined), title: const Text('主题显示'),
+            subtitle: const Text('显示模式与主题配色'), trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _AppearanceSettingsScreen())))),
+          const SizedBox(height: 12),
+          Card(child: Column(children: [
+            ListTile(leading: const Icon(Icons.download_outlined), title: const Text('任务管理'),
+              subtitle: const Text('当前任务 · 下载历史 · 文件操作'), trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DownloadCenterScreen()))),
+            const Divider(height: 1),
+            ListTile(leading: const Icon(Icons.menu_book_outlined), title: const Text('高级离线导出'),
+              subtitle: const Text('TXT / EPUB3 · 排版 · 封面'), trailing: const Icon(Icons.chevron_right), onTap: _openExport),
+            const Divider(height: 1),
+            ListTile(leading: const Icon(Icons.comment_outlined), title: const Text('独立评论工具'),
+              subtitle: const Text('导入正文与评论 JSON'), trailing: const Icon(Icons.chevron_right), onTap: _openReviews),
+            const Divider(height: 1),
+            ListTile(leading: const Icon(Icons.storage_outlined), title: const Text('评论临时处理区'),
+              subtitle: const Text('JSONL / SQLite · 分卷 EPUB'), trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LongReviewArchiveScreen()))),
+            const Divider(height: 1),
+            ListTile(leading: const Icon(Icons.shelves), title: const Text('我的书库'),
+              subtitle: const Text('本地书架 · 收藏 · 分类标签'), trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LibraryScreen()))),
+          ])),
+        ]),
+        Padding(padding: const EdgeInsets.only(top: 32), child: Card(child: Column(children: [
+          ListTile(leading: const Icon(Icons.help_outline), title: const Text('使用指南'),
+            trailing: const Icon(Icons.chevron_right), onTap: _openGuide),
+          const Divider(height: 1),
+          ListTile(leading: const Icon(Icons.build_outlined), title: const Text('工具与诊断'),
+            subtitle: const Text('评论授权、诊断日志与缓存维护'), trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _MaintenanceSettingsScreen()))),
+          const Divider(height: 1),
+          ListTile(leading: const Icon(Icons.info_outline), title: const Text('关于灵猫'),
+            trailing: const Icon(Icons.chevron_right), onTap: _openAbout),
+        ]))),
+      ]),
+    ),
+  ));
 
   void _openGuide() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(
     appBar: AppBar(title: const Text('使用指南')),
@@ -315,7 +313,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       Text('发现页搜索小说或输入书籍 ID，点开始下载。默认整本；展开本次任务可改章节范围与资料。'),
       SizedBox(height: 20),
       Text('3. 管理文件', style: TextStyle(fontWeight: FontWeight.bold)),
-      Text('工作台 → 任务管理，查看文件是否存在、打开、另存副本或分别删除历史和文件。'),
+      Text('设置 → 任务管理，查看文件是否存在、打开、另存副本或分别删除历史和文件。'),
       SizedBox(height: 20),
       Text('4. 评论与兼容性', style: TextStyle(fontWeight: FontWeight.bold)),
       Text('在设置中确认有权访问评论后，可自动读取评价并在下载时收录；评论不完整仍保留正文。扉页固定版式需阅读器支持，正文仍可调整字号。'),
@@ -352,7 +350,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 800;
     final pages = IndexedStack(index: _page, children: [
-      _discover(), _workspace(), _bookSettings(), _settings(),
+      _discover(), _bookSettings(), _settings(),
     ]);
     return Scaffold(
       appBar: AppBar(
