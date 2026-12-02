@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
@@ -23,7 +24,7 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
   int? _next;
   int _count=0;
   bool _busy=false;
-  String _message='输入书籍 ID 查询；也可以导入有权使用的 JSONL 评论。';
+  String _message='临时处理区：导出成功后清理对应数据；不会长期收藏评论。';
   @override
   void initState(){super.initState(); _run((s) async { _books=await s.books(); });}
   @override
@@ -70,19 +71,23 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
     if(path==null)return;
     final added=await s.importJsonl(File(path),book,onProgress:(n)=>_progress('已处理 $n 条'));
     _books=await s.books();await _load(s);
-    _message='导入完成：新增 $added 条。重复记录已合并，变更的旧版本保留。';
+    _message='导入完成：新增 $added 条。导出前暂存，重复记录已合并。';
   }
   Future<void> _jsonl(LongReviewStore s) async {
     final book=_id(),dir=await _output();
     final name=safeBookFileName(book,'archive');
     final path=await unusedBookPath(p.join(dir.path,'$name-reviews.jsonl'));
     final count=await s.exportJsonl(book,File(path));
-    _message='已导出 $count 条至 文件 App / 评论资料库：'+p.basename(path);
+    await _finishBook(s,book,'已导出 $count 条至 文件 App / 评论资料库：'+p.basename(path));
   }
   Future<void> _backup(LongReviewStore s) async {
-    if(!await _confirm('导出完整 SQLite 存档','备份包含所有书籍的评论和历史版本。请自行保管，不含访问凭据。'))return;
+    if(!await _confirm('导出完整 SQLite 文件','保存所有临时书籍评论和历史版本。文件成功生成后清空此独立工作区。请自行保管导出的文件。'))return;
     final dir=await _output(),path=await unusedBookPath(p.join(dir.path,'reviews-archive.sqlite'));
-    await s.backup(File(path));_message='已保存 SQLite 至 文件 App / 评论资料库：'+p.basename(path);
+    await s.backup(File(path));
+    _rows=[];_next=null;_count=0;
+    final saved='已保存 SQLite 至 文件 App / 评论资料库：'+p.basename(path);
+    try { await s.clearWorkspace(); _books=[];_message=saved+'；临时工作区已清理'; }
+    catch (_) { _message=saved+'；临时工作区清理未完成'; }
   }
   Future<void> _epub(LongReviewStore s) async {
     final book=_id();
@@ -95,16 +100,32 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
     final dir=await _output(),name=safeBookFileName(reader.book.title,book);
     final target=await unusedBookPath(p.join(dir.path,'$name-完整评论分卷'));
     final n=await LongReviewExport.export(s,reader,Directory(target),onProgress:_progress);
-    _message='已导出 $n 卷及清单至 文件 App / 评论资料库：'+p.basename(target);
+    final saved='已导出 $n 卷及清单至 文件 App / 评论资料库：'+p.basename(target);
+    final report=jsonDecode(await File(p.join(target,'manifest.json')).readAsString()) as Map;
+    if(report['outsideCatalogRows'] != 0) {
+      _message=saved+'；仍有目录外评论未写入，保留临时数据，请另存 JSONL 或 SQLite';
+      return;
+    }
+    await _finishBook(s,book,saved);
+    try { await EpubSourceSnapshot.discardForFile(path); }
+    catch (_) { _message+='；原文快照清理未完成'; }
+  }
+  Future<void> _finishBook(LongReviewStore s,String book,String saved) async {
+    _rows=[];_next=null;_count=0;
+    try {
+      await s.deleteBook(book);
+      await s.compact();
+      _books=await s.books();
+      _message=saved+'；本书临时评论已清理';
+    } catch (_) { _message=saved+'；临时评论清理未完成'; }
   }
   Future<void> _delete(LongReviewStore s) async {
     final book=_id();
-    if(!await _confirm('永久删除本书评论资料？','删除长期资料库中本书评论及历史版本。不删除已导出的文件或其他书籍。建议先备份。'))return;
-    await s.deleteBook(book);_books=await s.books();await _load(s);
-    _message='本书长期评论资料已删除';
+    if(!await _confirm('清理本书临时评论？','删除此工作区本书尚未导出的评论，不删除已导出的文件或其他书籍。'))return;
+    await _finishBook(s,book,'本书处理已结束');
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('长期评论资料库')),
+  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('评论临时处理区')),
     body:Column(children:[
       Flexible(flex: 2,child:SingleChildScrollView(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         TextField(controller:_book,enabled:!_busy,decoration:const InputDecoration(labelText:'书籍 ID')),
@@ -118,9 +139,9 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
           OutlinedButton(onPressed:_busy || _next==null?null:()=>_run((s)=>_load(s,more:true)),child:const Text('下一页')),
           OutlinedButton(onPressed:_busy?null:()=>_run(_import),child:const Text('导入 JSONL')),
           OutlinedButton(onPressed:_busy?null:()=>_run(_jsonl),child:const Text('导出 JSONL')),
-          OutlinedButton(onPressed:_busy?null:()=>_run(_backup),child:const Text('SQLite 备份')),
+          OutlinedButton(onPressed:_busy?null:()=>_run(_backup),child:const Text('导出 SQLite')),
           OutlinedButton(onPressed:_busy?null:()=>_run(_epub),child:const Text('完整评论分卷 EPUB')),
-          TextButton(onPressed:_busy?null:()=>_run(_delete),child:const Text('删除本书资料')),
+          TextButton(onPressed:_busy?null:()=>_run(_delete),child:const Text('清理本书临时数据')),
         ]),
         if(_busy)const LinearProgressIndicator(),
         Text(_message,maxLines:4,overflow:TextOverflow.ellipsis),

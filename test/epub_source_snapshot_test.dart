@@ -22,6 +22,10 @@ void main() {
     final restored = await reader.readRange(1,1);
     expect(restored.book.bookId, '123');
     expect(restored.chapters, chapters);
+    await EpubSourceSnapshot.discardForFile(path.path);
+    expect(await path.exists(),isTrue);
+    await expectLater(EpubSourceSnapshot.open(path.path),throwsStateError);
+    await EpubSourceSnapshot.save(output.bytes,EpubSourceSnapshot(book,chapters,options,null));
     await path.writeAsBytes([...output.bytes, 0]);
     await expectLater(EpubSourceSnapshot.load(path.path), throwsStateError);
   });

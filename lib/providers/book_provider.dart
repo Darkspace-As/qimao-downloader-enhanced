@@ -109,7 +109,8 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     'bookEnabled': epub && options.bookReviews, 'paragraphEnabled': epub && options.paragraphReviews,
     'bookTarget': options.bookReviewLimit, 'paragraphLimit': options.paragraphReviewLimit});
 
-  Future<void> supplement(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options) async {
+  Future<void> supplement(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
+      {String? originalPath, bool finalize = true}) async {
     if (state.isDownloading) return;
     state = DownloadState(isDownloading: true, status: '正在补充评论（不重新下载正文）');
     final book = snapshot.book;
@@ -122,11 +123,15 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     try {
       id = await DownloadHistory.begin(record);
       await IosBookTransfer.begin();
-      final result = await _downloader.supplementEpub(snapshot, path, options, (s) => state = state.copyWith(status: s));
+      final result = await _downloader.supplementEpub(snapshot, path, options, (s) => state = state.copyWith(status: s), finalize: finalize);
+      if (finalize && result.warnings.isEmpty && originalPath != null) {
+        try { await EpubSourceSnapshot.discardForFile(originalPath); }
+        catch (_) { /* Saved output remains valid; manual snapshot cleanup remains available. */ }
+      }
       final message = '补评副本已保存 · 书评 ${result.bookReviewCount} 条 · 已定位段评 ${result.paragraphReviewCount} 条'
         '${result.warnings.isEmpty ? '' : '；${result.warnings.join('；')}'}';
       record.addAll({'metrics': readMetrics?.call(), 'status': result.warnings.isEmpty ? '完成' : '部分完成', 'message': message,
-        'progress': 1.0, 'completedChapters': book.catalog.length, 'bytes': await DownloadHistory.outputBytes(path),
+        'progress': 1.0, 'completedChapters': book.catalog.length, 'reviewFinalized': finalize && result.warnings.isEmpty, 'bytes': await DownloadHistory.outputBytes(path),
         'outputModified': await DownloadHistory.outputModified(path), 'finishedAt': DateTime.now().toUtc().toIso8601String()});
       await DownloadHistory.update(id, record);
       state = state.copyWith(progress: 1, status: message);
@@ -238,6 +243,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
             'message': state.status, 'progress': state.progress, 'metrics': readMetrics?.call(),
             'finishedAt': DateTime.now().toUtc().toIso8601String(),
             if (done && format == DownloadFormat.epub) 'completedChapters': book.catalog.length,
+            if (done && format == DownloadFormat.epub && warnings.isEmpty) 'reviewFinalized': true,
             if (done && format != DownloadFormat.chapterTxt) 'bytes': await DownloadHistory.outputBytes(savePath),
             if (done && format != DownloadFormat.chapterTxt) 'outputModified': await DownloadHistory.outputModified(savePath),
           });
@@ -308,7 +314,8 @@ final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provi
         }
         return client.fetchBook(id, nextId: cursor, sort: defaults.sort == ReviewSort.hot ? '0' : '1');
       });
-      if (!await ref.read(reviewConsentProvider.future)) return;
+      if (!await ref.read(reviewConsentProvider.future) || ref.read(downloadProvider).isDownloading ||
+          ref.read(bookProvider).book?.bookId != id) return;
       final provider = ref.read(qimaoReviewSessionsProvider.notifier);
       final entries = Map<String, QimaoReviewSession>.of(provider.state);
       entries[id] = (entries[id] ?? const QimaoReviewSession()).withBook(data);
@@ -347,7 +354,8 @@ final qimaoTaskReviewsProvider = StateProvider<Map<String, DownloadReviewData>>(
 /// Release only the completed book's session objects and persistent pages.
 final finishReviewExportProvider = Provider<Future<void> Function(String)>((ref) {
   return (id) async {
-    await ref.read(qimaoCollectorProvider).finishBook(id);
+    try { await ref.read(qimaoCollectorProvider).finishBook(id); }
+    finally {
     final sessions=ref.read(qimaoReviewSessionsProvider.notifier);
     sessions.state=Map.of(sessions.state)..remove(id);
     final tasks=ref.read(qimaoTaskReviewsProvider.notifier);
@@ -356,6 +364,7 @@ final finishReviewExportProvider = Provider<Future<void> Function(String)>((ref)
     evaluations.state=Map.of(evaluations.state)..remove(id);
     final status=ref.read(autoReviewStatusProvider.notifier);
     status.state=Map.of(status.state)..remove(id);
+    }
   };
 });
 

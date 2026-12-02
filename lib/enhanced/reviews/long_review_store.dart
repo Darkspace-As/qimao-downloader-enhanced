@@ -188,6 +188,13 @@ class LongReviewStore {
         }
       });
       await sink.close(); closed = true;
+      var verified=0;
+      await for(final line in lines(pending)) {
+        final row=Review.fromJson(jsonDecode(line) as Map<String,dynamic>);
+        if(row.bookId!=book) throw StateError('JSONL 导出校验失败');
+        verified++;
+      }
+      if(verified!=count) throw StateError('JSONL 导出计数不一致');
       if (await target.exists()) throw StateError('目标已存在');
       await pending.rename(target.path);
       return count;
@@ -202,6 +209,7 @@ class LongReviewStore {
     try {
       final pending = File(temp.path + '/archive.sqlite');
       await _db.execute('VACUUM INTO ?', [pending.path]);
+      if(!await pending.exists() || await pending.length()<100) throw StateError('SQLite 导出文件不可用');
       if (await target.exists()) throw StateError('目标已存在');
       await pending.rename(target.path);
     } finally { await temp.delete(recursive:true); }
@@ -215,6 +223,16 @@ class LongReviewStore {
     await tx.rawUpdate('UPDATE quota SET rows=rows-?,bytes=bytes-? WHERE id=1',
       [sums['n'],(sums['b'] as int)+(rev['b'] as int)+(anchors['b'] as int)]);
   });
+  /// Explicit temporary workspace cleanup after a verified successful export.
+  Future<void> compact() async { await _db.execute('VACUUM'); }
+  Future<void> clearWorkspace() async {
+    await _db.transaction((tx) async {
+      await tx.delete('records');
+      await tx.delete('anchors');
+      await tx.update('quota',{'rows':0,'bytes':0},where:'id=1');
+    });
+    await compact();
+  }
   /// Hold a consistent local view for a streaming export. No network work inside it.
   Future<T> readSnapshot<T>(Future<T> Function(DatabaseExecutor) action) => _db.transaction((tx) => action(tx));
   Future<void> close() => _db.close();

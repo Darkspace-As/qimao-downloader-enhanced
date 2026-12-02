@@ -352,7 +352,7 @@ class BookDownloader {
   }
 
   Future<DownloadEpubResult> supplementEpub(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
-      void Function(String) status) async {
+      void Function(String) status, {bool finalize = true}) async {
     onMetrics?.call({'bodyPhase': 'verified', 'bodyChapters': snapshot.book.catalog.length, 'transferMode': 'local'});
     final result = await prepareDownloadEpub(snapshot.book, snapshot.chapters, options: options,
       source: reviewSource, contextSource: contextReviewSource, cover: snapshot.cover, onStatus: status,
@@ -360,7 +360,7 @@ class BookDownloader {
     await _writeEpub(path, result.bytes);
     onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount});
     if (result.warnings.isEmpty) {
-      final cleanup = await _finishReviewExport(snapshot.book, options);
+      final cleanup = finalize ? await _finishReviewExport(snapshot.book, options) : null;
       if (cleanup != null) return DownloadEpubResult(result.bytes, [cleanup], result.bookReviewCount, result.paragraphReviewCount);
       return result;
     }

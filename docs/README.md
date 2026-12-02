@@ -40,3 +40,5 @@
 - [长篇小说评论规模专项](LARGE_REVIEW_ARCHITECTURE.md)：SQLite 页存储、章节范围补评、百万级离线数据路线及验收标准。
 
 长期资料库、完整分卷与离线规模测试见 [长篇小说评论规模专项](LARGE_REVIEW_ARCHITECTURE.md)。
+
+最新评论生命周期策略见 [长篇评论专项文档](LARGE_REVIEW_ARCHITECTURE.md) 末尾：临时处理，完成后清理，而非永久归档。

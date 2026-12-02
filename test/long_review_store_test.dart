@@ -22,7 +22,9 @@ void main() {
     expect(await b.importJsonl(file,'book'),501);
     expect((await b.page('book',chapter:'c1')).rows.first.anchor!.hash,anchor.hash);
     await a.deleteBook('book');
+    await a.compact();
     expect(await a.count('book'),0);
+    expect(await file.exists(),isTrue);
     expect(await b.count('book'),501);
   });
 }

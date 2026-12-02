@@ -180,7 +180,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _ToolCard(icon: Icons.comment_outlined, title: '独立评论工具',
         subtitle: '导入正文和评论 JSON，进入段评阅读器', onTap: _openReviews),
       const SizedBox(height: 12),
-      _ToolCard(icon: Icons.storage_outlined, title: '长期评论资料库',
+      _ToolCard(icon: Icons.storage_outlined, title: '评论临时处理区',
         subtitle: '分页查询 · JSONL / SQLite · 完整评论分卷 EPUB',
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LongReviewArchiveScreen()))),
       const SizedBox(height: 12),
@@ -487,7 +487,7 @@ class _MaintenanceSettingsScreenState extends ConsumerState<_MaintenanceSettings
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReviewDiagnosticsScreen()))),
           const Divider(height: 1),
           ListTile(leading: const Icon(Icons.storage_outlined), title: const Text('清除评论采集缓存'),
-            subtitle: const Text('本地评论页快照最长保留 30 天（原生 SQLite）；清除不影响已导出的电子书'),
+            subtitle: const Text('已完成任务自动清理；未完成评论断点最长保留 24 小时'),
             onTap: ref.watch(downloadProvider).isDownloading ? null : () async {
               final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
                 title: const Text('清除评论缓存？'), content: const Text('已保存的评论采集进度将被清除。'),

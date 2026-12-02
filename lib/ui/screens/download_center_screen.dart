@@ -181,10 +181,31 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final dir = await bookDownloadDirectory(epub: true);
       final output = await unusedBookPath(p.join(dir.path, '${safeBookFileName(snapshot.book.title, snapshot.book.bookId)}$rangeLabel-补评.epub'));
       if (!mounted || ref.read(downloadProvider).isDownloading) return;
-      await ref.read(downloadProvider.notifier).supplement(snapshot, output, options);
+      await ref.read(downloadProvider.notifier).supplement(snapshot, output, options, originalPath: path, finalize: !range);
       if (mounted) _refresh();
     } catch (e) { _notify('无法补评：$e'); }
     finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  Future<void> _finishPartial(String id, String bookId) async {
+    if (_busy || ref.read(downloadProvider).isDownloading) return;
+    if (!await _confirm('结束补评并清理临时数据？','保留已生成的 EPUB，不再继续本书未完成的评论收录。清理本书各排序的评论断点及当前文件对应的正文快照；其他书籍不受影响。之后如需补评须重新获取原文与评论。')) return;
+    if (!mounted || _busy || ref.read(downloadProvider).isDownloading) return;
+    setState(() => _busy = true);
+    try {
+      final path = await DownloadHistory.existingPath(id);
+      if (path == null) throw StateError('已保存文件不存在或已变化');
+      if (!mounted || ref.read(downloadProvider).isDownloading) return;
+      final cleanup=ref.read(finishReviewExportProvider);
+      await cleanup(bookId);
+      await EpubSourceSnapshot.discardForFile(path);
+      final records=await DownloadHistory.list();
+      final record=records.where((r)=>r['recordId']==id).firstOrNull;
+      if(record!=null) await DownloadHistory.update(id,{...record,'reviewFinalized':true});
+      _notify('已保留 EPUB 并清理本书临时评论数据');
+      _refresh();
+    } catch(e) { _notify('文件保留，清理未完成：$e'); }
+    finally { if(mounted)setState(()=>_busy=false); }
   }
 
   Widget _historyCard(Map<String, dynamic> record, bool active) {
@@ -193,6 +214,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     final status = record['status'] == '进行中' && !active ? '中断或未确认' : record['status']?.toString() ?? '未知';
     final manageable = id is String && !active && !_busy;
     final fileKind = ['epub', 'singleTxt'].contains(record['format']);
+    final finalized = record['reviewFinalized'] == true;
+    final bookId = record['bookId'];
     final details = [
       record['format']?.toString().toUpperCase() ?? '',
       if (record['requestedChapters'] != null) '${record['completedChapters'] ?? '?'} / ${record['requestedChapters']} 章',
@@ -211,7 +234,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         Text('$status · ${fileKind ? exists ? "文件存在" : "文件缺失或未校验" : "不支持目录文件操作"}'),
         if (details.isNotEmpty) Text(details, style: Theme.of(context).textTheme.bodySmall),
         if (record['metrics'] case final Map values) Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
-        if (id is String && exists && record['format'] == 'epub' && status == '部分完成' && !_selecting)
+        if (finalized) const Text('评论临时数据已清理'),
+        if (id is String && exists && record['format'] == 'epub' && status == '部分完成' && !finalized && !_selecting)
           TextButton.icon(onPressed: manageable ? () => _supplement(id) : null,
             icon: const Icon(Icons.play_arrow), label: const Text('继续采集评论')),
       ]),
@@ -222,6 +246,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           if (action == 'export') { await _export(id); }
           if (action == 'supplement') { await _supplement(id); }
           if (action == 'supplementRange') { await _supplement(id, range: true); }
+          if (action == 'finishReview' && bookId is String) { await _finishPartial(id, bookId); }
           if (action == 'record') { await _remove([id], fileOnly: false); }
           if (action == 'file') { await _remove([id], fileOnly: true); }
           if (action == 'both') { await _remove([id], fileOnly: true, both: true); }
@@ -230,8 +255,9 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         itemBuilder: (_) => [
           PopupMenuItem(value: 'open', enabled: exists, child: const Text('打开文件')),
           PopupMenuItem(value: 'export', enabled: exists, child: const Text('另存 / 再次导出文件')),
-          if (record['format'] == 'epub') PopupMenuItem(value: 'supplement', enabled: manageable && exists, child: const Text('补充评论 / 继续采集')),
-          if (record['format'] == 'epub') PopupMenuItem(value: 'supplementRange', enabled: manageable && exists, child: const Text('按章节范围补评并另存')),
+          if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'supplement', enabled: manageable && exists, child: const Text('补充评论 / 继续采集')),
+          if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'supplementRange', enabled: manageable && exists, child: const Text('按章节范围补评并另存')),
+          if (record['format'] == 'epub' && !finalized && bookId is String) PopupMenuItem(value: 'finishReview', enabled: manageable && exists, child: const Text('结束补评并清理临时数据')),
           const PopupMenuItem(value: 'check', child: Text('检查文件是否存在')),
           const PopupMenuDivider(),
           PopupMenuItem(value: 'record', enabled: manageable, child: const Text('仅删除历史记录')),
