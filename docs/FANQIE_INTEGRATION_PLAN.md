@@ -23,3 +23,5 @@
 ## 自有只读服务接入
 
 接入公开 MIT 项目 [fysh1010/mcp-server-fanqie](https://github.com/fysh1010/mcp-server-fanqie/tree/28a32cef462d257b9010205975adf44ccaf991f0) 的 [HTTP 契约](https://github.com/fysh1010/mcp-server-fanqie/blob/28a32cef462d257b9010205975adf44ccaf991f0/server/README.md)，未复制其签名、设备或账号实现。原生端新增会话连接、搜索或数字 ID、目录、单章读取和书评游标；用户确认后直接使用灵猫排版输出文件。仅自有 HTTPS 服务或本机 loopback HTTP，Bearer 令牌不落盘、不提供公共默认服务器，不跟随重定向。原服务默认只监听 127.0.0.1；桌面可以按其文档运行，iPhone 不可直接使用电脑的 loopback，需要用户自己的受保护 HTTPS 接入，仅开放上述只读路由，不公开上游账号接口。该接入仍未部署或真机验证，不是独立 iOS 内嵌下载引擎。每次最多60章，最多100请求、评论至多10页，明确拒绝锁定/权限错误和未知响应；不保证 App 全文、没有段评或图片获取；排序仅对取得的书评本地排序。使用合成契约回归，无在线内容测试。候选构建触发，完整双来源发行仍待真实接入验收。
+
+构建 46861886255 / 46861886207：静态分析唯一问题 use_null_aware_elements（fanqie_service_client.dart:160），将可空评论游标改为 Dart null-aware map value，缺失游标仍不发送。未关闭分析规则，未修改请求限制或发行门禁。新 CI 结果待核验。

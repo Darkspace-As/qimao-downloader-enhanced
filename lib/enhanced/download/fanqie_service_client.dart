@@ -157,7 +157,7 @@ class FanqieServiceClient {
     for (var page = 0; reviews.length < reviewLimit && page < 10; page++) {
       onStatus?.call('正在获取书评 ${reviews.length}/$reviewLimit');
       final data = await get('/api/comment', {'book_id': book.bookId, 'count': '$reviewLimit',
-        if (cursor != null) 'cursor': cursor});
+        'cursor': ?cursor});
       if (_id(data['book_id']) != book.bookId || data['scope'] != 'book_reviews') throw const FormatException('书评身份无效');
       for (final raw in _list(data['comments'])) {
         final row = _map(raw);
