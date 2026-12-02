@@ -14,7 +14,6 @@ import '../../enhanced/download/epub_source_snapshot.dart';
 import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/download/download_paths.dart';
-import '../../enhanced/download/chapter_selection.dart';
 
 class DownloadCenterScreen extends ConsumerStatefulWidget {
   const DownloadCenterScreen({super.key});
@@ -161,17 +160,18 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       if (!await ref.read(reviewConsentProvider.future)) throw StateError('请先在设置开启评论访问授权');
       final path = await DownloadHistory.existingPath(id);
       if (path == null) throw StateError('原文件不存在或已变化');
-      var snapshot = await EpubSourceSnapshot.load(path);
+      final reader = await EpubSourceSnapshot.open(path);
+      var first = 1, last = reader.book.catalog.length;
       var rangeLabel = '';
       if (range) {
         if (!mounted) return;
-        final selection = await _chooseSupplementRange(snapshot.book.catalog.length);
+        final selection = await _chooseSupplementRange(reader.book.catalog.length);
         if (selection == null || !mounted) return;
-        final selected = selectDownloadChapters(snapshot.book, selection.$1, selection.$2);
-        final selectedText = {for (final ch in selected.catalog) ch.id: snapshot.chapters[ch.id]!};
-        snapshot = EpubSourceSnapshot(selected, selectedText, snapshot.options, snapshot.cover);
-        rangeLabel = '-第${selection.$1}-${selection.$2}章';
+        first = selection.$1;
+        last = selection.$2;
+        rangeLabel = '-第$first-$last章';
       }
+      final snapshot = await reader.readRange(first,last);
       final defaults = await DownloadSettings.load();
       final options = DownloadEpubOptions.fromJson({...snapshot.options.toJson(),
         'bookReviews': defaults.bookReviews, 'paragraphReviews': defaults.paragraphReviews,

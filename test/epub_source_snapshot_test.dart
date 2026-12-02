@@ -17,7 +17,9 @@ void main() {
     final path = File('${dir.path}/book.epub');
     await path.writeAsBytes(output.bytes);
     await EpubSourceSnapshot.save(output.bytes, EpubSourceSnapshot(book, chapters, options, null));
-    final restored = await EpubSourceSnapshot.load(path.path);
+    final reader = await EpubSourceSnapshot.open(path.path);
+    expect(reader.book.catalog.length,1);
+    final restored = await reader.readRange(1,1);
     expect(restored.book.bookId, '123');
     expect(restored.chapters, chapters);
     await path.writeAsBytes([...output.bytes, 0]);
