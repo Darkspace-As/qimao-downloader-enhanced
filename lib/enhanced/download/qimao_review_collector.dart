@@ -152,7 +152,7 @@ class QimaoReviewCollector {
       return cached.$2;
     }
     final checkpoint = useCheckpoints ? await ReviewCheckpoint.open(_checkpointKey(book, options)) : null;
-    ReviewDiagnostics.record('checkpoint.open', {'bookId': book.bookId, 'schema': 'chapter-scoped-v2', 'storedPages': checkpoint?.pages.length ?? 0, 'enabled': useCheckpoints});
+    ReviewDiagnostics.record('checkpoint.open', {'bookId': book.bookId, 'schema': 'chapter-scoped-v2', 'storedPages': checkpoint?.pageCount ?? 0, 'enabled': useCheckpoints});
     final clock = Stopwatch()..start();
     var reusedPages = 0, bookCacheHits = 0, bubbleCacheHits = 0, paragraphCacheHits = 0;
     var checkpointFailed = false;
@@ -246,7 +246,7 @@ class QimaoReviewCollector {
         throw StateError('评论收录已暂停或授权已关闭');
       }
       final id = ReviewCheckpoint.pageKey(scope);
-      final saved = checkpoint?.readPage(id);
+      final saved = await checkpoint?.readStoredPage(id);
       if (saved != null) {
         try {
           final parsed = parse(saved);
@@ -260,7 +260,7 @@ class QimaoReviewCollector {
             return parsed;
           }
         } catch (_) { /* invalid cache is not trusted */ }
-        checkpoint?.discard(id);
+        await checkpoint?.discardStoredPage(id);
       }
       if (!allowNetwork) throw _ReviewBudgetStop(limitReason);
       final before = requests;
@@ -455,7 +455,7 @@ class QimaoReviewCollector {
         // Uncached scopes cannot start after budget exhaustion. Cached scopes
         // remain eligible so a supplemental EPUB never drops earlier valid pages.
         if ((requests >= maxRequests || clock.elapsed >= timeBudget) &&
-            checkpoint?.readPage(ReviewCheckpoint.pageKey(['paragraph', work.version, match.id, null])) == null) {
+            await checkpoint?.readStoredPage(ReviewCheckpoint.pageKey(['paragraph', work.version, match.id, null])) == null) {
           paragraphComplete = false;
           continue;
         }
@@ -517,7 +517,7 @@ class QimaoReviewCollector {
     if (_pauseRequested) { if (options.paragraphReviews) paragraphComplete = false; notes.insert(0, '评论收录已暂停；可用相同书籍和收录设置再次下载以恢复'); }
     if (checkpointFailed) note('部分评论检查点未保存（存储空间或写入异常）');
     if (reusedPages > 0) status?.call('已复用 $reusedPages 页本地评论检查点');
-    ReviewDiagnostics.record('checkpoint.end', {'bookId': book.bookId, 'reusedPages': reusedPages, 'bookCacheHits': bookCacheHits, 'bubbleCacheHits': bubbleCacheHits, 'paragraphCacheHits': paragraphCacheHits, 'storedPages': checkpoint?.pages.length ?? 0, 'saveFailed': checkpointFailed, 'paused': _pauseRequested});
+    ReviewDiagnostics.record('checkpoint.end', {'bookId': book.bookId, 'reusedPages': reusedPages, 'bookCacheHits': bookCacheHits, 'bubbleCacheHits': bubbleCacheHits, 'paragraphCacheHits': paragraphCacheHits, 'storedPages': checkpoint?.pageCount ?? 0, 'saveFailed': checkpointFailed, 'paused': _pauseRequested});
     if (unresolvedCount > 0) note('$unresolvedCount 个段落无法唯一匹配，已跳过');
     if (malformedCount > 0) note('$malformedCount 处局部响应格式异常，已跳过');
     if (firstFormatIssue != null) note('首次解析异常：$firstFormatIssue');

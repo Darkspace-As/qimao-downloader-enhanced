@@ -14,6 +14,7 @@ import '../../enhanced/download/epub_source_snapshot.dart';
 import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/download/download_paths.dart';
+import '../../enhanced/download/chapter_selection.dart';
 
 class DownloadCenterScreen extends ConsumerStatefulWidget {
   const DownloadCenterScreen({super.key});
@@ -122,7 +123,36 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     } catch (e) { _notify('打开失败：$e'); }
   }
 
-  Future<void> _supplement(String id) async {
+  Future<(int, int)?> _chooseSupplementRange(int total) async {
+    var first = 1, last = total < 100 ? total : 100;
+    String? error;
+    return showDialog<(int, int)>(context: context, builder: (dialogContext) =>
+      StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
+        title: const Text('按章节范围补评并另存'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('共 $total 章。选择连续范围，建议每次 20–100 章；不覆盖原 EPUB。'),
+          TextFormField(initialValue: '$first', keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: '起始章节（序号）'),
+            onChanged: (v) => first = int.tryParse(v) ?? 0),
+          TextFormField(initialValue: '$last', keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: '结束章节（序号）'),
+            onChanged: (v) => last = int.tryParse(v) ?? 0),
+          if (error != null) Text(error!),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
+          FilledButton(onPressed: () {
+            if (first < 1 || last < first || last > total || last - first + 1 > 100) {
+              setDialogState(() => error = '请选择有效范围，每个副本最多 100 章');
+              return;
+            }
+            Navigator.pop(dialogContext, (first, last));
+          }, child: const Text('确认')),
+        ],
+      )));
+  }
+
+  Future<void> _supplement(String id, {bool range = false}) async {
     if (_busy || ref.read(downloadProvider).isDownloading) return;
     if (!await _confirm('补充书评与段评？', '仅处理有权使用的本地书籍。沿用原排版与当前评论数量设置，保存新的 EPUB 副本，不覆盖原文件。')) return;
     if (!mounted || _busy || ref.read(downloadProvider).isDownloading) return;
@@ -131,7 +161,17 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       if (!await ref.read(reviewConsentProvider.future)) throw StateError('请先在设置开启评论访问授权');
       final path = await DownloadHistory.existingPath(id);
       if (path == null) throw StateError('原文件不存在或已变化');
-      final snapshot = await EpubSourceSnapshot.load(path);
+      var snapshot = await EpubSourceSnapshot.load(path);
+      var rangeLabel = '';
+      if (range) {
+        if (!mounted) return;
+        final selection = await _chooseSupplementRange(snapshot.book.catalog.length);
+        if (selection == null || !mounted) return;
+        final selected = selectDownloadChapters(snapshot.book, selection.$1, selection.$2);
+        final selectedText = {for (final ch in selected.catalog) ch.id: snapshot.chapters[ch.id]!};
+        snapshot = EpubSourceSnapshot(selected, selectedText, snapshot.options, snapshot.cover);
+        rangeLabel = '-第${selection.$1}-${selection.$2}章';
+      }
       final defaults = await DownloadSettings.load();
       final options = DownloadEpubOptions.fromJson({...snapshot.options.toJson(),
         'bookReviews': defaults.bookReviews, 'paragraphReviews': defaults.paragraphReviews,
@@ -139,7 +179,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         'sort': defaults.sort.name}, allowWithoutReviews: true, authorizedOnlineReviews: true);
       if (!options.wantsReviews) throw StateError('请在书籍设置开启书评或段评收录');
       final dir = await bookDownloadDirectory(epub: true);
-      final output = await unusedBookPath(p.join(dir.path, '${safeBookFileName(snapshot.book.title, snapshot.book.bookId)}-补评.epub'));
+      final output = await unusedBookPath(p.join(dir.path, '${safeBookFileName(snapshot.book.title, snapshot.book.bookId)}$rangeLabel-补评.epub'));
       if (!mounted || ref.read(downloadProvider).isDownloading) return;
       await ref.read(downloadProvider.notifier).supplement(snapshot, output, options);
       if (mounted) _refresh();
@@ -181,6 +221,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           if (action == 'open') { await _open(id); }
           if (action == 'export') { await _export(id); }
           if (action == 'supplement') { await _supplement(id); }
+          if (action == 'supplementRange') { await _supplement(id, range: true); }
           if (action == 'record') { await _remove([id], fileOnly: false); }
           if (action == 'file') { await _remove([id], fileOnly: true); }
           if (action == 'both') { await _remove([id], fileOnly: true, both: true); }
@@ -190,6 +231,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           PopupMenuItem(value: 'open', enabled: exists, child: const Text('打开文件')),
           PopupMenuItem(value: 'export', enabled: exists, child: const Text('另存 / 再次导出文件')),
           if (record['format'] == 'epub') PopupMenuItem(value: 'supplement', enabled: manageable && exists, child: const Text('补充评论 / 继续采集')),
+          if (record['format'] == 'epub') PopupMenuItem(value: 'supplementRange', enabled: manageable && exists, child: const Text('按章节范围补评并另存')),
           const PopupMenuItem(value: 'check', child: Text('检查文件是否存在')),
           const PopupMenuDivider(),
           PopupMenuItem(value: 'record', enabled: manageable, child: const Text('仅删除历史记录')),

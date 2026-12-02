@@ -482,7 +482,7 @@ class _MaintenanceSettingsScreenState extends ConsumerState<_MaintenanceSettings
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReviewDiagnosticsScreen()))),
           const Divider(height: 1),
           ListTile(leading: const Icon(Icons.storage_outlined), title: const Text('清除评论采集缓存'),
-            subtitle: const Text('最多四个任务、24 小时有效；清除不影响已导出的电子书'),
+            subtitle: const Text('本地评论页快照最长保留 30 天（原生 SQLite）；清除不影响已导出的电子书'),
             onTap: ref.watch(downloadProvider).isDownloading ? null : () async {
               final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
                 title: const Text('清除评论缓存？'), content: const Text('已保存的评论采集进度将被清除。'),

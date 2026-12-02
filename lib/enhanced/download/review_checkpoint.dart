@@ -12,7 +12,13 @@ class ReviewCheckpoint {
   static const maxBytes = 8 * 1024 * 1024;
   static const maxPages = 2000;
   static const ttl = Duration(hours: 24);
-  static void configureDirectory(String path) => storage.configureDirectory(path);
+  int _diskCount = 0;
+  int get pageCount => _diskCount + pages.length;
+  static void configureDirectory(String path, {bool useFfi = false}) => storage.configureDirectory(path, useFfi: useFfi);
+  static Future<ReviewCheckpoint> _withCount(ReviewCheckpoint checkpoint) async {
+    try { checkpoint._diskCount = await storage.storedPageCount(checkpoint.key); } catch (_) {}
+    return checkpoint;
+  }
   static Future<void> clearAll() => storage.clearAll();
   static Future<ReviewCheckpoint> open(String key) async {
     try {
@@ -25,12 +31,12 @@ class ReviewCheckpoint {
           final age = stamp == null ? null : DateTime.now().toUtc().difference(stamp);
           final pages = root['pages'] as Map<String, dynamic>;
           if (age != null && !age.isNegative && age < ttl && pages.length <= maxPages) {
-            return ReviewCheckpoint(key, pages, stamp!);
+            return _withCount(ReviewCheckpoint(key, pages, stamp!));
           }
         }
       }
     } catch (_) { /* invalid/unavailable cache is not trusted */ }
-    return ReviewCheckpoint(key, {}, DateTime.now().toUtc());
+    return _withCount(ReviewCheckpoint(key, {}, DateTime.now().toUtc()));
   }
   static String pageKey(List<Object?> parts) =>
     sha256.convert(utf8.encode(jsonEncode(parts))).toString();
@@ -39,6 +45,20 @@ class ReviewCheckpoint {
     return value is Map<String, dynamic> ? value : null;
   }
   void discard(String id) => pages.remove(id);
+  Future<Map<String, dynamic>?> readStoredPage(String id) async {
+    try {
+      final raw = await storage.readStoredPage(key, id);
+      if (raw != null) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) return decoded;
+      }
+    } catch (_) { /* local store unavailable or invalid */ }
+    return readPage(id);
+  }
+  Future<void> discardStoredPage(String id) async {
+    discard(id);
+    try { if (await storage.discardStoredPage(key, id) && _diskCount > 0) _diskCount--; } catch (_) {}
+  }
   // Only fields consumed by existing verified parsers are persisted.
   // The pagination cursor is needed for resumption, but is never logged.
   static const _fields = {
@@ -60,8 +80,15 @@ class ReviewCheckpoint {
     return null;
   }
   Future<bool> savePage(String id, Map<String, dynamic> root) async {
-    if (!pages.containsKey(id) && pages.length >= maxPages) return false;
     final projected = _project(root);
+    if (storage.persistentPages) {
+      try {
+        if (await storage.writeStoredPage(key, id, jsonEncode(projected))) _diskCount++;
+        pages.remove(id);
+        return true;
+      } catch (_) { return false; }
+    }
+    if (!pages.containsKey(id) && pages.length >= maxPages) return false;
     final previous = pages[id];
     pages[id] = projected;
     try {

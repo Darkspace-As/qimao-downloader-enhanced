@@ -36,3 +36,5 @@
 | [评论来源审计](REVIEW_SOURCE_AUDIT.md) | 来源边界 |
 
 其余历史文档和审计文件仍保留在本目录。各阶段记录反映当时状态；当前发行版本以 GitHub Releases 和首页为准。
+
+- [长篇小说评论规模专项](LARGE_REVIEW_ARCHITECTURE.md)：SQLite 页存储、章节范围补评、百万级离线数据路线及验收标准。

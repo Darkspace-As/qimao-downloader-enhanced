@@ -1,5 +1,10 @@
 final _memory = <String, String>{};
-void configureDirectory(String path) {}
+void configureDirectory(String path, {bool useFfi = false}) {}
+bool get persistentPages => false;
+Future<String?> readStoredPage(String scope, String id) async => null;
+Future<int> storedPageCount(String scope) async => 0;
+Future<bool> writeStoredPage(String scope, String id, String payload) async => throw UnsupportedError('persistent storage unavailable');
+Future<bool> discardStoredPage(String scope, String id) async => false;
 Future<String?> read(String key) async => _memory[key];
 Future<void> write(String key, String value) async {
   _memory.remove(key);
