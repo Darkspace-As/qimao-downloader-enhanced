@@ -29,12 +29,15 @@ class StreamingEpubZip {
     await _file.writeFrom(local.buffer.asUint8List());
     await _file.writeFrom(encoded);
     var length=0,crc=0xffffffff;
+    final pending=BytesBuilder(copy:false);
     await for(final chunk in chunks) {
       length+=chunk.length;
       if(length>=0xffffffff || offset+30+encoded.length+length>=0xffffffff) throw StateError('ZIP32 capacity');
       for(final byte in chunk) { crc=(crc>>>8)^_crcTable[(crc^byte)&255]; }
-      await _file.writeFrom(chunk);
+      pending.add(chunk);
+      if(pending.length>=64*1024) await _file.writeFrom(pending.takeBytes());
     }
+    if(pending.isNotEmpty) await _file.writeFrom(pending.takeBytes());
     crc=(crc^0xffffffff)&0xffffffff;
     final end=await _file.position();
     _u32(local,14,crc); _u32(local,18,length); _u32(local,22,length);

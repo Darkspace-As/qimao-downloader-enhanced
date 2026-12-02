@@ -55,50 +55,65 @@ class LongReviewStore {
     if (batch.isNotEmpty) count += await _addBatch(batch);
     return count;
   }
-  Future<int> _addBatch(List<Review> batch) => _db.transaction((tx) async {
-    final q = (await tx.query('quota', where: 'id=1')).single;
-    var rows = q['rows'] as int, bytes = q['bytes'] as int, inserted = 0;
-    for (final row in batch) {
+  Future<int> _addBatch(List<Review> batch) async {
+    final candidates=<Map<String,Object?>>[], anchors=<String,Map<String,Object?>>{};
+    for(final row in batch) {
       _validate(row);
-      final book = row.bookId!, chapter = row.chapterId ?? '';
-      final anchorJson = row.anchor == null ? null : jsonEncode(row.anchor!.toJson());
-      final anchor = anchorJson == null ? null : _digest([book,chapter,anchorJson]);
-      final payload = jsonEncode(row.toJson()..remove('anchor'));
-      final size = _size(payload);
-      if (_size(jsonEncode(row.toJson())) > maxRecordBytes) {
-        throw const FormatException('单条评论或锚点超过 256 KiB');
-      }
-      if (anchor != null) {
-        final exists = await tx.query('anchors', columns:['key'], where:'key=?', whereArgs:[anchor], limit:1);
-        if (exists.isEmpty) {
-          final n = _size(anchorJson!);
-          await tx.insert('anchors', {'key':anchor,'book':book,'payload':anchorJson,'bytes':n});
-          bytes += n;
-        }
-      }
-      final key = _digest([book,chapter,row.type.name,row.source,anchor,
-        row.id ?? _digest([row.nickname,row.body,row.rating,row.time?.toIso8601String()])]);
-      final old = await tx.query('records', columns:['payload','bytes','anchor'], where:'key=?',whereArgs:[key],limit:1);
-      if (old.isEmpty) {
-        await tx.insert('records', {'key':key,'book':book,'chapter':chapter,'anchor':anchor,'payload':payload,'bytes':size});
-        rows++; inserted++; bytes += size;
-      } else if (old.single['payload'] != payload) {
-        final previous = old.single;
-        final prior = await tx.query('revisions',columns:['id'],where:'record_key=? AND payload=? AND anchor IS ?',
-          whereArgs:[key,previous['payload'],previous['anchor']],limit:1);
-        if (prior.isEmpty) {
-          await tx.insert('revisions',{'record_key':key,'anchor':previous['anchor'],'payload':previous['payload'],
-            'bytes':previous['bytes'],'saved':DateTime.now().toUtc().millisecondsSinceEpoch});
-          bytes += previous['bytes'] as int;
-        }
-        await tx.update('records',{'payload':payload,'bytes':size},where:'key=?',whereArgs:[key]);
-        bytes += size - (previous['bytes'] as int);
-      }
-      if (rows > maxRecords || bytes > maxLogicalBytes) throw StateError('长期资料库容量已满；请先导出并清理');
+      final book=row.bookId!,chapter=row.chapterId??'';
+      final anchorJson=row.anchor==null?null:jsonEncode(row.anchor!.toJson());
+      final anchor=anchorJson==null?null:_digest([book,chapter,anchorJson]);
+      final payload=jsonEncode(row.toJson()..remove('anchor'));
+      final size=_size(payload);
+      if(_size(jsonEncode(row.toJson()))>maxRecordBytes) throw const FormatException('单条评论或锚点超过 256 KiB');
+      if(anchor!=null) anchors[anchor]={'key':anchor,'book':book,'payload':anchorJson,'bytes':_size(anchorJson!)};
+      final key=_digest([book,chapter,row.type.name,row.source,anchor,
+        row.id??_digest([row.nickname,row.body,row.rating,row.time?.toIso8601String()])]);
+      candidates.add({'key':key,'book':book,'chapter':chapter,'anchor':anchor,'payload':payload,'bytes':size});
     }
-    await tx.update('quota',{'rows':rows,'bytes':bytes},where:'id=1');
-    return inserted;
-  });
+    return _db.transaction((tx) async {
+      final q=(await tx.query('quota',where:'id=1')).single;
+      var rows=q['rows'] as int,bytes=q['bytes'] as int,inserted=0;
+      Future<List<Map<String,Object?>>> existing(String table,List<String> keys,List<String> columns) async {
+        if(keys.isEmpty)return [];
+        return tx.query(table,columns:columns,where:'key IN ('+List.filled(keys.length,'?').join(',')+')',whereArgs:keys);
+      }
+      final oldAnchors=(await existing('anchors',anchors.keys.toList(),['key'])).map((v)=>v['key']).toSet();
+      final oldRecords={for(final v in await existing('records',candidates.map((v)=>v['key'] as String).toSet().toList(),
+        ['key','payload','bytes','anchor'])) v['key'] as String:v};
+      final operations=tx.batch();
+      for(final entry in anchors.entries) {
+        if(oldAnchors.contains(entry.key))continue;
+        operations.insert('anchors',entry.value);
+        bytes+=entry.value['bytes'] as int;
+      }
+      final pendingRevisions=<String>{};
+      for(final record in candidates) {
+        final key=record['key'] as String,size=record['bytes'] as int,previous=oldRecords[key];
+        if(previous==null) {
+          operations.insert('records',record);
+          rows++;inserted++;bytes+=size;
+        } else if(previous['payload']!=record['payload']) {
+          final revisionKey=_digest([key,previous['payload'],previous['anchor']]);
+          if(pendingRevisions.add(revisionKey)) {
+            final prior=await tx.query('revisions',columns:['id'],where:'record_key=? AND payload=? AND anchor IS ?',
+              whereArgs:[key,previous['payload'],previous['anchor']],limit:1);
+            if(prior.isEmpty) {
+              operations.insert('revisions',{'record_key':key,'anchor':previous['anchor'],'payload':previous['payload'],
+                'bytes':previous['bytes'],'saved':DateTime.now().toUtc().millisecondsSinceEpoch});
+              bytes+=previous['bytes'] as int;
+            }
+          }
+          operations.update('records',{'payload':record['payload'],'bytes':size},where:'key=?',whereArgs:[key]);
+          bytes+=size-(previous['bytes'] as int);
+        }
+        oldRecords[key]=record;
+        if(rows>maxRecords || bytes>maxLogicalBytes) throw StateError('长期资料库容量已满；请先导出并清理');
+      }
+      operations.update('quota',{'rows':rows,'bytes':bytes},where:'id=1');
+      await operations.commit(noResult:true);
+      return inserted;
+    });
+  }
   Future<int> count(String book, {String? chapter}) async {
     final rows = await _db.rawQuery('SELECT COUNT(*) AS n FROM records WHERE book=?' + (chapter == null ? '' : ' AND chapter=?'),
       [book,if (chapter != null) chapter]);

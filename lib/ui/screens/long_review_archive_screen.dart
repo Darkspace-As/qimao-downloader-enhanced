@@ -102,7 +102,7 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
   @override
   Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('长期评论资料库')),
     body:Column(children:[
-      Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Flexible(flex: 2,child:SingleChildScrollView(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         TextField(controller:_book,enabled:!_busy,decoration:const InputDecoration(labelText:'书籍 ID')),
         const SizedBox(height:8),
         TextField(controller:_chapter,enabled:!_busy,decoration:const InputDecoration(labelText:'章节 ID（留空查看全书）')),
@@ -120,8 +120,8 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
         ]),
         if(_busy)const LinearProgressIndicator(),
         Text(_message,maxLines:4,overflow:TextOverflow.ellipsis),
-      ])),
-      Expanded(child:ListView.builder(itemCount:_rows.length,itemBuilder:(context,i){
+      ])))),
+      Expanded(flex: 3,child:ListView.builder(itemCount:_rows.length,itemBuilder:(context,i){
         final row=_rows[i];
         return ListTile(title:Text(row.nickname??'匿名'),subtitle:Text(
           [if(row.chapterId!=null)'章节 '+row.chapterId!,if(row.rating!=null)row.evaluationLabel,

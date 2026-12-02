@@ -77,7 +77,7 @@ class LongReviewExport {
     final back=paragraph==null?'':'<p><a href="#p-$paragraph">返回正文</a></p>';
     final body=row.body==null?'': '<p>'+_escape(row.body!)+'</p>';
     final meta=[if(row.nickname!=null) '昵称：'+row.nickname!,if(row.likes!=null) '点赞：'+row.likes!.toString(),
-      if(row.rating!=null) row.evaluationLabel,if(row.isRatingOnly) '仅评分（无文字正文）'].map(_escape).join('　');
+      if(row.rating!=null) row.isRatingOnly?row.evaluationLabel:'评分：'+row.rating!.toString(),if(row.isRatingOnly) '仅评分（无文字正文）'].map(_escape).join('　');
     return '<article id="note-$serial"><p class="meta">$meta</p>$body$back</article>';
   }
   static Stream<List<int>> _bookReviews(DatabaseExecutor db,String book,void Function() counted) async* {
@@ -93,15 +93,35 @@ class LongReviewExport {
     final paragraphs=text.replaceAll('\r\n','\n').replaceAll('\r','\n').split('\n');
     // Anchor table stores the original context once. Only anchors for this
     // chapter are loaded; actual review rows are streamed in indexed pages.
-    final anchorRows=await db.rawQuery('SELECT a.key,a.payload,COUNT(r.seq) AS n FROM records r JOIN anchors a ON r.anchor=a.key WHERE r.book=? AND r.chapter=? GROUP BY a.key,a.payload',[book,chapter]);
+    final normalized=paragraphs.map(ReviewAnchor.normalize).toList();
+    final positions=<String,List<int>>{};
+    for(var i=0;i<normalized.length;i++) {
+      if(normalized[i].isNotEmpty) positions.putIfAbsent(normalized[i],()=>[]).add(i);
+    }
+    int? locate(ReviewAnchor anchor) {
+      final matches=positions[ReviewAnchor.normalize(anchor.text)]??const <int>[];
+      if(matches.length==1)return matches.single;
+      if(matches.isEmpty)return null;
+      final before=ReviewAnchor.normalize(anchor.previousText??''),after=ReviewAnchor.normalize(anchor.nextText??'');
+      if(before.isEmpty && after.isEmpty)return null;
+      final filtered=matches.where((i)=>(before.isEmpty || (i>0 && normalized[i-1]==before)) &&
+        (after.isEmpty || (i+1<normalized.length && normalized[i+1]==after))).take(2).toList();
+      return filtered.length==1?filtered.single:null;
+    }
     final groups=<int,List<String>>{},counts=<int,int>{};
     final unresolved=<String>[];
-    for(final raw in anchorRows) {
-      final anchor=ReviewAnchor.fromJson(jsonDecode(raw['payload'] as String) as Map<String,dynamic>);
-      final match=anchor.locate(paragraphs);
-      final key=raw['key'] as String;
-      if(match.index==null) { unresolved.add(key); }
-      else { groups.putIfAbsent(match.index!,()=>[]).add(key); counts.update(match.index!,(n)=>n+(raw['n'] as int),ifAbsent:()=>raw['n'] as int); }
+    var lastAnchor='';
+    while(true) {
+      final anchorRows=await db.rawQuery('SELECT a.key,a.payload,COUNT(r.seq) AS n FROM records r JOIN anchors a ON r.anchor=a.key WHERE r.book=? AND r.chapter=? AND r.anchor>? GROUP BY a.key,a.payload ORDER BY a.key LIMIT 250',[book,chapter,lastAnchor]);
+      if(anchorRows.isEmpty)break;
+      for(final raw in anchorRows) {
+        final anchor=ReviewAnchor.fromJson(jsonDecode(raw['payload'] as String) as Map<String,dynamic>);
+        final index=locate(anchor);
+        final key=raw['key'] as String;
+        lastAnchor=key;
+        if(index==null) { unresolved.add(key); }
+        else { groups.putIfAbsent(index,()=>[]).add(key); counts.update(index,(n)=>n+(raw['n'] as int),ifAbsent:()=>raw['n'] as int); }
+      }
     }
     yield utf8.encode(_start(title)+'<h1>'+_escape(title)+'</h1>');
     for(var i=0;i<paragraphs.length;i++) {

@@ -94,9 +94,13 @@ class EpubSourceSnapshot {
       await File(p.join(temp.path,'manifest.json')).writeAsBytes(meta,flush:true);
       // Same EPUB digest is immutable; never remove an existing valid snapshot.
       if(!await target.exists()) {
-        // Keep explicit capacity instead of evicting other books silently.
-        final dirs=await root.list(followLinks:false).where((e)=>e is Directory && RegExp(r'^[a-f0-9]{64}\.parts$').hasMatch(p.basename(e.path))).length;
-        if(dirs>=32) throw StateError('正文快照达到 32 份，请清理不再需要的快照');
+        // Keep explicit count and disk capacity instead of silently evicting books.
+        final dirs=await root.list(followLinks:false).where((e)=>e is Directory && RegExp(r'^[a-f0-9]{64}\.parts$').hasMatch(p.basename(e.path))).cast<Directory>().toList();
+        var stored=total+meta.length;
+        for(final dir in dirs) {
+          await for(final entry in dir.list(followLinks:false)) { if(entry is File) stored+=await entry.length(); }
+        }
+        if(dirs.length>=32 || stored>4*1024*1024*1024) throw StateError('正文快照达到 32 份或 4 GiB，请清理不再需要的快照');
         await temp.rename(target.path);
       }
     } finally { if(await temp.exists()) await temp.delete(recursive:true); }
