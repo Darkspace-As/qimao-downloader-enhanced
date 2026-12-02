@@ -194,3 +194,10 @@
 现有文档记录的 Flutter 工具缺失、构建与签名验收缺口仍然有效。本次没有新增测试通过记录。
 
 本作品依据 SSLA v1.0 或后续版本授权，包含受 SSLA 约束的组件，禁止商业使用。完整条款见 [LICENSE.md](../LICENSE.md)。
+
+
+## 2026-12-02 · RC10 发行与 RC11 开发状态
+
+- RC10 预发行已包含 IPA、SHA256SUMS 与 manifest.json；Flutter validation #46811685891 和 Build candidate apps #46811685884 均成功。
+- RC11 评论采集专项提交 bf28967 已快进合并 main，新增章节级缓存与多页评论导入；测试、构建和发行均未执行。
+- 重写首页 README，补充文档导航，保留旧 README 完整历史存档。此次为文档变更，不触发构建或发行。
