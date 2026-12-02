@@ -65,7 +65,11 @@ void main() {
       await tester.tap(find.text('番茄'));
       await tester.pumpAndSettle();
       expect(find.text('番茄小说'), findsOneWidget);
-      expect(find.text('导入番茄小说资料'), findsOneWidget);
+      expect(find.text('在线搜索番茄小说'), findsOneWidget);
+      expect(find.text('导入番茄小说资料'), findsNothing);
+      expect(find.text('导入已下载的 TXT'), findsNothing);
+      expect(find.text('保存已下载的 EPUB'), findsNothing);
+      expect(find.text('追加同书书评 JSON'), findsNothing);
       expect(find.text('漫画'), findsNothing);
       expect(find.text('短剧'), findsNothing);
       await tester.tap(find.text('设置').first);

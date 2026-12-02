@@ -13,6 +13,117 @@ class FanqieServiceClient {
   static const maxChapters = 60;
   static const maxCalls = 100;
 
+  /// Public metadata only, no credentials, signatures, verification bypass,
+  /// local index or fabricated search results. The HTTP contract was observed
+  /// in the upstream MIT project's public client; live availability can vary.
+  static FanqieServiceClient publicMetadata({Future<String> Function(Uri)? fetch}) {
+    final load = fetch ?? _publicGet;
+    String? catalogBook;
+    List<Map<String, dynamic>>? catalog;
+    return FanqieServiceClient((path, query) async {
+      if (path == '/api/search') {
+        final response = _publicData(await load(Uri.https('novel.snssdk.com',
+          '/api/novel/channel/homepage/search/search/v1/',
+          {'aid': '1967', 'q': query['key']!, 'offset': '0'})));
+        final results = _list(response['ret_data']);
+        return {'source': 'official_search', 'results': results};
+      }
+      if (path == '/api/detail') {
+        final id = _id(query['book_id']);
+        final state = _initialState(await load(Uri.https('fanqienovel.com', '/page/$id')));
+        final page = _map(state['page']);
+        if (_id(page['bookId']?.toString()) != id) throw const FormatException('官网书籍身份不一致');
+        catalogBook = null;
+        catalog = null;
+        return {'book_id': id, 'book_name': page['bookName'],
+          'author': page['authorName'] ?? page['author'], 'abstract': page['abstract']};
+      }
+      if (path == '/api/book') {
+        final id = _id(query['book_id']);
+        if (catalogBook != id || catalog == null) {
+          final data = _publicData(await load(Uri.https('fanqienovel.com',
+            '/api/reader/directory/detail', {'bookId': id})));
+          final volumes = _list(data['chapterListWithVolume']);
+          final names = data['volumeNameList'] is List ? _list(data['volumeNameList']) : const [];
+          final rows = <Map<String, dynamic>>[];
+          for (var i = 0; i < volumes.length; i++) {
+            for (final raw in _list(volumes[i])) {
+              final chapter = _map(raw);
+              rows.add({'item_id': _id(chapter['itemId']?.toString()), 'title': chapter['title'],
+                'volume': i < names.length ? names[i] : ''});
+              if (rows.length > 10000) throw const FormatException('目录过大');
+            }
+          }
+          catalog = rows;
+          catalogBook = id;
+        }
+        final rows = catalog!;
+        final offset = int.parse(query['offset']!);
+        final end = offset + 200 < rows.length ? offset + 200 : rows.length;
+        return {'book_id': id, 'chapters': rows.sublist(offset, end), 'total': rows.length,
+          'has_more': end < rows.length, 'next_offset': end < rows.length ? end : null};
+      }
+      throw const FormatException('官网公开元数据模式不提供正文或书评下载');
+    });
+  }
+
+  static Future<String> _publicGet(Uri uri) async {
+    if (uri.scheme != 'https' || !const ['fanqienovel.com', 'novel.snssdk.com'].contains(uri.host)) {
+      throw const FormatException('不支持的公开来源');
+    }
+    final http = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final request = await http.getUrl(uri).timeout(const Duration(seconds: 15));
+      request.followRedirects = false;
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json, text/html');
+      final response = await request.close().timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) throw HttpException('官网响应异常（${response.statusCode}）');
+      final bytes = <int>[];
+      await for (final chunk in response.timeout(const Duration(seconds: 15))) {
+        if (bytes.length + chunk.length > 8000000) throw const FormatException('官网响应过大');
+        bytes.addAll(chunk);
+      }
+      return utf8.decode(bytes);
+    } finally {
+      http.close(force: true);
+    }
+  }
+
+  static Map<String, dynamic> _publicData(String text) {
+    final root = _map(jsonDecode(text));
+    if (root['code'] != 0) throw const FormatException('官网业务请求失败');
+    return _map(root['data']);
+  }
+
+  /// Extract a balanced JSON object; never execute returned JavaScript.
+  static Map<String, dynamic> _initialState(String text) {
+    final marker = RegExp(r'window\.__INITIAL_STATE__\s*=\s*').firstMatch(text);
+    if (marker == null || marker.end >= text.length || text.codeUnitAt(marker.end) != 123) {
+      throw const FormatException('官网未提供公开页面数据');
+    }
+    var depth = 0, quoted = false, escaped = false;
+    for (var i = marker.end; i < text.length; i++) {
+      final code = text.codeUnitAt(i);
+      if (quoted) {
+        if (escaped) {
+          escaped = false;
+        } else if (code == 92) {
+          escaped = true;
+        } else if (code == 34) {
+          quoted = false;
+        }
+      } else if (code == 34) {
+        quoted = true;
+      } else if (code == 123 || code == 91) {
+        depth++;
+      } else if (code == 125 || code == 93) {
+        depth--;
+        if (depth == 0) return _map(jsonDecode(text.substring(marker.end, i + 1)));
+      }
+    }
+    throw const FormatException('官网页面数据不完整');
+  }
+
   static Uri validateBase(String value) {
     final uri = Uri.tryParse(value.trim());
     if (uri == null || !uri.hasAuthority || uri.host.isEmpty || uri.userInfo.isNotEmpty ||
@@ -72,16 +183,22 @@ class FanqieServiceClient {
   Future<List<SearchResultBook>> search(String keyword) async {
     if (keyword.trim().isEmpty || keyword.length > 100) throw const FormatException('请输入有效关键词');
     final data = await read('/api/search', {'key': keyword.trim(), 'tab_type': '3', 'offset': '0'});
+    if (data['source'] == 'local_index' || data['local_index'] == true) {
+      throw const FormatException('在线搜索不可用；不使用本地索引替代');
+    }
     final rows = <SearchResultBook>[];
     final seen = <String>{};
-    for (final raw in _list(data['results']).take(100)) {
+    final records = _list(data['results']);
+    for (final raw in records.take(100)) {
       final row = _map(raw);
-      final id = row['book_id'];
-      if (id is! String || !RegExp(r'^[0-9]{1,30}$').hasMatch(id) || !seen.add(id)) continue;
-      final title = _text(row['book_name']);
+      final rawId = row['book_id'];
+      final id = rawId is int || rawId is String ? rawId.toString() : '';
+      if (!RegExp(r'^[0-9]{1,30}$').hasMatch(id) || !seen.add(id)) continue;
+      final title = _text(row['book_name'], _text(row['title']));
       if (title.trim().isEmpty) continue;
-      rows.add(SearchResultBook(id: id, title: title, author: _text(row['author'], '未知作者'), isOver: false));
+      rows.add(SearchResultBook(id: id, title: title, author: _text(row['author'], _text(row['author_name'], '未知作者')), isOver: false));
     }
+    if (records.isNotEmpty && rows.isEmpty) throw const FormatException('在线搜索结果格式不兼容');
     return rows;
   }
 
