@@ -1,4 +1,4 @@
-// MaoFan icon resources, resampled from the user's selected artwork (192px color-quantized transfer copy).
+// MaoFan icon resources, resampled from the user's selected artwork (192px color-quantized transfer copy of the final red-background upload).
 import {readFileSync,writeFileSync} from 'node:fs';
 const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const lb=[3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258],le=[0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0],db=[1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577],de=[0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
@@ -13,7 +13,7 @@ function chunk(name,data){const p=concat(Array.from(name,c=>c.charCodeAt(0)),dat
 function zlibRle(data){const out=[0x78,0x01];let acc=0,nb=0;function bits(v,n){acc|=v<<nb;nb+=n;while(nb>=8){out.push(acc&255);acc>>>=8;nb-=8}}function rev(v,n){let r=0;while(n--){r=(r<<1)|(v&1);v>>>=1}return r}function sym(v){let c,n;if(v<=143){c=v+48;n=8}else if(v<=255){c=v-144+400;n=9}else if(v<=279){c=v-256;n=7}else{c=v-280+192;n=8}bits(rev(c,n),n)}bits(1,1);bits(1,2);for(let i=0;i<data.length;){let best=0,dist=0;for(const d of [1,3]){if(i<d)continue;let l=0;while(l<258&&i+l<data.length&&data[i+l]===data[i+l-d])l++;if(l>best){best=l;dist=d}}if(best>=4){let k=lb.length-1;while(lb[k]>best)k--;sym(257+k);bits(best-lb[k],le[k]);bits(rev(dist-1,5),5);i+=best}else{sym(data[i]);i++}}sym(256);if(nb)out.push(acc&255);let a=1,b=0;for(const v of data){a=(a+v)%65521;b=(b+a)%65521}return concat(out,be32((b<<16)|a))}
 const source=JSON.parse(readFileSync('assets/maofan-icon-preview.json','utf8'));
 const indices=inflate(decode(source.packed)),pal=decode(source.palette);
-if(indices.length!==36864||crc32(indices)!==0xd4e7f3ca)throw Error('pixel integrity');
+if(indices.length!==36864||crc32(indices)!==source.pixelCrc)throw Error('pixel integrity');
 function png(size){const data=new Uint8Array(size*(1+size*3));for(let y=0;y<size;y++){const fy=Math.max(0,Math.min(191,(y+.5)*192/size-.5)),y0=Math.floor(fy),y1=Math.min(191,y0+1),wy=fy-y0;let i=y*(1+size*3);data[i++]=1;const prev=[0,0,0];for(let x=0;x<size;x++){const fx=Math.max(0,Math.min(191,(x+.5)*192/size-.5)),x0=Math.floor(fx),x1=Math.min(191,x0+1),wx=fx-x0;for(let c=0;c<3;c++){const v=Math.round((1-wy)*((1-wx)*pal[indices[y0*192+x0]*3+c]+wx*pal[indices[y0*192+x1]*3+c])+wy*((1-wx)*pal[indices[y1*192+x0]*3+c]+wx*pal[indices[y1*192+x1]*3+c]));data[i++]=(v-prev[c]+256)&255;prev[c]=v}}}return concat([137,80,78,71,13,10,26,10],chunk("IHDR",concat(be32(size),be32(size),[8,2,0,0,0])),chunk("IDAT",zlibRle(data)),chunk("IEND",[]))}
 const mappings = {
   "android/app/src/main/res/mipmap-hdpi/ic_launcher.png": 72,
