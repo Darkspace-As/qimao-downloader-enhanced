@@ -31,7 +31,11 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
   Future<void> _run(Future<void> Function(LongReviewStore) action) async {
     if(_busy)return;
     setState(()=>_busy=true);
-    try { await action(await openLongReviewStore()); }
+    try {
+      final store=await openLongReviewStore();
+      if(!mounted)return;
+      await action(store);
+    }
     catch(e) { _message='操作未完成：$e。已提交的导入批次仍保留。'; }
     finally { if(mounted)setState(()=>_busy=false); }
   }
