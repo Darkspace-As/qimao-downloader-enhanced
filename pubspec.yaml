@@ -1,5 +1,5 @@
 name: swiftcat_downloader
-description: "BookIsle · multi-source novel downloader and EPUB exporter."
+description: "MaoFan · multi-source novel downloader and EPUB exporter."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev

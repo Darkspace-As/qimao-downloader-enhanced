@@ -27,7 +27,7 @@ Future<void> main() async {
     catch (_) { /* Fall back to in-memory diagnostics if storage is unavailable. */ }
   }
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
-    setWindowTitle('书屿');
+    setWindowTitle('猫番');
   }
   runApp(const ProviderScope(child: MyApp()));
 }
@@ -70,7 +70,7 @@ class MyApp extends ConsumerWidget {
     final mode = ref.watch(themeProvider);
     final palette = ref.watch(paletteProvider);
     return MaterialApp(
-      title: '书屿',
+      title: '猫番',
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN')],
       localizationsDelegates: const [

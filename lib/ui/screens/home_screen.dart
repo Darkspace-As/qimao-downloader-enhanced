@@ -297,7 +297,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             subtitle: const Text('评论授权、诊断日志与缓存维护'), trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _MaintenanceSettingsScreen()))),
           const Divider(height: 1),
-          ListTile(leading: const Icon(Icons.info_outline), title: const Text('关于书屿'),
+          ListTile(leading: const Icon(Icons.info_outline), title: const Text('关于猫番'),
             trailing: const Icon(Icons.chevron_right), onTap: _openAbout),
         ]))),
       ]),
@@ -322,11 +322,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   )));
 
   void _openAbout() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(
-    appBar: AppBar(title: const Text('关于书屿')),
+    appBar: AppBar(title: const Text('关于猫番')),
     body: ListView(padding: const EdgeInsets.all(20), children: [
       Image.asset('assets/logo.png', height: 72),
       const SizedBox(height: 12),
-      const Center(child: Text('书屿 BookIsle · EPUB First')),
+      const Center(child: Text('猫番 MaoFan · EPUB First')),
       Center(child: Text(globalPackageInfo?.version ?? '开发候选')),
       const SizedBox(height: 20),
       ListTile(title: const Text('项目源码'), trailing: const Icon(Icons.open_in_new),
@@ -355,7 +355,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ]);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('书屿'),
+        title: const Text('猫番'),
 
       ),
       body: SafeArea(child: Row(children: [

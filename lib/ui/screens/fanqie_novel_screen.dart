@@ -96,7 +96,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     final first = int.tryParse(_first.text) ?? 0, last = int.tryParse(_last.text) ?? 0;
     final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('确认下载并导出'),
-      content: const Text('仅获取当前有权保存的官网可见正文；EPUB 按书屿设置收录书评。权限错误或限流立即停止，不保证 App 全文。'),
+      content: const Text('仅获取当前有权保存的官网可见正文；EPUB 按猫番设置收录书评。权限错误或限流立即停止，不保证 App 全文。'),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('确认'))],
     ));
