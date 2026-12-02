@@ -1,0 +1,108 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
+import 'package:swiftcat_downloader/enhanced/download/qimao_review_client.dart';
+import 'package:swiftcat_downloader/enhanced/download/qimao_review_collector.dart';
+import 'package:swiftcat_downloader/enhanced/download/qimao_review_data.dart';
+import 'package:swiftcat_downloader/enhanced/download/review_checkpoint.dart';
+import 'package:swiftcat_downloader/models/book.dart';
+
+class PagesAdapter implements HttpClientAdapter {
+  PagesAdapter(this.pages);
+  final List<Map<String, dynamic>> pages;
+  final requests = <RequestOptions>[];
+  @override
+  Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? requestStream,
+      Future<void>? cancelFuture) async {
+    requests.add(options);
+    return ResponseBody.fromString(jsonEncode(pages[requests.length - 1]), 200);
+  }
+  @override
+  void close({bool force = false}) {}
+}
+
+Map<String, dynamic> normalPage() => {'data': {
+  'evaluates_info': {'score': '8.9', 'eval_people_count': '7人评价', 'eval_comment_count': 7},
+  'list': [for (var i = 1; i <= 5; i++) {'comment_id': '$i', 'content': '原创普通书评$i'}],
+  'fold_data': {'is_have': '1'},
+}};
+Map<String, dynamic> votesPage() => {'data': {
+  'comment_list': [{'comment_id': 'v1', 'content': '', 'eval_rating': '1'}],
+  'next_id': '1796_2655/+==',
+}};
+Map<String, dynamic> textPage() => {'data': {
+  'comment_list': [
+    {'comment_id': '6', 'content': '原创折叠短评', 'eval_rating': '2'},
+    {'comment_id': '6', 'content': '原创折叠短评', 'eval_rating': '2'},
+  ],
+}};
+
+void main() {
+  test('normal exhaustion enters folded source and skips vote-only pages to reach sixth text', () async {
+    final adapter = PagesAdapter([normalPage(), votesPage(), textPage()]);
+    final client = QimaoReviewClient(transport: Dio()..httpClientAdapter = adapter);
+    final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 6,
+      (cursor) => client.fetchBook('123', nextId: cursor), interval: Duration.zero);
+    expect(result.reviews.map((r) => r.id), ['1', '2', '3', '4', '5', '6']);
+    expect(result.ratingOnlyRows, 1);
+    expect(result.reviews.last.rating, 2);
+    expect(warning, isNull);
+    expect(adapter.requests.map((r) => r.path), [
+      'https://api-cmnt.wtzw.com/api/v2/community/book-evaluates',
+      'https://api-cmnt.wtzw.com/api/v2/book-comment/fold-list',
+      'https://api-cmnt.wtzw.com/api/v2/book-comment/fold-list',
+    ]);
+    expect(adapter.requests[1].queryParameters.containsKey('next_id'), isFalse);
+    expect(adapter.requests[2].queryParameters['next_id'], '1796_2655/+==');
+    expect(adapter.requests[2].queryParameters['tag_id'], '1');
+    expect(adapter.requests[2].queryParameters['sort'], '1');
+    expect(adapter.requests[1].headers['app-version'], '80400');
+    expect(adapter.requests[1].headers['sign'], isNotEmpty);
+  });
+
+  test('normal cursor takes priority; invalid cursor cannot silently switch source', () {
+    final root = normalPage();
+    (root['data'] as Map)['next_id'] = 'normal-next';
+    expect(QimaoReviewImport.book('123', root).nextId, 'normal-next');
+    (root['data'] as Map)['next_id'] = [];
+    final result = QimaoReviewImport.book('123', root);
+    expect(result.cursorInvalid, isTrue);
+    expect(result.nextId, isNull);
+    final votes = QimaoReviewImport.book('123', votesPage());
+    expect(votes.ratingOnlyRows, 1);
+    expect(votes.skippedRows, 0);
+    expect(votes.reviews, isEmpty);
+  });
+
+  test('folded continuation survives checkpoint restart without trusting legacy book cache', () async {
+    await ReviewCheckpoint.clearAll();
+    addTearDown(ReviewCheckpoint.clearAll);
+    final key = ReviewCheckpoint.pageKey(['chapter-scoped-v2', '123', 'latest']);
+    final old = await ReviewCheckpoint.open(key);
+    await old.savePage(ReviewCheckpoint.pageKey(['book', null]), {'data': {
+      'list': [{'comment_id': 'stale', 'content': '旧缓存缺少折叠提示'}],
+    }});
+    final book = Book(bookId: '123', title: '原创测试', author: '测试', intro: '',
+      wordsNum: 10, tags: '', imgUrl: '', catalog: []);
+    const options = DownloadEpubOptions(authorizedOnlineReviews: true,
+      paragraphReviews: false, bookReviewLimit: 6, allowWithoutReviews: true);
+    final adapter = PagesAdapter([normalPage(), votesPage(), textPage()]);
+    final client = QimaoReviewClient(transport: Dio()..httpClientAdapter = adapter);
+    QimaoReviewCollector collector(int budget) => QimaoReviewCollector(
+      useCheckpoints: true, maxRequests: budget, minimumInterval: Duration.zero,
+      bookPage: (id, cursor, sort) => client.fetchBook(id, nextId: cursor),
+      bubbles: (_, _, _) async => throw StateError('unexpected bubbles'),
+      paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected paragraphs'));
+    final first = await collector(2).collect(book, {}, options, null);
+    expect(first.reviews.length, 5);
+    expect(first.bookComplete, isFalse);
+    expect(adapter.requests.length, 2);
+    final resumed = await collector(2).collect(book, {}, options, null);
+    expect(adapter.requests.length, 3);
+    expect(resumed.reviews.length, 6);
+    expect(resumed.bookComplete, isTrue);
+    expect(resumed.reviews.any((r) => r.id == 'stale'), isFalse);
+  });
+}

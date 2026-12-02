@@ -146,6 +146,7 @@ class QimaoReviewCollector {
     var reusedPages = 0, bookCacheHits = 0, bubbleCacheHits = 0, paragraphCacheHits = 0;
     var checkpointFailed = false;
     var bookIssue = false;
+    var bookRatingOnlyRows = 0;
     String? stopReason;
     String? bookStopReason;
     ReviewDiagnostics.record('collect.start', {'bookId': book.bookId, 'chapters': book.catalog.length, 'target': options.bookReviewLimit, 'paragraphLimit': options.paragraphReviewLimit, 'requestLimit': maxRequests});
@@ -171,6 +172,7 @@ class QimaoReviewCollector {
         'requests': requests, 'requestLimit': maxRequests, 'reusedPages': reusedPages,
         'unresolved': unresolvedCount, 'malformed': malformedCount,
         'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete,
+        'bookRatingOnlyRows': bookRatingOnlyRows,
         'checkpointFailed': checkpointFailed, 'paused': _pauseRequested,
         'elapsedMs': clock.elapsedMilliseconds, 'bookStopReason': bookStopReason, 'stopReason': stopReason});
     }
@@ -287,11 +289,12 @@ class QimaoReviewCollector {
     try {
       status?.call('正在获取评分、评价人数及书评');
       final complete = await collectPages(options.bookReviewLimit, (cursor) async {
-        final parsed = await verifiedPage(['book', cursor],
+        final parsed = await verifiedPage(['book', 'folded-v2', cursor],
           () => bookPage(book.bookId, cursor, options.sort),
           (raw) => QimaoReviewImport.book(book.bookId, raw),
           (parsed) => !parsed.cursorInvalid && parsed.skippedRows == 0 &&
             (parsed.nextId == null || !bookCursors.contains(parsed.nextId)));
+        bookRatingOnlyRows += parsed.ratingOnlyRows;
         if (parsed.cursorInvalid) {
           bookStopReason = '来源书评分页游标格式异常';
         } else if (parsed.nextId == null) {
@@ -306,6 +309,7 @@ class QimaoReviewCollector {
       bookComplete = !options.bookReviews || (complete && !bookIssue);
       if (!bookComplete) {
         note(bookStopReason ?? '书评未达到本次收录上限');
+        if (bookRatingOnlyRows > 0) note('已跳过 $bookRatingOnlyRows 条无文字评分；评价总数不等于文字书评数');
       } else { bookStopReason = null; }
       if (evaluation.score == null || (evaluation.peopleCount == null && evaluation.peopleCountDisplay == null)) {
         note('评分或评价人数未返回');

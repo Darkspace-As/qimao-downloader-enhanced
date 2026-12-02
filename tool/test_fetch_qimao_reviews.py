@@ -34,6 +34,35 @@ class ReviewTests(unittest.TestCase):
         self.assertTrue(status['complete'])
         self.assertEqual(status['fetched'], 2)
 
+    def test_folded_pages_find_text_after_rating_only_page(self):
+        client = RecordedClient([
+            {'list': [{'comment_id': '1', 'content': '原创普通书评'}],
+             'evaluates_info': {'eval_comment_count': '3'}, 'fold_data': {'is_have': '1'}},
+            {'comment_list': [{'comment_id': '2', 'content': '', 'eval_rating': '1'}],
+             'next_id': '1796_2655/+=='},
+            {'comment_list': [{'comment_id': '3', 'content': '原创折叠短评', 'eval_rating': '2'},
+                              {'comment_id': '3', 'content': '原创折叠短评', 'eval_rating': '2'}]},
+        ])
+        root, status = book_reviews(client, '123', 3, '1', '1', 30)
+        self.assertEqual([r['comment_id'] for r in root['data']['list']], ['1', '3'])
+        self.assertTrue(status['complete'])
+        self.assertEqual(status['rating_only'], 1)
+        self.assertEqual(status['records'], 3)
+        self.assertEqual(status['source_pages'], {'normal': 1, 'folded': 2})
+        self.assertEqual(client.requests[1][1], '/api/v2/book-comment/fold-list')
+        self.assertNotIn('next_id', client.requests[1][2])
+        self.assertEqual(client.requests[2][2]['next_id'], '1796_2655/+==')
+        self.assertEqual(client.requests[2][2]['tag_id'], '1')
+        self.assertEqual(client.requests[2][2]['sort'], '1')
+        self.assertEqual(client.requests[1][3]['app_version'], '80400')
+
+    def test_folded_hint_is_not_source_exhaustion(self):
+        client = RecordedClient([{'list': [], 'fold_data': {'is_have': '1'}}])
+        _, status = book_reviews(client, '123', 1, '1', '1')
+        self.assertFalse(status['complete'])
+        self.assertEqual(status['next_source'], 'folded')
+        self.assertIsNone(status['next_id'])
+
     def test_empty_page_with_cursor_is_not_completion(self):
         client = RecordedClient([{'list': [], 'next_id': 'next'}])
         _, status = book_reviews(client, '123', 1, '1', '1')
