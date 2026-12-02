@@ -1,5 +1,6 @@
 // Original local-only import/export page. Not a port of unpublished code.
 import 'dart:io';
+import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -48,6 +49,90 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       _status = '已导入 ${bundle.book.catalog.length} 章、${bundle.reviews.length} 条书评（仅本地资料）。';
     });
   }
+  Future<void> _importTxt() async {
+    final chosen = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['txt'], withData: false);
+    final path = chosen?.files.single.path;
+    if (path == null || !mounted) return;
+    final file = File(path);
+    if (await file.length() > FanqieNovelBundle.maxBytes) throw const FormatException('文件过大');
+    final id = TextEditingController();
+    final title = TextEditingController(text: p.basenameWithoutExtension(path));
+    final author = TextEditingController(text: '未知作者');
+    try {
+      if (!mounted) return;
+      final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('导入已下载的番茄 TXT'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('填写原书 ID，用于绑定同书评价。仅导入有权使用的作品。'),
+          TextField(controller: id, decoration: const InputDecoration(labelText: '番茄原书 ID')),
+          TextField(controller: title, decoration: const InputDecoration(labelText: '书名')),
+          TextField(controller: author, decoration: const InputDecoration(labelText: '作者')),
+        ])),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('导入'))],
+      ));
+      if (confirmed != true || !mounted) return;
+      final text = utf8.decode(await file.readAsBytes());
+      final bundle = FanqieNovelBundle.fromTxt(text, id: id.text.trim(), title: title.text.trim(), author: author.text.trim());
+      if (!mounted) return;
+      setState(() {
+        _bundle = bundle; _query = ''; _search.clear();
+        _first.text = '1'; _last.text = '${bundle.book.catalog.length}';
+        _status = '已载入 ${bundle.book.catalog.length} 章 TXT。可追加同书评价，再自定义 EPUB。';
+      });
+    } finally { id.dispose(); title.dispose(); author.dispose(); }
+  }
+
+  Future<void> _importReviews() async {
+    final bundle = _bundle!;
+    final chosen = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: false);
+    final path = chosen?.files.single.path;
+    if (path == null || !mounted) return;
+    final file = File(path);
+    if (await file.length() > FanqieNovelBundle.maxBytes) throw const FormatException('文件过大');
+    final updated = bundle.withReviewFile(await file.readAsString());
+    if (!mounted) return;
+    setState(() {
+      _bundle = updated;
+      _status = '已载入 ${updated.reviews.length} 条同书评价；使用灵猫书籍设置。';
+    });
+  }
+
+  /// Save the existing EPUB as-is; do not parse or execute imported content.
+  Future<void> _saveExistingEpub() async {
+    final chosen = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['epub'], withData: false);
+    final path = chosen?.files.single.path;
+    if (path == null || !mounted) return;
+    final source = File(path);
+    final size = await source.length();
+    if (size <= 0 || size > FanqieNovelBundle.maxBytes) throw const FormatException('EPUB 超过 20 MiB 或为空');
+    final bytes = await source.readAsBytes();
+    // EPUB OCF requires the stored mimetype first. This is a header check,
+    // not a complete EPUB conformance or security audit.
+    if (bytes.length < 58 || bytes[0] != 0x50 || bytes[1] != 0x4b ||
+        bytes[2] != 3 || bytes[3] != 4 || bytes[8] != 0 || bytes[9] != 0 ||
+        bytes[26] != 8 || bytes[27] != 0 || bytes[28] != 0 || bytes[29] != 0 ||
+        ascii.decode(bytes.sublist(30, 38), allowInvalid: true) != 'mimetype' ||
+        ascii.decode(bytes.sublist(38, 58), allowInvalid: true) != 'application/epub+zip') {
+      throw const FormatException('非标准 EPUB 文件头');
+    }
+    final dir = await bookDownloadDirectory(epub: true);
+    final target = await unusedBookPath(p.join(dir.path, '番茄-${safeExportName(p.basenameWithoutExtension(path))}.epub'));
+    final temp = await dir.createTemp('.fanqie-handoff-');
+    try {
+      final pending = File(p.join(temp.path, 'book.epub'));
+      await pending.writeAsBytes(bytes, flush: true);
+      if ((await sha256.bind(pending.openRead()).first).toString() != sha256.convert(bytes).toString()) {
+        throw StateError('文件校验失败');
+      }
+      if (await FileSystemEntity.type(target, followLinks: false) != FileSystemEntityType.notFound) {
+        throw StateError('目标已存在');
+      }
+      await pending.rename(target);
+      if (mounted) setState(() => _status = '已原样保存 ${p.basename(target)}；原文件已有评论与排版保持不变。');
+    } finally { await temp.delete(recursive: true); }
+  }
+
   void _release(String status) {
     if (!mounted) return;
     setState(() {
@@ -114,6 +199,13 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       const SizedBox(height: 12),
       Card(child: ListTile(leading: const Icon(Icons.file_open), title: const Text('导入番茄小说资料'),
         subtitle: const Text('授权 JSON · 正文与真实书评'), trailing: const Icon(Icons.chevron_right), onTap: _busy ? null : () => _run(_import))),
+      Card(child: Column(children: [
+        ListTile(leading: const Icon(Icons.description_outlined), title: const Text('导入已下载的 TXT'),
+          subtitle: const Text('使用已有下载结果，自定义 EPUB'), onTap: _busy ? null : () => _run(_importTxt)),
+        const Divider(height: 1),
+        ListTile(leading: const Icon(Icons.book_outlined), title: const Text('保存已下载的 EPUB'),
+          subtitle: const Text('原样保留已有评论与排版'), onTap: _busy ? null : () => _run(_saveExistingEpub)),
+      ])),
       const ExpansionTile(title: Text('资料格式'), children: [
         Padding(padding: EdgeInsets.all(12), child: SelectableText(
           '{"version":1,"source":"fanqie","bookId":"123","title":"原创示例","author":"作者","chapters":[{"id":"1","title":"第一章","content":"原创正文"}],"reviews":[{"type":"book","source":"fanqie","bookId":"123","id":"r1","body":"原创书评"}]}')),
@@ -128,6 +220,8 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
         Text(book.title, style: Theme.of(context).textTheme.titleLarge),
         Text('${book.author} · ${book.catalog.length} 章 · ${_bundle!.reviews.length} 条本地书评'),
         const SizedBox(height: 12),
+        OutlinedButton.icon(onPressed: _busy ? null : () => _run(_importReviews),
+          icon: const Icon(Icons.comment_outlined), label: const Text('追加同书书评 JSON')),
         const Text('选择导出章节范围（使用书籍设置中的 EPUB 排版及书评数量）'),
         Row(children: [
           Expanded(child: TextField(controller: _first, enabled: !_busy, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '起始章'))),

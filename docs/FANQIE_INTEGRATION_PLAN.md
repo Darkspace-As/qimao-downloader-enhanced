@@ -15,3 +15,7 @@
 | 09 | Flutter 回归、EPUBCheck、iPhone/iPad 真机验收后才发行完整双来源版 | CI 待验证 |
 
 本地格式为本项目原创 interchange JSON，不是参考仓库的原生格式，不能直接假定其输出兼容。根节点 version=1、source=fanqie、bookId、title、author、chapters、可选 reviews；每章 id/title/content；书评沿用 Review JSON 且 source=fanqie、bookId 为原 ID。输入 20 MiB，正文 600 万字符单位，书评最多 10000 条；超大作品仍需分卷工具。只保存用户导出的文件及历史元数据，导出成功清理内存引用；不向七猫接口发送番茄 ID，不导入漫画短剧，不虚构在线接口、不解锁内容或绕过限制。TXT 仅正文，EPUB 选取书评上限，来源完整性未知。当前在线下载仍未实现。
+
+## 已有下载文件交接
+
+参考仓库发布包为独立应用，未公开可嵌入 SDK 或可调用的小说/书评接口文档。新增原生番茄页 UTF-8 TXT 导入、标题规则识别章节、同书 ReviewBatch JSON 追加和共享 EPUB 导出；已有 EPUB 可原样保存（仅核验 OCF 文件头及写入 SHA256，不等于完整规范检查）。原项目是否在 EPUB 中实际内嵌书评未核实；仅保留文件已包含的内容，不虚构评价。20 MiB 输入保护；章节识别为启发式；不删除用户原始文件。在线一键下载仍未完成。本次运行候选构建，不请求完整双来源预发行。

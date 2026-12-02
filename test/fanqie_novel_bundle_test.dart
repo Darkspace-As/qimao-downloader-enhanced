@@ -18,6 +18,22 @@ void main() {
     expect(result.bytes, isNotEmpty);
     expect(result.warnings, isNotEmpty);
   });
+  test('TXT handoff preserves preface and supports same-book reviews', () {
+    final bundle = FanqieNovelBundle.fromTxt('前言\n第一章 原创\n正文一\n第二章 原创\n正文二',
+      id: '123', title: '原创小说', author: '作者');
+    expect(bundle.book.catalog.length, 3);
+    expect(bundle.chapters.values.join('\n'), contains('前言'));
+    expect(bundle.chapters.values.join('\n'), contains('正文二'));
+    final merged = bundle.withReviewFile(jsonEncode({'version': 1, 'reviews': [
+      {'type':'book','source':'fanqie','bookId':'123','id':'r1','body':'原创评价'},
+    ]}));
+    expect(merged.reviews.single.bookId, 'fanqie:123');
+    final result = merged.exportEpub(const DownloadEpubOptions(bookReviews:true), 1, 3);
+    expect(result.bookReviewCount, 1);
+    expect(() => bundle.withReviewFile(jsonEncode({'version':1,'reviews':[
+      {'type':'book','source':'fanqie','bookId':'other','id':'r1','body':'原创评价'},
+    ]})), throwsFormatException);
+  });
   test('reject wrong source, mixed book and invalid chapter range', () {
     expect(() => FanqieNovelBundle.parse(jsonEncode({...data, 'source': 'qimao'})), throwsFormatException);
     expect(() => FanqieNovelBundle.parse(jsonEncode({...data, 'reviews': [

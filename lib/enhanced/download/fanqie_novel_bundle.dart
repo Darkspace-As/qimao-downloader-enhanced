@@ -71,6 +71,61 @@ class FanqieNovelBundle {
     return FanqieNovelBundle._(book, Map.unmodifiable(chapters), List.unmodifiable(reviews));
   }
 
+  /// Import an existing UTF-8 novel export. Keep the original text, including
+  /// any preface; detected chapter boundaries are only a local heuristic.
+  static FanqieNovelBundle fromTxt(String text, {required String id,
+      required String title, required String author}) {
+    if (utf8.encode(text).length > maxBytes || text.contains('\u0000')) {
+      throw const FormatException('TXT 文件无效或过大');
+    }
+    final lines = text.replaceFirst('\uFEFF', '').replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+    final heading = RegExp(r'^[ \t　]*(第[0-9零〇一二三四五六七八九十百千万两]+[章节回卷][^\n]{0,100}|番外[^\n]{0,80})[ \t　]*$');
+    final parts = <Map<String, dynamic>>[];
+    var label = '正文';
+    var body = <String>[];
+    void flush() {
+      final content = body.join('\n');
+      if (content.trim().isNotEmpty) {
+        parts.add({'id': 'local-${parts.length + 1}', 'title': label, 'content': content});
+      }
+      body = [];
+    }
+    for (final line in lines) {
+      if (heading.hasMatch(line)) {
+        flush();
+        label = line.trim();
+      }
+      body.add(line);
+    }
+    flush();
+    return parse(jsonEncode({'version': 1, 'source': 'fanqie', 'bookId': id,
+      'title': title, 'author': author, 'chapters': parts}));
+  }
+
+  /// Import only normalized book reviews of the same source and book.
+  FanqieNovelBundle withReviewFile(String input) {
+    if (utf8.encode(input).length > maxBytes) throw const FormatException('书评文件过大');
+    final data = ReviewBatch.importJson(input);
+    if (data.issues.isNotEmpty || data.reviews.length > 10000) {
+      throw const FormatException('书评 JSON 不完整或超限');
+    }
+    final originalId = book.bookId.substring('fanqie:'.length);
+    final merged = <String, Review>{for (final row in reviews) row.id!: row};
+    for (final row in data.reviews) {
+      if (row.type != ReviewType.book || row.source != 'fanqie' || row.bookId != originalId ||
+          row.id == null || row.id!.isEmpty || row.id!.length > 200 ||
+          (row.body?.length ?? 0) > 20000 || (row.nickname?.length ?? 0) > 500 ||
+          (row.body?.trim().isNotEmpty != true && row.rating == null)) {
+        throw const FormatException('书评必须属于当前番茄书籍 ID');
+      }
+      merged[row.id!] = Review(type: ReviewType.book, id: row.id, source: 'fanqie',
+        bookId: book.bookId, body: row.body, nickname: row.nickname,
+        rating: row.rating, likes: row.likes, time: row.time);
+    }
+    if (merged.length > 10000) throw const FormatException('书评数量超限');
+    return FanqieNovelBundle._(book, chapters, List.unmodifiable(merged.values));
+  }
+
   DownloadEpubResult exportEpub(DownloadEpubOptions defaults, int first, int last) {
     final selected = selectBook(first, last);
     final settings = defaults.toJson();
