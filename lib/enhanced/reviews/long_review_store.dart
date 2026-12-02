@@ -75,7 +75,7 @@ class LongReviewStore {
       var rows=q['rows'] as int,bytes=q['bytes'] as int,inserted=0;
       Future<List<Map<String,Object?>>> existing(String table,List<String> keys,List<String> columns) async {
         if(keys.isEmpty)return [];
-        return tx.query(table,columns:columns,where:'key IN ('+List.filled(keys.length,'?').join(',')+')',whereArgs:keys);
+        return tx.query(table,columns:columns,where:"key IN (${List.filled(keys.length,'?').join(',')})",whereArgs:keys);
       }
       final oldAnchors=(await existing('anchors',anchors.keys.toList(),['key'])).map((v)=>v['key']).toSet();
       final oldRecords={for(final v in await existing('records',candidates.map((v)=>v['key'] as String).toSet().toList(),
@@ -115,8 +115,8 @@ class LongReviewStore {
     });
   }
   Future<int> count(String book, {String? chapter}) async {
-    final rows = await _db.rawQuery('SELECT COUNT(*) AS n FROM records WHERE book=?' + (chapter == null ? '' : ' AND chapter=?'),
-      [book,if (chapter != null) chapter]);
+    final rows = await _db.rawQuery("SELECT COUNT(*) AS n FROM records WHERE book=?${chapter == null ? '' : ' AND chapter=?'}",
+      [book,?chapter]);
     return rows.single['n'] as int;
   }
   Future<List<String>> books({String after = '', int limit = 100}) async {
@@ -126,8 +126,8 @@ class LongReviewStore {
   }
   Future<ArchivedReviewPage> page(String book, {String? chapter, int after = 0, int limit = 100}) async {
     if (limit < 1 || limit > 1000 || after < 0) throw RangeError('page');
-    final rows = await _db.rawQuery('SELECT r.seq,r.payload,a.payload AS anchor_payload FROM records r LEFT JOIN anchors a ON r.anchor=a.key WHERE r.book=? AND r.seq>?' + (chapter == null ? '' : ' AND r.chapter=?') + ' ORDER BY r.seq LIMIT ?',
-      [book,after,if(chapter != null) chapter,limit+1]);
+    final rows = await _db.rawQuery("SELECT r.seq,r.payload,a.payload AS anchor_payload FROM records r LEFT JOIN anchors a ON r.anchor=a.key WHERE r.book=? AND r.seq>?${chapter == null ? '' : ' AND r.chapter=?'} ORDER BY r.seq LIMIT ?",
+      [book,after,?chapter,limit+1]);
     final selected = rows.take(limit).toList();
     final reviews = selected.map((r) {
       final value = jsonDecode(r['payload'] as String) as Map<String,dynamic>;
@@ -169,7 +169,7 @@ class LongReviewStore {
   Future<int> exportJsonl(String book, File target) async {
     if (await target.exists()) throw StateError('目标已存在');
     final temp = await target.parent.createTemp('.review-export-');
-    final pending = File(temp.path + '/reviews.jsonl');
+    final pending = File('${temp.path}/reviews.jsonl');
     final sink = pending.openWrite();
     var closed = false, cursor = 0, count = 0;
     try {
@@ -207,7 +207,7 @@ class LongReviewStore {
     if (await target.exists()) throw StateError('目标已存在');
     final temp = await target.parent.createTemp('.review-backup-');
     try {
-      final pending = File(temp.path + '/archive.sqlite');
+      final pending = File('${temp.path}/archive.sqlite');
       await _db.execute('VACUUM INTO ?', [pending.path]);
       if(!await pending.exists() || await pending.length()<100) throw StateError('SQLite 导出文件不可用');
       if (await target.exists()) throw StateError('目标已存在');

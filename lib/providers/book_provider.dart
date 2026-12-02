@@ -315,7 +315,9 @@ final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provi
         return client.fetchBook(id, nextId: cursor, sort: defaults.sort == ReviewSort.hot ? '0' : '1');
       });
       if (!await ref.read(reviewConsentProvider.future) || ref.read(downloadProvider).isDownloading ||
-          ref.read(bookProvider).book?.bookId != id) return;
+          ref.read(bookProvider).book?.bookId != id) {
+        return;
+      }
       final provider = ref.read(qimaoReviewSessionsProvider.notifier);
       final entries = Map<String, QimaoReviewSession>.of(provider.state);
       entries[id] = (entries[id] ?? const QimaoReviewSession()).withBook(data);

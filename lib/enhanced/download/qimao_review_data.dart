@@ -172,7 +172,7 @@ class QimaoReviewImport {
         nickname: nickname, body: body, anchor: anchor,
         likes: BookEvaluation._count(row['like_count']),
         rating: rating != null && rating >= 1 && rating <= 3 ? rating.toDouble() : null);
-      if (ratingOnly) { onRatingOnly!(review); } else { result.add(review); }
+      if (ratingOnly) { onRatingOnly(review); } else { result.add(review); }
       // comment_time is a display string. last_reply_time is not creation time.
     }
     return List.unmodifiable(result);

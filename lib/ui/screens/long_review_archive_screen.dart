@@ -52,7 +52,7 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
     final page=await s.page(book,chapter:chapter,after:more?_next!:0,limit:100);
     _loadedBook=book;_loadedChapter=chapter;_rows=page.rows;_next=page.next;
     _count=await s.count(book,chapter:chapter);
-    _message='本次显示 '+_rows.length.toString()+' 条；当前范围共 $_count 条。下一页替换当前页，不累积到内存。';
+    _message='本次显示 ${_rows.length} 条；当前范围共 $_count 条。下一页替换当前页，不累积到内存。';
   }
   Future<Directory> _output() async {
     final root=await getApplicationDocumentsDirectory();
@@ -78,16 +78,16 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
     final name=safeBookFileName(book,'archive');
     final path=await unusedBookPath(p.join(dir.path,'$name-reviews.jsonl'));
     final count=await s.exportJsonl(book,File(path));
-    await _finishBook(s,book,'已导出 $count 条至 文件 App / 评论资料库：'+p.basename(path));
+    await _finishBook(s,book,'已导出 $count 条至 文件 App / 评论资料库：${p.basename(path)}');
   }
   Future<void> _backup(LongReviewStore s) async {
     if(!await _confirm('导出完整 SQLite 文件','保存所有临时书籍评论和历史版本。文件成功生成后清空此独立工作区。请自行保管导出的文件。'))return;
     final dir=await _output(),path=await unusedBookPath(p.join(dir.path,'reviews-archive.sqlite'));
     await s.backup(File(path));
     _rows=[];_next=null;_count=0;
-    final saved='已保存 SQLite 至 文件 App / 评论资料库：'+p.basename(path);
-    try { await s.clearWorkspace(); _books=[];_message=saved+'；临时工作区已清理'; }
-    catch (_) { _message=saved+'；临时工作区清理未完成'; }
+    final saved='已保存 SQLite 至 文件 App / 评论资料库：${p.basename(path)}';
+    try { await s.clearWorkspace(); _books=[];_message='$saved；临时工作区已清理'; }
+    catch (_) { _message='$saved；临时工作区清理未完成'; }
   }
   Future<void> _epub(LongReviewStore s) async {
     final book=_id();
@@ -100,10 +100,10 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
     final dir=await _output(),name=safeBookFileName(reader.book.title,book);
     final target=await unusedBookPath(p.join(dir.path,'$name-完整评论分卷'));
     final n=await LongReviewExport.export(s,reader,Directory(target),onProgress:_progress);
-    final saved='已导出 $n 卷及清单至 文件 App / 评论资料库：'+p.basename(target);
+    final saved='已导出 $n 卷及清单至 文件 App / 评论资料库：${p.basename(target)}';
     final report=jsonDecode(await File(p.join(target,'manifest.json')).readAsString()) as Map;
     if(report['outsideCatalogRows'] != 0) {
-      _message=saved+'；仍有目录外评论未写入，保留临时数据，请另存 JSONL 或 SQLite';
+      _message='$saved；仍有目录外评论未写入，保留临时数据，请另存 JSONL 或 SQLite';
       return;
     }
     await _finishBook(s,book,saved);
@@ -116,8 +116,8 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
       await s.deleteBook(book);
       await s.compact();
       _books=await s.books();
-      _message=saved+'；本书临时评论已清理';
-    } catch (_) { _message=saved+'；临时评论清理未完成'; }
+      _message='$saved；本书临时评论已清理';
+    } catch (_) { _message='$saved；临时评论清理未完成'; }
   }
   Future<void> _delete(LongReviewStore s) async {
     final book=_id();
@@ -149,7 +149,7 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
       Expanded(flex: 3,child:ListView.builder(itemCount:_rows.length,itemBuilder:(context,i){
         final row=_rows[i];
         return ListTile(title:Text(row.nickname??'匿名'),subtitle:Text(
-          [if(row.chapterId!=null)'章节 '+row.chapterId!,if(row.rating!=null)row.evaluationLabel,
+          [if(row.chapterId!=null)'章节 ${row.chapterId!}',if(row.rating!=null)row.evaluationLabel,
             row.isRatingOnly?'仅评分（无文字正文）':row.body??''].join('\n'),maxLines:6,overflow:TextOverflow.ellipsis));
       })),
     ]));

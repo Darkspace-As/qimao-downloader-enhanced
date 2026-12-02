@@ -26,7 +26,9 @@ class EpubSnapshotReader {
       } else {
         final file = File(p.join(_root!.path,'chapter-$i.txt'));
         if (await FileSystemEntity.type(file.path,followLinks:false)!=FileSystemEntityType.file ||
-            await file.length()>EpubSourceSnapshot.maxChapterBytes) throw StateError('章节快照缺失或超限');
+            await file.length()>EpubSourceSnapshot.maxChapterBytes) {
+          throw StateError('章节快照缺失或超限');
+        }
         final content = await file.readAsBytes();
         if (sha256.convert(content).toString()!=_hashes[i]) throw StateError('章节快照校验失败');
         text = utf8.decode(content);
@@ -108,7 +110,9 @@ class EpubSourceSnapshot {
   static Future<EpubSnapshotReader> open(String epubPath) async {
     final source=File(epubPath);
     if(await FileSystemEntity.type(epubPath,followLinks:false)!=FileSystemEntityType.file ||
-        await source.length()>2*1024*1024*1024) throw StateError('原 EPUB 不可用或超出 2 GiB 安全限制');
+        await source.length()>2*1024*1024*1024) {
+      throw StateError('原 EPUB 不可用或超出 2 GiB 安全限制');
+    }
     final digest=(await sha256.bind(source.openRead()).first).toString();
     final root=await _root();
     if(root==null) throw StateError('本地正文快照目录不可用');

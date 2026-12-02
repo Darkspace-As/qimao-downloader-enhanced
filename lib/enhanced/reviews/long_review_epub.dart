@@ -24,7 +24,7 @@ class LongReviewExport {
   }
   static String _start(String title)=>'<?xml version="1.0" encoding="UTF-8"?>'
     '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh-CN">'
-    '<head><title>'+_escape(title)+'</title><link rel="stylesheet" href="style.css" type="text/css"/></head><body>';
+    '<head><title>${_escape(title)}</title><link rel="stylesheet" href="style.css" type="text/css"/></head><body>';
   static const _end='</body></html>';
   static Review _decode(Map<String,Object?> row) {
     final value=jsonDecode(row['payload'] as String) as Map<String,dynamic>;
@@ -67,7 +67,7 @@ class LongReviewExport {
     var cursor=0;
     while(true) {
       final where=unanchored?' AND r.anchor IS NULL':anchor==null?'':' AND r.anchor=?';
-      final rows=await db.rawQuery('SELECT r.seq,r.payload,a.payload AS anchor_payload FROM records r LEFT JOIN anchors a ON r.anchor=a.key WHERE r.book=? AND r.chapter=? AND r.seq>?'+where+' ORDER BY r.seq LIMIT 250',
+      final rows=await db.rawQuery('SELECT r.seq,r.payload,a.payload AS anchor_payload FROM records r LEFT JOIN anchors a ON r.anchor=a.key WHERE r.book=? AND r.chapter=? AND r.seq>?$where ORDER BY r.seq LIMIT 250',
         [book,chapter,cursor,if(anchor!=null && !unanchored) anchor]);
       if(rows.isEmpty) break;
       for(final row in rows) { cursor=row['seq'] as int; yield row; }
@@ -75,13 +75,13 @@ class LongReviewExport {
   }
   static String _article(Review row,int serial,int? paragraph) {
     final back=paragraph==null?'':'<p><a href="#p-$paragraph">返回正文</a></p>';
-    final body=row.body==null?'': '<p>'+_escape(row.body!)+'</p>';
-    final meta=[if(row.nickname!=null) '昵称：'+row.nickname!,if(row.likes!=null) '点赞：'+row.likes!.toString(),
-      if(row.rating!=null) row.isRatingOnly?row.evaluationLabel:'评分：'+row.rating!.toString(),if(row.isRatingOnly) '仅评分（无文字正文）'].map(_escape).join('　');
+    final body=row.body==null?'': '<p>${_escape(row.body!)}</p>';
+    final meta=[if(row.nickname!=null) '昵称：${row.nickname!}',if(row.likes!=null) '点赞：${row.likes!}',
+      if(row.rating!=null) row.isRatingOnly?row.evaluationLabel:'评分：${row.rating!}',if(row.isRatingOnly) '仅评分（无文字正文）'].map(_escape).join('　');
     return '<article id="note-$serial"><p class="meta">$meta</p>$body$back</article>';
   }
   static Stream<List<int>> _bookReviews(DatabaseExecutor db,String book,void Function() counted) async* {
-    yield utf8.encode(_start('书籍评价')+'<h1>书籍评价（本地存档）</h1>');
+    yield utf8.encode("${_start('书籍评价')}<h1>书籍评价（本地存档）</h1>");
     var serial=0;
     await for(final raw in _records(db,book,'')) {
       yield utf8.encode(_article(_decode(raw),++serial,null)); counted();
@@ -123,10 +123,10 @@ class LongReviewExport {
         else { groups.putIfAbsent(index,()=>[]).add(key); counts.update(index,(n)=>n+(raw['n'] as int),ifAbsent:()=>raw['n'] as int); }
       }
     }
-    yield utf8.encode(_start(title)+'<h1>'+_escape(title)+'</h1>');
+    yield utf8.encode('${_start(title)}<h1>${_escape(title)}</h1>');
     for(var i=0;i<paragraphs.length;i++) {
-      final link=groups.containsKey(i)?' <a epub:type="noteref" href="#group-$i">[段评 '+counts[i].toString()+']</a>':'';
-      yield utf8.encode('<p id="p-$i">'+_escape(paragraphs[i])+link+'</p>');
+      final link=groups.containsKey(i)?' <a epub:type="noteref" href="#group-$i">[段评 ${counts[i]}]</a>':'';
+      yield utf8.encode('<p id="p-$i">${_escape(paragraphs[i])}$link</p>');
     }
     var serial=0;
     for(final entry in groups.entries) {
@@ -169,8 +169,8 @@ class LongReviewExport {
         var written=0;
         for(var i=0;i<plans.length;i++) {
           final volume=plans[i], number=i+1;
-          onProgress?.call('正在导出第 $number 卷 / '+plans.length.toString());
-          final filename='volume-'+number.toString().padLeft(4,'0')+'.epub';
+          onProgress?.call('正在导出第 $number 卷 / ${plans.length}');
+          final filename="volume-${number.toString().padLeft(4,'0')}.epub";
           final file=File(p.join(pending.path,filename));
           final out=await file.open(mode:FileMode.write);
           var actual=0,unlocated=0;
@@ -194,16 +194,16 @@ class LongReviewExport {
                 final id='chapter-$j';
                 manifest.write('<item id="$id" href="$id.xhtml" media-type="application/xhtml+xml"/>');
                 spine.write('<itemref idref="$id"/>');
-                nav.write('<li><a href="$id.xhtml">'+_escape(chapter.title)+'</a></li>');
+                nav.write('<li><a href="$id.xhtml">${_escape(chapter.title)}</a></li>');
                 await zip.entry('EPUB/$id.xhtml',_chapter(db,reader.book.bookId,chapter.id,chapter.title,
                   snapshot.chapters[chapter.id]!, (located){actual++; if(!located) unlocated++;}));
               }
             }
-            final title=reader.book.title+' · 第 $number 卷（完整本地评价）';
-            await zip.text('EPUB/nav.xhtml',_start(title)+'<nav epub:type="toc" id="toc"><h1>目录</h1><ol>'+nav.toString()+'</ol></nav>'+_end);
-            final identifier=sha256.convert(utf8.encode(reader.book.bookId+'-local-volume-$number')).toString();
-            final modified=DateTime.now().toUtc().toIso8601String().split('.').first+'Z';
-            await zip.text('EPUB/package.opf','<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" unique-identifier="uid" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">urn:sha256:$identifier</dc:identifier><dc:title>'+_escape(title)+'</dc:title><dc:creator>'+_escape(reader.book.author)+'</dc:creator><dc:language>zh-CN</dc:language><meta property="dcterms:modified">$modified</meta></metadata><manifest>'+manifest.toString()+'</manifest><spine>'+spine.toString()+'</spine></package>');
+            final title='${reader.book.title} · 第 $number 卷（完整本地评价）';
+            await zip.text('EPUB/nav.xhtml','${_start(title)}<nav epub:type="toc" id="toc"><h1>目录</h1><ol>$nav</ol></nav>$_end');
+            final identifier=sha256.convert(utf8.encode('${reader.book.bookId}-local-volume-$number')).toString();
+            final modified="${DateTime.now().toUtc().toIso8601String().split('.').first}Z";
+            await zip.text('EPUB/package.opf','<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" unique-identifier="uid" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">urn:sha256:$identifier</dc:identifier><dc:title>${_escape(title)}</dc:title><dc:creator>${_escape(reader.book.author)}</dc:creator><dc:language>zh-CN</dc:language><meta property="dcterms:modified">$modified</meta></metadata><manifest>$manifest</manifest><spine>$spine</spine></package>');
             if(actual!=volume.rows) throw StateError('分卷实际记录计数不一致');
             await zip.finish();
           } finally { await out.close(); }

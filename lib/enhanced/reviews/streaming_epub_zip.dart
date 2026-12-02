@@ -20,7 +20,9 @@ class StreamingEpubZip {
   Future<void> text(String name,String value)=>entry(name,Stream.value(utf8.encode(value)));
   Future<void> entry(String name,Stream<List<int>> chunks) async {
     if(_finished || _names.length>=65534 || !_names.add(name) || name.startsWith('/') ||
-        name.split('/').contains('..') || (_names.length==1 && name!='mimetype')) throw StateError('Invalid EPUB entry');
+        name.split('/').contains('..') || (_names.length==1 && name!='mimetype')) {
+      throw StateError('Invalid EPUB entry');
+    }
     final encoded=utf8.encode(name);
     final offset=await _file.position();
     if(encoded.length>65535 || offset>=0xffffffff) throw StateError('ZIP32 capacity');

@@ -7,8 +7,8 @@ void main() {
   test('deduplication, pagination, anchor reuse, JSONL roundtrip, deletion', () async {
     sqfliteFfiInit();
     final dir = await Directory.systemTemp.createTemp('long-review-test');
-    final a = await LongReviewStore.open(databaseFactoryFfi,dir.path + '/a.sqlite');
-    final b = await LongReviewStore.open(databaseFactoryFfi,dir.path + '/b.sqlite');
+    final a = await LongReviewStore.open(databaseFactoryFfi,'${dir.path}/a.sqlite');
+    final b = await LongReviewStore.open(databaseFactoryFfi,'${dir.path}/b.sqlite');
     addTearDown(() async { await a.close(); await b.close(); await dir.delete(recursive:true); });
     final anchor = ReviewAnchor(index:0,text:'原创段落');
     Review make(int i) => Review(type:ReviewType.paragraph,bookId:'book',chapterId:'c1',id:'$i',body:'原创$i',anchor:anchor);
@@ -17,7 +17,7 @@ void main() {
     final first = await a.page('book',limit:250);
     expect(first.rows.length,250);
     expect((await a.page('book',after:first.next!,limit:250)).rows.first.id,'250');
-    final file = File(dir.path + '/export.jsonl');
+    final file = File('${dir.path}/export.jsonl');
     expect(await a.exportJsonl('book',file),501);
     expect(await b.importJsonl(file,'book'),501);
     expect((await b.page('book',chapter:'c1')).rows.first.anchor!.hash,anchor.hash);
