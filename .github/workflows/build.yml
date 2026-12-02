@@ -45,6 +45,8 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze
       - run: flutter test
+      - name: Validate 10000 synthetic reviews through actual Dart archive and EPUB pipeline
+        run: flutter test test/long_review_scale_test.dart --dart-define=LONG_REVIEW_SCALE=10000
       - run: |
           python3 tool/test_check_epub.py
           python3 tool/test_fetch_qimao_reviews.py
@@ -280,12 +282,12 @@ jobs:
         with:
           name: linux-build-arm64
           path: build/linux/arm64/release/bundle/ # Arm64 的输出路径
-  # Explicitly requested RC10 push or manual release on main; ordinary commits never publish.
+  # Explicitly requested RC11 push or manual release on main; ordinary commits never publish.
   publish_prerelease:
     name: Publish requested unsigned iOS prerelease
     needs: [validation, build_ios]
     if: >-
-      ${{ github.ref == 'refs/heads/main' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' && ((github.event_name == 'workflow_dispatch' && inputs.prerelease_tag != '') || (github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.10')) }}
+      ${{ github.ref == 'refs/heads/main' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' && ((github.event_name == 'workflow_dispatch' && inputs.prerelease_tag != '') || (github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.11')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -300,7 +302,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.sha }}
-          RELEASE_TAG: ${{ github.event_name == 'push' && 'v3.0.0-rc.10' || inputs.prerelease_tag }}
+          RELEASE_TAG: ${{ github.event_name == 'push' && 'v3.0.0-rc.11' || inputs.prerelease_tag }}
         run: |
           set -eu
           tag="$RELEASE_TAG"
@@ -334,11 +336,11 @@ jobs:
 
           本候选从 main 的确切提交构建，已通过静态分析、Flutter 测试、EPUBCheck 和 IPA 文件完整性校验。详见项目开发日志与附件 manifest.json。
 
-          RC8：评论分页与局部异常兼容、本地诊断日志、检查点暂停与恢复、原文快照补评、实际 EPUB 链接审计及任务统计。iOS HTTPS 正文文件由后台 URLSession 传输；评论与 EPUB 处理仍受系统执行时间限制。不保证被强制结束进程后恢复。真实来源、完整段评覆盖及后台真机行为尚未验收。
+          RC11：接入折叠书评来源；真实纯评分补足收录数量，保留原始评价等级；章节级缓存、跨章节采集、分阶段请求统计。
 
-          RC9 真机反馈热修复：iOS 后台模块自行创建原生临时工作目录，完成后复制到 Dart 任务目录；仅在传输开始前目录或桥接不可用时回退普通下载。新增分页结构脱敏诊断；当前真实书评接口只返回 5 条且无已验证续页游标，不能保证取得 20 条。
+          评论临时处理区支持 SQLite、JSONL、按章节快照、离线流式分卷 EPUB。原生完整任务写入并校验后释放评论缓存，不自动长期归档；部分完成保留短期断点，可手动结束清理。独立完整评论分卷仅使用已有本地数据，不代表在线来源全量采集。
 
-          RC10：主题显示、工具与诊断二级菜单；评论去编号、昵称与点赞同行；气泡局部异常隔离、终止页缓存与继续采集快捷入口。书评续页与段评覆盖率尚待真机验证。
+          发行门禁新增 10000 条原创数据 Dart 工程规模测试。400 万条 Python/SQLite 参考基准不是 iOS 真机验收，百万级 Dart 实测及真实来源覆盖仍待验证。
 
           IPA 未签名，需要合法签名安装。设备兼容性及真实在线评论来源仍需独立验收。
           EOF
