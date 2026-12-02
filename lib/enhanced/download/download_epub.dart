@@ -209,7 +209,9 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   final rows = ReviewExporter.select(reviews.reviews, bookId: book.bookId, sort: options.sort);
   final selected = <Review>[];
   if (options.bookReviews) {
-    selected.addAll(rows.where((r) => r.type == ReviewType.book).take(options.bookReviewLimit));
+    final bookRows = rows.where((r) => r.type == ReviewType.book);
+    selected.addAll([...bookRows.where((r) => !r.isRatingOnly),
+      ...bookRows.where((r) => r.isRatingOnly)].take(options.bookReviewLimit));
   }
   if (options.paragraphReviews) {
     final paragraphs = <String, List<String>>{};

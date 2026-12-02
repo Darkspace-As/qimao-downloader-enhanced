@@ -34,6 +34,16 @@ class ReviewTests(unittest.TestCase):
         self.assertTrue(status['complete'])
         self.assertEqual(status['fetched'], 2)
 
+    def test_rating_only_fills_remaining_evaluation_slots(self):
+        client = RecordedClient([
+            {'list': [{'comment_id': '1', 'content': '原创正文'}], 'fold_data': {'is_have': '1'}},
+            {'comment_list': [{'comment_id': str(i), 'content': '', 'eval_rating': 1} for i in range(2, 8)]},
+        ])
+        root, status = book_reviews(client, '123', 2, '1', '1', evaluation_limit=4)
+        self.assertEqual(len(root['data']['list']), 4)
+        self.assertEqual(status['written_retained'], 1)
+        self.assertEqual(status['rating_only_retained'], 3)
+
     def test_folded_pages_find_text_after_rating_only_page(self):
         client = RecordedClient([
             {'list': [{'comment_id': '1', 'content': '原创普通书评'}],

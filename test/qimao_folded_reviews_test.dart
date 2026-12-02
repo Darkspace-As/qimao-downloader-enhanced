@@ -40,12 +40,38 @@ Map<String, dynamic> textPage() => {'data': {
 }};
 
 void main() {
+  test('six written reviews plus fourteen real votes fill twenty slots and export', () async {
+    final normal = normalPage();
+    final folded = {'data': {'comment_list': [
+      {'comment_id': '6', 'content': '原创折叠短评', 'eval_rating': 2},
+      for (var i = 0; i < 30; i++) {'comment_id': 'vote-$i', 'content': '', 'eval_rating': i % 3 + 1, 'like_count': 0},
+    ]}};
+    final adapter = PagesAdapter([normal, folded]);
+    final client = QimaoReviewClient(transport: Dio()..httpClientAdapter = adapter);
+    final book = Book(bookId: '123', title: '原创', author: '测试', intro: '',
+      wordsNum: 1, tags: '', imgUrl: '', catalog: [BookChapter(id: 'c1', title: '第一章', sort: 1)]);
+    const setting = DownloadEpubOptions(authorizedOnlineReviews: true, bookReviewLimit: 20, paragraphReviews: false);
+    final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
+      bookPage: (id, cursor, _) => client.fetchBook(id, nextId: cursor),
+      bubbles: (_, _, _) async => throw StateError('unexpected'),
+      paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected'));
+    final data = await collector.collect(book, {'c1': '原创正文'}, setting, null);
+    expect(data.bookComplete, isTrue);
+    expect(data.reviews.length, 20);
+    expect(data.reviews.where((r) => r.isRatingOnly).length, 14);
+    expect(data.reviews.take(6).every((r) => !r.isRatingOnly), isTrue);
+    expect(data.reviews.where((r) => r.isRatingOnly).every((r) => r.body == null), isTrue);
+    final result = buildDownloadEpub(book, {'c1': '原创正文'}, options: setting, reviews: data);
+    expect(result.bookReviewCount, 20);
+  });
+
   test('verified folded terminal page completes six texts below requested twenty', () async {
     final adapter = PagesAdapter([normalPage(), votesPage(), textPage()]);
     final client = QimaoReviewClient(transport: Dio()..httpClientAdapter = adapter);
     final (preview, warning) = await QimaoReviewImport.loadBookPreview('123', 20,
       (cursor) => client.fetchBook('123', nextId: cursor), interval: Duration.zero);
-    expect(preview.reviews.length, 6);
+    expect(preview.reviews.length, 7);
+    expect(preview.reviews.where((r) => r.isRatingOnly).length, 1);
     expect(preview.sourceExhausted, isTrue);
     expect(warning, isNull);
     final adapter2 = PagesAdapter([normalPage(), votesPage(), textPage()]);
@@ -60,7 +86,8 @@ void main() {
       wordsNum: 1, tags: '', imgUrl: '', catalog: []);
     final result = await collector.collect(book, {}, const DownloadEpubOptions(
       authorizedOnlineReviews: true, bookReviewLimit: 20, paragraphReviews: false), null);
-    expect(result.reviews.length, 6);
+    expect(result.reviews.length, 7);
+    expect(result.reviews.last.isRatingOnly, isTrue);
     expect(result.bookComplete, isTrue);
     expect(events.last['bookCompletion'], 'source');
   });
@@ -86,7 +113,7 @@ void main() {
     expect(adapter.requests.length, 2);
     final third = await make().collect(book, {}, options, null);
     expect(third.bookComplete, isTrue);
-    expect(third.reviews.length, 6);
+    expect(third.reviews.length, 7);
     expect(adapter.requests.length, 3);
   });
 
@@ -137,7 +164,7 @@ void main() {
     final book = Book(bookId: '123', title: '原创测试', author: '测试', intro: '',
       wordsNum: 10, tags: '', imgUrl: '', catalog: []);
     const options = DownloadEpubOptions(authorizedOnlineReviews: true,
-      paragraphReviews: false, bookReviewLimit: 6, allowWithoutReviews: true);
+      paragraphReviews: false, bookReviewLimit: 7, allowWithoutReviews: true);
     final adapter = PagesAdapter([normalPage(), votesPage(), textPage()]);
     final client = QimaoReviewClient(transport: Dio()..httpClientAdapter = adapter);
     QimaoReviewCollector collector(int budget) => QimaoReviewCollector(
@@ -146,12 +173,12 @@ void main() {
       bubbles: (_, _, _) async => throw StateError('unexpected bubbles'),
       paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected paragraphs'));
     final first = await collector(2).collect(book, {}, options, null);
-    expect(first.reviews.length, 5);
+    expect(first.reviews.length, 6);
     expect(first.bookComplete, isFalse);
     expect(adapter.requests.length, 2);
     final resumed = await collector(2).collect(book, {}, options, null);
     expect(adapter.requests.length, 3);
-    expect(resumed.reviews.length, 6);
+    expect(resumed.reviews.length, 7);
     expect(resumed.bookComplete, isTrue);
     expect(resumed.reviews.any((r) => r.id == 'stale'), isFalse);
   });

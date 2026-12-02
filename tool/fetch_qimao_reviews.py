@@ -107,8 +107,8 @@ def next_cursor(data, seen):
     return value
 
 
-def book_reviews(client, book_id, pages, tag, sort, short_max=None):
-    rows, seen, record_ids = [], set(), set()
+def book_reviews(client, book_id, pages, tag, sort, short_max=None, evaluation_limit=None):
+    rows, votes, seen, record_ids = [], [], set(), set()
     cursor, source = None, 'normal'
     summary = {}
     rating_only = 0
@@ -138,6 +138,8 @@ def book_reviews(client, book_id, pages, tag, sort, short_max=None):
                 if integer(row.get('eval_rating')) not in (1, 2, 3):
                     raise ValueError('空正文记录缺少有效评价等级')
                 rating_only += 1
+                if evaluation_limit is not None and len(votes) < evaluation_limit:
+                    votes.append(row)
                 continue
             rows.append(row)
         cursor = next_cursor(data, seen)
@@ -154,10 +156,15 @@ def book_reviews(client, book_id, pages, tag, sort, short_max=None):
         # Folded records have no words_num; use actual Unicode text length.
         rows = [row for row in rows if (integer(row.get('words_num'))
                 if integer(row.get('words_num')) is not None else len(row['content'].strip())) <= short_max]
+    written = len(rows)
+    if evaluation_limit is not None:
+        rows = (rows + votes)[:evaluation_limit]
     # A merged import is not a raw endpoint page. Keep routing in capture only.
     return {'data': {**summary, 'list': rows, 'next_id': ''}}, {
         'pages': page + 1, 'source_pages': source_pages, 'fetched': fetched,
-        'retained': len(rows), 'rating_only': rating_only, 'records': len(record_ids),
+        'retained': len(rows), 'written_retained': min(written, len(rows)),
+        'rating_only_retained': sum(not row['content'].strip() for row in rows),
+        'rating_only': rating_only, 'records': len(record_ids),
         'next_source': None if complete else source, 'next_id': cursor,
         'complete': complete, 'short_max_words': short_max,
     }
@@ -261,7 +268,7 @@ def review(row, book_id, paragraph=None):
     user = row.get('user_info') or {}
     rating = integer(row.get('eval_rating'))
     result = {'type': 'paragraph' if paragraph else 'book', 'id': str(row['comment_id']),
-              'source': 'qimao-online', 'bookId': book_id, 'body': row['content'],
+              'source': 'qimao-online', 'bookId': book_id, 'body': row['content'] or None,
               'nickname': row.get('nickname') or user.get('nickname'),
               'likes': integer(row.get('like_count')),
               'rating': rating if rating in (1, 2, 3) else None, 'time': None}
@@ -294,6 +301,7 @@ def main():
     parser.add_argument('--tag', choices=['1', '3', '4', '5', '6'], default='1')
     parser.add_argument('--sort', choices=['latest', 'hot'], default='latest')
     parser.add_argument('--short-max-words', type=int)
+    parser.add_argument('--evaluation-limit', type=int, choices=range(1, 101), help='文字优先，真实无文字评分补齐至总收录上限')
     parser.add_argument('--chapter', help='章节 ID，或 first 代表目录第一章')
     parser.add_argument('--chapter-text', type=Path)
     parser.add_argument('--paragraphs', type=int, choices=range(1, 21), default=1)
@@ -318,7 +326,7 @@ def main():
     reviews = []
     try:
         root, status = book_reviews(client, args.book_id, args.book_pages, args.tag,
-                                    '1' if args.sort == 'latest' else '0', args.short_max_words)
+                                    '1' if args.sort == 'latest' else '0', args.short_max_words, args.evaluation_limit)
         bundle['bookResponse'] = root
         bundle['capture']['book'] = status
         reviews.extend(review(row, args.book_id) for row in root['data']['list'])
@@ -345,9 +353,10 @@ def main():
     if args.reviews_output:
         write_json(args.reviews_output, {'version': 1, 'reviews': reviews})
     for row in reviews:
-        print(f"[{row['type']}] {row.get('nickname') or '匿名'}：{row['body']}")
+        label = row['body'] if row['body'] is not None else f"仅评分（来源等级 {row['rating']}）"
+        print(f"[{row['type']}] {row.get('nickname') or '匿名'}：{label}")
     book_status = bundle['capture'].get('book', {})
-    print(f"书评正文 {book_status.get('retained', 0)} 条；无文字评分 {book_status.get('rating_only', 0)} 条；"
+    print(f"书评正文 {book_status.get('written_retained', 0)} 条；收录无文字评分 {book_status.get('rating_only_retained', 0)} 条；来源无文字评分 {book_status.get('rating_only', 0)} 条；"
           f"列表状态：{'已读完' if book_status.get('complete') else '未读完（请求页数上限或错误）'}", file=sys.stderr)
     print(f'已保存 {len(reviews)} 条评论到 {args.output}', file=sys.stderr)
     return 1 if 'error' in bundle['capture'] else 0

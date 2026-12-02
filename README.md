@@ -318,3 +318,5 @@ README 聚焦用户使用与项目现状，详细历史保留在 docs 中。
 [问题反馈](https://github.com/Darkspace-As/qimao-downloader-enhanced/issues) · [历史版本](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases) · [项目文档](docs/README.md)
 
 </div>
+
+> RC11 后续源码：书评总收录上限包括文字书评和真实无文字评分，优先保留已核验文字，再用独立来源记录补足；不伪造正文。来源等级 1/2/3 暂按原值显示，待核实名称映射。仍不保证扫描范围外没有其他文字。该改动尚未构建或实机验证。

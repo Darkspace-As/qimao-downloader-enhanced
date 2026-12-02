@@ -143,6 +143,8 @@ class QimaoReviewCollector {
     final cached = _cache[key];
     if (cached != null && DateTime.now().difference(cached.$1) < cacheTtl) {
       onMetrics?.call({'reviewPhase': 'cached', 'bookCollected': cached.$2.reviews.where((r) => r.chapterId == null).length, 'paragraphCollected': cached.$2.reviews.where((r) => r.chapterId != null).length, 'requests': 0, 'requestLimit': maxRequests, 'bookComplete': cached.$2.bookComplete, 'paragraphComplete': cached.$2.paragraphComplete,
+        'bookRatingsCollected': cached.$2.reviews.where((r) => r.isRatingOnly).length,
+        'bookTextCollected': cached.$2.reviews.where((r) => r.chapterId == null && !r.isRatingOnly).length,
         'bookCompletion': !options.bookReviews ? 'disabled' : cached.$2.reviews.where((r) => r.chapterId == null).length >= options.bookReviewLimit ? 'target' : 'source',
         'checkedChapters': options.paragraphReviews ? book.catalog.length : 0, 'fullyCoveredChapters': options.paragraphReviews ? book.catalog.length : 0,
         'coveredChapters': cached.$2.reviews.map((r) => r.chapterId).whereType<String>().toSet().length});
@@ -155,7 +157,8 @@ class QimaoReviewCollector {
     var reusedPages = 0, bookCacheHits = 0, bubbleCacheHits = 0, paragraphCacheHits = 0;
     var checkpointFailed = false;
     var bookIssue = false;
-    var bookRatingOnlyRows = 0;
+    var bookRatingOnlyRows = 0, bookRatingsWritten = 0;
+    var ratingCandidates = <Review>[];
     var bookSourceExhausted = false;
     var bookCompletion = options.bookReviews ? 'partial' : 'disabled';
     var bookRequests = 0, bubbleRequests = 0, paragraphRequests = 0;
@@ -192,7 +195,8 @@ class QimaoReviewCollector {
         'requests': requests, 'requestLimit': maxRequests, 'reusedPages': reusedPages,
         'unresolved': unresolvedCount, 'malformed': malformedCount,
         'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete,
-        'bookRatingOnlyRows': bookRatingOnlyRows,
+        'bookRatingOnlyRows': bookRatingOnlyRows, 'bookRatingsCollected': bookRatingsWritten,
+        'bookTextCollected': bookRows - bookRatingsWritten,
         'checkpointFailed': checkpointFailed, 'paused': _pauseRequested,
         'elapsedMs': clock.elapsedMilliseconds, 'bookStopReason': bookStopReason, 'stopReason': stopReason});
     }
@@ -340,6 +344,7 @@ class QimaoReviewCollector {
             (parsed.nextId == null || !bookCursors.contains(parsed.nextId)), allowNetwork: allowNetwork);
         bookSourceExhausted = parsed.sourceExhausted;
         bookRatingOnlyRows += parsed.ratingOnlyRows;
+        ratingCandidates = QimaoReviewImport.mergePages([...ratingCandidates, ...parsed.ratingOnlyReviews], limit: options.bookReviewLimit);
         if (parsed.cursorInvalid) {
           bookStopReason = '来源书评分页游标格式异常';
         } else if (parsed.nextId == null) {
@@ -352,12 +357,20 @@ class QimaoReviewCollector {
         return (parsed.reviews, parsed.nextId);
       }, retain: options.bookReviews, expectedCount: () => evaluation.commentCount,
         terminalComplete: () => bookSourceExhausted && !bookIssue);
-      bookComplete = !options.bookReviews || (complete && !bookIssue);
+      if (options.bookReviews) {
+        final existing = rows.where((r) => r.chapterId == null).toList();
+        final chosen = QimaoReviewImport.selectBookEvaluations([...existing, ...ratingCandidates], limit: options.bookReviewLimit);
+        rows.removeWhere((r) => r.chapterId == null);
+        rows.addAll(chosen);
+        bookRows = chosen.length;
+        bookRatingsWritten = chosen.where((r) => r.isRatingOnly).length;
+      }
+      bookComplete = !options.bookReviews || (!bookIssue && (complete || bookRows >= options.bookReviewLimit));
       bookCompletion = !options.bookReviews ? 'disabled' : !bookComplete ? 'partial' : bookRows >= options.bookReviewLimit ? 'target' : 'source';
       if (!bookComplete) {
         bookStopReason = scopeStopReason ?? bookStopReason ?? '书评未达到本次收录上限';
         note(bookStopReason!);
-        if (bookRatingOnlyRows > 0) note('已跳过 $bookRatingOnlyRows 条无文字评分；评价总数不等于文字书评数');
+        if (bookRatingOnlyRows > 0 && bookRatingsWritten == 0) note('来源含无文字评分，文字优先收录');
       } else { bookStopReason = null; }
       if (evaluation.score == null || (evaluation.peopleCount == null && evaluation.peopleCountDisplay == null)) {
         note('评分或评价人数未返回');
@@ -510,7 +523,7 @@ class QimaoReviewCollector {
     if (firstFormatIssue != null) note('首次解析异常：$firstFormatIssue');
     if (options.paragraphReviews && !paragraphComplete) note('已核验 $checkedChapters/${book.catalog.length} 章气泡；未保证全量段评');
     ReviewDiagnostics.record('collect.end', {'bookId': book.bookId, 'requests': requests, 'elapsedMs': clock.elapsedMilliseconds, 'checked': checkedChapters, 'attemptedParagraphScopes': attemptedParagraphScopes, 'completedParagraphScopes': completedParagraphScopes, 'bookRows': rows.where((r) => r.chapterId == null).length, 'paragraphRows': rows.where((r) => r.chapterId != null).length, 'bookCompletion': bookCompletion,
-      'bookRatingOnlyRows': bookRatingOnlyRows, 'bookRequests': bookRequests, 'bubbleRequests': bubbleRequests,
+      'bookRatingOnlyRows': bookRatingOnlyRows, 'bookRatingsCollected': bookRatingsWritten, 'bookTextCollected': bookRows - bookRatingsWritten, 'bookRequests': bookRequests, 'bubbleRequests': bubbleRequests,
       'paragraphRequests': paragraphRequests, 'coveredChapters': coveredChapters.length,
       'fullyCoveredChapters': fullyCoveredChapters.length, 'discoveredParagraphScopes': discoveredParagraphScopes, 'malformed': malformedCount, 'unresolved': unresolvedCount, 'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete});
     publish(phase: _pauseRequested ? 'paused' : 'finished');

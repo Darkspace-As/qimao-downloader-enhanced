@@ -87,6 +87,7 @@ class ReviewEpubExporter {
       // 使用章节下标 + 已定位段落 ID，不使用可能重复的外部 review.id。
       final groups = <String, XmlElement>{};
       final groupReferences = <String, XmlElement>{};
+      final chapterIndices = {for (var i = 0; i < book.chapters.length; i++) book.chapters[i].id: i};
       var serial = 0;
       for (final review in selected) {
         final number = ++serial;
@@ -102,12 +103,14 @@ class ReviewEpubExporter {
                 _el('span', {'class': 'review-likes'}, [XmlText('点赞：${review.likes}')]),
             ]),
           if (review.body != null) _el('p', {}, [XmlText(review.body!)]),
-          if (review.rating != null)
+          if (review.isRatingOnly)
+            _el('p', {'class': 'no-indent'}, [XmlText('仅评分 · ${review.evaluationLabel}（无文字正文）')])
+          else if (review.rating != null)
             _el('p', {}, [XmlText('评分：${review.rating}')]),
           if (review.time != null)
             _el('p', {}, [XmlText('时间：${review.time}')]),
         ]);
-        final chapterExists = book.chapters.any((c) => c.id == review.chapterId);
+        final chapterExists = chapterIndices.containsKey(review.chapterId);
         final imagePrefix = review.type == ReviewType.book || !chapterExists ? 'images/' : '../images/';
         var imageNumber = 0;
         for (final image in reviewImages[review] ?? const <EpubIllustration>[]) {
@@ -129,8 +132,7 @@ class ReviewEpubExporter {
           bookNotes.add(note);
           continue;
         }
-        final chapterIndex = book.chapters.indexWhere((c) =>
-            review.chapterId != null && c.id == review.chapterId);
+        final chapterIndex = chapterIndices[review.chapterId] ?? -1;
         if (chapterIndex < 0) {
           note.children.add(_el('p', {'class': 'unlocated'},
               [XmlText('未定位：章节不存在或缺少章节 ID')]));

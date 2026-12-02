@@ -370,7 +370,7 @@ final downloadProvider =
       final liveParagraph = result.reviews.any((r) => r.chapterId != null);
       // Keep valid same-book preview rows when a later task obtains fewer.
       // Do not infer completeness from mixed snapshots.
-      final bookRows = QimaoReviewImport.mergePages([
+      final bookRows = QimaoReviewImport.selectBookEvaluations([
         ...result.reviews.where((r) => r.chapterId == null),
         if (!result.bookComplete)
           ...(imported?.reviews.where((r) => r.chapterId == null) ?? const []),

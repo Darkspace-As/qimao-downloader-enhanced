@@ -13,6 +13,12 @@ class Review {
   final DateTime? time;
   final ReviewAnchor? anchor;
 
+  /// A source evaluation without written text, not a fabricated comment.
+  bool get isRatingOnly => type == ReviewType.book &&
+    (body == null || body!.trim().isEmpty) && rating != null &&
+    const [1.0, 2.0, 3.0].contains(rating);
+  String get evaluationLabel => '来源评价等级：${rating?.toStringAsFixed(0) ?? "未知"}';
+
   Review({required this.type, this.id, this.source, this.bookId,
     this.chapterId, this.body, this.nickname, this.rating, this.likes,
     this.time, this.parentId, this.anchor}) {

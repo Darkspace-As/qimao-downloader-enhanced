@@ -47,7 +47,8 @@ class BookEvaluation {
 }
 
 class QimaoBookReviews {
-  const QimaoBookReviews(this.evaluation, this.reviews, {this.nextId, this.cursorInvalid = false, this.skippedRows = 0, this.ratingOnlyRows = 0, this.sourceExhausted = false});
+  const QimaoBookReviews(this.evaluation, this.reviews, {this.nextId, this.cursorInvalid = false, this.skippedRows = 0, this.ratingOnlyRows = 0, this.sourceExhausted = false, this.ratingOnlyReviews = const []});
+  final List<Review> ratingOnlyReviews;
   final bool sourceExhausted;
   final int ratingOnlyRows;
   final bool cursorInvalid;
@@ -93,6 +94,16 @@ class QimaoReviewImport {
     return List.unmodifiable(result);
   }
 
+  /// Prefer written evaluations among the verified pages; fill unused slots
+  /// with distinct, real source rating records. A rating can never displace text.
+  static List<Review> selectBookEvaluations(Iterable<Review> rows, {required int limit}) {
+    final input = rows.where((r) => r.type == ReviewType.book).toList();
+    return mergePages([
+      ...input.where((r) => !r.isRatingOnly),
+      ...input.where((r) => r.isRatingOnly),
+    ], limit: limit);
+  }
+
   static Map<String, dynamic> object(Object? value) {
     if (value is! Map<String, dynamic>) throw const FormatException('响应必须是 JSON 对象');
     return value;
@@ -126,7 +137,7 @@ class QimaoReviewImport {
   }
   static List<Review> _rows(List<dynamic> rows, String bookId, {String? chapterId,
     String? paragraphId, ReviewAnchor? anchor, void Function()? onInvalidRow,
-    void Function()? onRatingOnly}) {
+    void Function(Review)? onRatingOnly}) {
     final result = <Review>[];
     final ids = <String>{};
     final legacyKeys = <(String?, String)>{};
@@ -141,14 +152,11 @@ class QimaoReviewImport {
       if (chapterId != null) _scope(row, 'chapter_id', chapterId);
       if (paragraphId != null) _scope(row, 'paragraph_id', paragraphId);
       final rating = int.tryParse(row['eval_rating']?.toString() ?? '');
-      // Empty evaluation bodies are votes, not malformed or invented reviews.
-      if (onRatingOnly != null && row['content'] is String &&
-          (row['content'] as String).trim().isEmpty && rating != null && rating >= 1 && rating <= 3) {
-        onRatingOnly();
-        continue;
-      }
+      // Preserve actual votes, with no invented body. Require a stable ID.
+      final ratingOnly = onRatingOnly != null && row['content'] is String &&
+          (row['content'] as String).trim().isEmpty && rating != null && rating >= 1 && rating <= 3;
       final body = _text(row['content']);
-      if (body == null) {
+      if (body == null && !ratingOnly) {
         if (onInvalidRow == null) throw const FormatException('评论正文无效');
         onInvalidRow();
         continue;
@@ -157,12 +165,14 @@ class QimaoReviewImport {
       final nickname = _text(row['nickname'], max: 200) ??
         (user is Map<String, dynamic> ? _text(user['nickname'], max: 200) : null);
       final id = _text(row['comment_id']?.toString(), max: 200);
-      if (id != null ? !ids.add(id) : !legacyKeys.add((nickname, body))) continue;
-      result.add(Review(type: chapterId == null ? ReviewType.book : ReviewType.paragraph,
+      if (ratingOnly && id == null) { onInvalidRow?.call(); continue; }
+      if (id != null ? !ids.add(id) : !legacyKeys.add((nickname, body!))) continue;
+      final review = Review(type: chapterId == null ? ReviewType.book : ReviewType.paragraph,
         source: 'qimao-response', id: id, bookId: bookId, chapterId: chapterId,
         nickname: nickname, body: body, anchor: anchor,
         likes: BookEvaluation._count(row['like_count']),
-        rating: rating != null && rating >= 1 && rating <= 3 ? rating.toDouble() : null));
+        rating: rating != null && rating >= 1 && rating <= 3 ? rating.toDouble() : null);
+      if (ratingOnly) { onRatingOnly!(review); } else { result.add(review); }
       // comment_time is a display string. last_reply_time is not creation time.
     }
     return List.unmodifiable(result);
@@ -186,11 +196,12 @@ class QimaoReviewImport {
     final data = _data(root);
     _scope(data, 'book_id', bookId);
     final info = data['evaluates_info'] == null ? <String, dynamic>{} : object(data['evaluates_info']);
-    var skipped = 0, ratingOnly = 0;
+    var skipped = 0;
+    final ratingOnly = <Review>[];
     final folded = root['_qimao_book_source'] == 'folded' ||
       (data['list'] == null && data['comment_list'] is List);
     final rows = _rows(_list(folded ? data['comment_list'] : data['list']), bookId,
-      onInvalidRow: () => skipped++, onRatingOnly: () => ratingOnly++);
+      onInvalidRow: () => skipped++, onRatingOnly: ratingOnly.add);
     final (sourceNext, invalid) = _safeCursor(data['next_id']);
     final foldData = data['fold_data'];
     final hasFolded = foldData is Map && foldData['is_have']?.toString() == '1';
@@ -198,11 +209,11 @@ class QimaoReviewImport {
       ? (sourceNext == null ? null : QimaoBookPaging.folded(sourceNext))
       : sourceNext ?? (hasFolded ? QimaoBookPaging.folded(null) : null);
     ReviewDiagnostics.record('book.parse', {'bookId': bookId, 'rows': rows.length,
-      'ratingOnly': ratingOnly, 'skipped': skipped, 'source': folded ? 'folded' : 'normal',
+      'ratingOnly': ratingOnly.length, 'skipped': skipped, 'source': folded ? 'folded' : 'normal',
       'hasFolded': hasFolded, 'cursor': invalid ? 'invalid' : sourceNext == null ? 'missing' : 'present',
       'hasContinuation': next != null, 'reportedTotal': BookEvaluation.fromJson(info).commentCount});
     return QimaoBookReviews(BookEvaluation.fromJson(info), rows,
-      nextId: next, cursorInvalid: invalid, skippedRows: skipped, ratingOnlyRows: ratingOnly,
+      nextId: next, cursorInvalid: invalid, skippedRows: skipped, ratingOnlyRows: ratingOnly.length, ratingOnlyReviews: List.unmodifiable(ratingOnly),
       sourceExhausted: folded && next == null && !invalid && skipped == 0);
   }
 
@@ -219,14 +230,21 @@ class QimaoReviewImport {
         evaluation = parsed.evaluation;
       }
       rows.addAll(parsed.reviews);
+      rows.addAll(parsed.ratingOnlyReviews);
       skipped += parsed.skippedRows;
       if (rows.length > 10000) throw const FormatException('书评资料数量超限');
     }
-    return QimaoBookReviews(evaluation, mergePages(rows), skippedRows: skipped);
+    final combined = selectBookEvaluations(rows, limit: 10000);
+    return QimaoBookReviews(evaluation, combined, skippedRows: skipped,
+      ratingOnlyRows: combined.where((r) => r.isRatingOnly).length);
   }
 
   static QimaoBookReviews bookInput(String bookId, Map<String, dynamic> root) {
-    if (!root.containsKey('bookResponses')) return book(bookId, root);
+    if (!root.containsKey('bookResponses')) {
+      final parsed = book(bookId, root);
+      return QimaoBookReviews(parsed.evaluation, selectBookEvaluations([...parsed.reviews, ...parsed.ratingOnlyReviews], limit: 10000),
+        skippedRows: parsed.skippedRows, ratingOnlyRows: parsed.ratingOnlyRows);
+    }
     if (root['bookId']?.toString() != bookId || root.containsKey('bookResponse')) {
       throw const FormatException('多页书评资料的书籍身份或结构不正确');
     }
@@ -283,6 +301,7 @@ class QimaoReviewImport {
     if (limit < 1 || limit > 100) throw ArgumentError('书评数量无效');
     var rows = <Review>[];
     var ratingOnly = 0;
+    var ratingCandidates = <Review>[];
     var sourceExhausted = false, issue = false;
     var evaluation = const BookEvaluation();
     final seen = <String>{};
@@ -298,6 +317,7 @@ class QimaoReviewImport {
         break;
       }
       ratingOnly += parsed.ratingOnlyRows;
+      ratingCandidates = mergePages([...ratingCandidates, ...parsed.ratingOnlyReviews], limit: limit);
       if (page == 0) evaluation = parsed.evaluation;
       rows = mergePages([...rows, ...parsed.reviews], limit: limit);
       next = parsed.nextId;
@@ -321,6 +341,8 @@ class QimaoReviewImport {
       }
       if (page == 9) warning = '达到书评分页上限';
     }
+    rows = selectBookEvaluations([...rows, ...ratingCandidates], limit: limit);
+    if (!issue && rows.length >= limit && (warning == '达到书评分页上限' || warning == '来源未提供更多书评游标')) warning = null;
     ReviewDiagnostics.record('book.previewEnd', {'bookId': bookId, 'rows': rows.length, 'target': limit, 'reportedTotal': evaluation.commentCount, 'complete': warning == null, 'stopReason': warning == null ? (sourceExhausted ? 'source_exhausted' : 'target_or_source_total') : next == null ? 'no_verified_continuation' : 'partial'});
     return (QimaoBookReviews(evaluation, rows, nextId: next, ratingOnlyRows: ratingOnly, sourceExhausted: sourceExhausted), warning);
   }
@@ -334,7 +356,7 @@ class QimaoReviewImport {
     if (root.containsKey('bookResponses')) {
       result = result.withBook(bookInput(current.bookId, root));
     } else if (root['bookResponse'] != null) {
-      result = result.withBook(book(current.bookId, object(root['bookResponse'])));
+      result = result.withBook(bookInput(current.bookId, object(root['bookResponse'])));
     }
     final paragraphs = root['paragraphs'] ?? const [];
     if (paragraphs is! List || paragraphs.length > 1000) {

@@ -300,7 +300,8 @@ class _TaskMetrics extends StatelessWidget {
     ],
     row('实际 EPUB 写入', '书评 ${value('writtenBook')} · 段评 ${value('writtenParagraph')}'),
     if (metrics['bookEnabled'] == true && metrics['bookComplete'] != null) row('书评完整性', metrics['bookCompletion'] == 'target' ? '达到收录上限' : metrics['bookCompletion'] == 'source' ? '来源可用范围已收录' : metrics['bookComplete'] == true ? '达到来源可用范围' : '部分收录'),
-    if (metrics['bookEnabled'] == true && metrics['bookRatingOnlyRows'] != null) row('跳过无文字评分', '${value('bookRatingOnlyRows')} 条'),
+    if (metrics['bookEnabled'] == true && metrics['bookRatingOnlyRows'] != null) row('来源无文字评分记录', '${value('bookRatingOnlyRows')} 条'),
+    if (metrics['bookRatingsCollected'] != null) row('收录文字 / 纯评分', '${value('bookTextCollected')} / ${value('bookRatingsCollected')} 条'),
     if (metrics['bookComplete'] == false && metrics['bookStopReason'] != null) Text(value('bookStopReason')),
     if (metrics['paragraphEnabled'] == true && metrics['paragraphComplete'] != null) row('段评完整性', metrics['paragraphComplete'] == true ? '本次范围完成' : '部分收录'),
     if (metrics['paragraphComplete'] == false && metrics['requests'] != null && metrics['requests'] == metrics['requestLimit'])

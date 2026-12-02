@@ -94,13 +94,14 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
     }
     if (!more && online && parsed.nextId != null) _seenBookCursors.add(parsed.nextId!);
     final result = more ? QimaoBookReviews(previous!.evaluation,
-      QimaoReviewImport.mergePages([...previous.reviews, ...parsed.reviews]), nextId: parsed.nextId,
+      QimaoReviewImport.selectBookEvaluations([...previous.reviews, ...parsed.reviews, ...parsed.ratingOnlyReviews], limit: 10000), nextId: parsed.nextId,
       ratingOnlyRows: previous.ratingOnlyRows + parsed.ratingOnlyRows)
       : !online && previous != null
         ? QimaoBookReviews(parsed.evaluation.fields.isEmpty ? previous.evaluation : parsed.evaluation,
-          QimaoReviewImport.mergePages([...previous.reviews, ...parsed.reviews]),
+          QimaoReviewImport.selectBookEvaluations([...previous.reviews, ...parsed.reviews, ...parsed.ratingOnlyReviews], limit: 10000),
           skippedRows: parsed.skippedRows)
-        : parsed;
+        : QimaoBookReviews(parsed.evaluation, QimaoReviewImport.selectBookEvaluations([...parsed.reviews, ...parsed.ratingOnlyReviews], limit: 10000),
+          nextId: parsed.nextId, ratingOnlyRows: parsed.ratingOnlyRows, sourceExhausted: parsed.sourceExhausted);
     _save(_session.withBook(result));
     setState(() {
       if (online) _bookPages++;
@@ -108,8 +109,8 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
       _visible = 10;
       _showTaskResults = false;
       _showParagraphs = false;
-      _message = '本次载入 ${parsed.reviews.length} 条，累计 ${result.reviews.length} 条书评。'
-        '${parsed.ratingOnlyRows > 0 ? "跳过 ${parsed.ratingOnlyRows} 条无文字评分。" : ""}';
+      _message = '本次载入 ${parsed.reviews.length + parsed.ratingOnlyReviews.length} 条评价，累计 ${result.reviews.length} 条。'
+        '${parsed.ratingOnlyRows > 0 ? "其中含 ${result.reviews.where((r) => r.isRatingOnly).length} 条无文字评分。" : ""}';
     });
   });
 
@@ -170,10 +171,10 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
     subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (row.chapterId != null) Text('章节 ${row.chapterId} · 段落 ${(row.anchor?.index ?? 0) + 1}'),
       if (row.rating != null) Text('来源评价等级：${row.rating!.toStringAsFixed(0)}'),
-      Text(row.body ?? '', maxLines: 5, overflow: TextOverflow.ellipsis),
+      Text(row.isRatingOnly ? '仅评分（无文字正文）' : row.body ?? '', maxLines: 5, overflow: TextOverflow.ellipsis),
       if (row.likes != null) Text('点赞 ${row.likes}'),
       TextButton(onPressed: () => showDialog<void>(context: context, builder: (dialogContext) =>
-        AlertDialog(title: Text(row.nickname ?? '匿名'), content: SingleChildScrollView(child: SelectableText(row.body ?? '')),
+        AlertDialog(title: Text(row.nickname ?? '匿名'), content: SingleChildScrollView(child: SelectableText(row.isRatingOnly ? '仅评分 · ${row.evaluationLabel}（无文字正文）' : row.body ?? '')),
           actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('关闭'))])),
         child: const Text('查看全文')),
     ]));
