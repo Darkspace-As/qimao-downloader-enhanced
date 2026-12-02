@@ -298,15 +298,19 @@ void main() {
     var calls = 0;
     final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
       bookPage: (_, cursor, _) async {
-        if (cursor == null) return {'data': {
+        if (cursor == null) {
+          return {'data': {
           'evaluates_info': {'score': '9.5', 'eval_people_count': 10, 'eval_comment_count': 10},
           'list': [{'comment_id': 'b1', 'content': '原创书评'}],
           'fold_data': {'is_have': '1'},
-        }};
-        if (cursor == QimaoBookPaging.folded(null)) return {'data': {
+          }};
+        }
+        if (cursor == QimaoBookPaging.folded(null)) {
+          return {'data': {
           'comment_list': [{'comment_id': 'vote1', 'content': '', 'eval_rating': 1}],
           'next_id': 'next',
-        }, '_qimao_book_source': 'folded'};
+          }, '_qimao_book_source': 'folded'};
+        }
         throw const FoldedReviewParameterException();
       },
       bubbles: (_, _, _) async { calls++; return bubbleResponse([{'p': pid(' 原创正文 '), 'c': 2}]); },
