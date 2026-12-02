@@ -16,6 +16,7 @@ import '../widgets/search_result_view.dart';
 import '../widgets/status_bar.dart';
 import 'enhanced_export_screen.dart';
 import 'review_tools_screen.dart';
+import 'long_review_archive_screen_stub.dart' if (dart.library.io) 'long_review_archive_screen.dart';
 import 'download_center_screen.dart';
 import 'library_screen.dart';
 import 'batch_download_screen.dart';
@@ -178,6 +179,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       const SizedBox(height: 12),
       _ToolCard(icon: Icons.comment_outlined, title: '独立评论工具',
         subtitle: '导入正文和评论 JSON，进入段评阅读器', onTap: _openReviews),
+      const SizedBox(height: 12),
+      _ToolCard(icon: Icons.storage_outlined, title: '长期评论资料库',
+        subtitle: '分页查询 · JSONL / SQLite · 完整评论分卷 EPUB',
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LongReviewArchiveScreen()))),
       const SizedBox(height: 12),
       _ToolCard(icon: Icons.shelves, title: '我的书库',
         subtitle: '本地书架 · 收藏 · 分类标签 · 阅读',
