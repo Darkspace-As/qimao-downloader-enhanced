@@ -131,7 +131,9 @@ jobs:
     needs: validation
     timeout-minutes: 60
     name: Build unsigned iOS candidate
-    runs-on: macos-latest
+    # RC13: two macos-latest jobs cancelled before any steps. Try the supported
+    # Intel runner pool; the iOS release target remains arm64, not host x64.
+    runs-on: macos-15-intel
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -149,7 +151,11 @@ jobs:
 
       - name: Inspect Xcode and CocoaPods
         run: |
+          echo "Runner: $RUNNER_NAME / $RUNNER_OS / $RUNNER_ARCH"
+          sw_vers
+          uname -m
           xcodebuild -version
+          xcode-select -p
           pod --version
       - name: Validate native background bridge source
         run: |

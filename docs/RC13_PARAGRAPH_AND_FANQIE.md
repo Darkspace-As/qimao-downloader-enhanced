@@ -9,3 +9,7 @@ RC12 用户日志最新任务：212 章，100 次请求（书评10、气泡45、
 ## RC13 预发行申请
 
 用户明确要求发布新版。构建号 202612025；新提交须重新通过 Flutter 静态分析、全量测试、万条合成评论 Dart 压力测试、Python 回归、EPUBCheck、iOS 构建与 IPA 校验。维持精确 main SHA 发行门禁。真实在线番茄及七猫全书段评仍待真机验收。
+
+## RC13 iOS 运行器专项处理
+
+发行 run 46905278978 两次尝试：Ubuntu 验证均通过，iOS job 143547465564 和 143565672881 均 cancelled，第二次 steps=[]，两次日志 BlobNotFound，发行被跳过。具体取消原因未得到 GitHub 官方对本仓库的确认。现象与公开的 hosted macOS runner acquisition capacity 问题一致（https://github.com/orgs/community/discussions/212069）。GitHub 官方支持 macos-15-intel 标签（https://docs.github.com/en/actions/reference/runners/github-hosted-runners）。将仅 iOS 工作流固定为 macos-15-intel，新增宿主系统、架构与 Xcode 路径诊断，以尝试不同宿主资源池；不保证可分配。iPhone 构建目标保持不变；保留原版本、60分钟任务执行上限、全量测试、EPUBCheck、IPA 完整性及精确 SHA 发布门禁。重新请求 RC13，未通过不发布。
