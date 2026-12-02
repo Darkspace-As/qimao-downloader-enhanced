@@ -47,12 +47,27 @@ class BookEvaluation {
 }
 
 class QimaoBookReviews {
-  const QimaoBookReviews(this.evaluation, this.reviews, {this.nextId, this.cursorInvalid = false, this.skippedRows = 0});
+  const QimaoBookReviews(this.evaluation, this.reviews, {this.nextId, this.cursorInvalid = false, this.skippedRows = 0, this.ratingOnlyRows = 0});
+  final int ratingOnlyRows;
   final bool cursorInvalid;
   final int skippedRows;
   final BookEvaluation evaluation;
   final List<Review> reviews;
+  /// Provider continuation: folded routes wrap an unchanged source cursor.
   final String? nextId;
+}
+
+/// Local routing only: these handles are never sent as an API next_id.
+class QimaoBookPaging {
+  static const foldPrefix = 'qimao-fold-v2:';
+  static String folded(String? cursor) => foldPrefix + base64Url.encode(utf8.encode(cursor ?? ''));
+  static String? sourceCursor(String handle) {
+    if (!handle.startsWith(foldPrefix) || handle.length > 3000) {
+      throw const FormatException('无效的折叠评价续页');
+    }
+    final value = utf8.decode(base64Url.decode(handle.substring(foldPrefix.length)));
+    return QimaoReviewImport.cursor(value);
+  }
 }
 
 class QimaoParagraphReviews {
@@ -109,7 +124,8 @@ class QimaoReviewImport {
     }
   }
   static List<Review> _rows(List<dynamic> rows, String bookId, {String? chapterId,
-    String? paragraphId, ReviewAnchor? anchor, void Function()? onInvalidRow}) {
+    String? paragraphId, ReviewAnchor? anchor, void Function()? onInvalidRow,
+    void Function()? onRatingOnly}) {
     final result = <Review>[];
     final ids = <String>{};
     final legacyKeys = <(String?, String)>{};
@@ -123,6 +139,13 @@ class QimaoReviewImport {
       _scope(row, 'book_id', bookId);
       if (chapterId != null) _scope(row, 'chapter_id', chapterId);
       if (paragraphId != null) _scope(row, 'paragraph_id', paragraphId);
+      final rating = int.tryParse(row['eval_rating']?.toString() ?? '');
+      // Empty evaluation bodies are votes, not malformed or invented reviews.
+      if (onRatingOnly != null && row['content'] is String &&
+          (row['content'] as String).trim().isEmpty && rating != null && rating >= 1 && rating <= 3) {
+        onRatingOnly();
+        continue;
+      }
       final body = _text(row['content']);
       if (body == null) {
         if (onInvalidRow == null) throw const FormatException('评论正文无效');
@@ -134,7 +157,6 @@ class QimaoReviewImport {
         (user is Map<String, dynamic> ? _text(user['nickname'], max: 200) : null);
       final id = _text(row['comment_id']?.toString(), max: 200);
       if (id != null ? !ids.add(id) : !legacyKeys.add((nickname, body))) continue;
-      final rating = int.tryParse(row['eval_rating']?.toString() ?? '');
       result.add(Review(type: chapterId == null ? ReviewType.book : ReviewType.paragraph,
         source: 'qimao-response', id: id, bookId: bookId, chapterId: chapterId,
         nickname: nickname, body: body, anchor: anchor,
@@ -163,12 +185,23 @@ class QimaoReviewImport {
     final data = _data(root);
     _scope(data, 'book_id', bookId);
     final info = data['evaluates_info'] == null ? <String, dynamic>{} : object(data['evaluates_info']);
-    var skipped = 0;
-    final rows = _rows(_list(data['list']), bookId, onInvalidRow: () => skipped++);
-    final (next, invalid) = _safeCursor(data['next_id']);
-    ReviewDiagnostics.record('book.parse', {'bookId': bookId, 'rows': rows.length, 'skipped': skipped, 'cursor': invalid ? 'invalid' : next == null ? 'missing' : 'present', 'reportedTotal': BookEvaluation.fromJson(info).commentCount});
+    var skipped = 0, ratingOnly = 0;
+    final folded = root['_qimao_book_source'] == 'folded' ||
+      (data['list'] == null && data['comment_list'] is List);
+    final rows = _rows(_list(folded ? data['comment_list'] : data['list']), bookId,
+      onInvalidRow: () => skipped++, onRatingOnly: () => ratingOnly++);
+    final (sourceNext, invalid) = _safeCursor(data['next_id']);
+    final foldData = data['fold_data'];
+    final hasFolded = foldData is Map && foldData['is_have']?.toString() == '1';
+    final next = invalid ? null : folded
+      ? (sourceNext == null ? null : QimaoBookPaging.folded(sourceNext))
+      : sourceNext ?? (hasFolded ? QimaoBookPaging.folded(null) : null);
+    ReviewDiagnostics.record('book.parse', {'bookId': bookId, 'rows': rows.length,
+      'ratingOnly': ratingOnly, 'skipped': skipped, 'source': folded ? 'folded' : 'normal',
+      'hasFolded': hasFolded, 'cursor': invalid ? 'invalid' : sourceNext == null ? 'missing' : 'present',
+      'hasContinuation': next != null, 'reportedTotal': BookEvaluation.fromJson(info).commentCount});
     return QimaoBookReviews(BookEvaluation.fromJson(info), rows,
-      nextId: next, cursorInvalid: invalid, skippedRows: skipped);
+      nextId: next, cursorInvalid: invalid, skippedRows: skipped, ratingOnlyRows: ratingOnly);
   }
 
   /// Explicitly supplied pages from the same book, not a verified online
@@ -247,6 +280,7 @@ class QimaoReviewImport {
       {Duration interval = const Duration(milliseconds: 500)}) async {
     if (limit < 1 || limit > 100) throw ArgumentError('书评数量无效');
     var rows = <Review>[];
+    var ratingOnly = 0;
     var evaluation = const BookEvaluation();
     final seen = <String>{};
     String? next, warning;
@@ -260,6 +294,7 @@ class QimaoReviewImport {
         warning = '后续书评来源请求或解析失败';
         break;
       }
+      ratingOnly += parsed.ratingOnlyRows;
       if (page == 0) evaluation = parsed.evaluation;
       rows = mergePages([...rows, ...parsed.reviews], limit: limit);
       next = parsed.nextId;
@@ -282,7 +317,7 @@ class QimaoReviewImport {
       if (page == 9) warning = '达到书评分页上限';
     }
     ReviewDiagnostics.record('book.previewEnd', {'bookId': bookId, 'rows': rows.length, 'target': limit, 'reportedTotal': evaluation.commentCount, 'complete': warning == null, 'stopReason': warning == null ? 'target_or_source_total' : next == null ? 'no_verified_continuation' : 'partial'});
-    return (QimaoBookReviews(evaluation, rows, nextId: next), warning);
+    return (QimaoBookReviews(evaluation, rows, nextId: next, ratingOnlyRows: ratingOnly), warning);
   }
 
   /// One explicit bundle; all entries must validate before replacing a session.

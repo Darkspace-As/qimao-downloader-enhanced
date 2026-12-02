@@ -94,7 +94,8 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
     }
     if (!more && online && parsed.nextId != null) _seenBookCursors.add(parsed.nextId!);
     final result = more ? QimaoBookReviews(previous!.evaluation,
-      QimaoReviewImport.mergePages([...previous.reviews, ...parsed.reviews]), nextId: parsed.nextId)
+      QimaoReviewImport.mergePages([...previous.reviews, ...parsed.reviews]), nextId: parsed.nextId,
+      ratingOnlyRows: previous.ratingOnlyRows + parsed.ratingOnlyRows)
       : !online && previous != null
         ? QimaoBookReviews(parsed.evaluation.fields.isEmpty ? previous.evaluation : parsed.evaluation,
           QimaoReviewImport.mergePages([...previous.reviews, ...parsed.reviews]),
@@ -107,7 +108,8 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
       _visible = 10;
       _showTaskResults = false;
       _showParagraphs = false;
-      _message = '本次载入 ${parsed.reviews.length} 条，累计 ${result.reviews.length} 条书评。';
+      _message = '本次载入 ${parsed.reviews.length} 条，累计 ${result.reviews.length} 条书评。'
+        '${parsed.ratingOnlyRows > 0 ? "跳过 ${parsed.ratingOnlyRows} 条无文字评分。" : ""}';
     });
   });
 
@@ -210,7 +212,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _stat('评分', evaluations['评分']),
             _stat('评价人数', evaluations['评价人数']?.replaceFirst(RegExp(r'人评价$'), '人')),
-            _stat('评价评论数', evaluations['评价评论数']),
+            _stat('评价记录数（含无文字评分）', evaluations['评价评论数']),
           ]),
           const SizedBox(height: 12),
           for (final key in ['好评率（来源值）', '中评率（来源值）', '差评率（来源值）'])

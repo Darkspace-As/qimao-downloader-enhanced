@@ -66,9 +66,17 @@ class QimaoReviewClient {
   }
 
   Future<Map<String, dynamic>> fetchBook(String bookId, {String? nextId,
-    String tagId = '1', String sort = '1'}) {
+    String tagId = '1', String sort = '1'}) async {
     if (!['1', '3', '4', '5', '6'].contains(tagId) || !['0', '1'].contains(sort)) {
       throw ArgumentError('无效的书评标签或排序');
+    }
+    if (nextId != null && nextId.startsWith(QimaoBookPaging.foldPrefix)) {
+      final cursor = QimaoBookPaging.sourceCursor(nextId);
+      final root = await _request('/api/v2/book-comment/fold-list', method: 'GET', query: {
+        'book_id': _bookId(bookId), 'circle_id': bookId,
+        'tag_id': tagId, 'sort': sort, 'need_common': '0', 'next_id': ?cursor,
+      }, appVersion: '80400');
+      return {...root, '_qimao_book_source': 'folded'};
     }
     return _request('/api/v2/community/book-evaluates', method: 'GET', query: {
       'book_id': _bookId(bookId), 'circle_id': bookId,

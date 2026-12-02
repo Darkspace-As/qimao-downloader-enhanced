@@ -44,11 +44,13 @@ class Client:
         }, self.key)
         self.last_request = 0.0
 
-    def request(self, host, path, params, *, post=False, signed=True):
+    def request(self, host, path, params, *, post=False, signed=True, app_version=None):
         time.sleep(max(0, 0.5 - (time.monotonic() - self.last_request)))
         values = sign(params, self.key) if signed else params
         encoded = urlencode(values)
         headers = dict(self.headers) if signed else {}
+        if signed and app_version is not None:
+            headers = sign({**headers, 'app-version': app_version}, self.key)
         body = None
         url = 'https://' + host + path
         if post:
@@ -106,31 +108,58 @@ def next_cursor(data, seen):
 
 
 def book_reviews(client, book_id, pages, tag, sort, short_max=None):
-    rows, seen = [], set()
-    cursor = None
+    rows, seen, record_ids = [], set(), set()
+    cursor, source = None, 'normal'
     summary = {}
+    rating_only = 0
+    complete = False
+    source_pages = {'normal': 0, 'folded': 0}
     for page in range(pages):
         params = {'book_id': book_id, 'circle_id': book_id, 'tag_id': tag,
                   'sort': sort, 'need_common': '1' if page == 0 else '0'}
         if cursor is not None:
             params['next_id'] = cursor
-        data = client.request(COMMENT_HOST, '/api/v2/community/book-evaluates', params)['data']
-        if not isinstance(data.get('list'), list):
-            raise ValueError('书评响应缺少 list')
+        folded = source == 'folded'
+        path = '/api/v2/book-comment/fold-list' if folded else '/api/v2/community/book-evaluates'
+        options = {'app_version': '80400'} if folded else {}
+        data = client.request(COMMENT_HOST, path, params, **options)['data']
+        source_pages[source] += 1
+        batch = data.get('comment_list' if folded else 'list')
+        if not isinstance(batch, list):
+            raise ValueError('书评响应缺少评论列表')
         if page == 0:
-            summary = {k: v for k, v in data.items() if k != 'list'}
-        rows.extend(data['list'])
+            summary = {k: v for k, v in data.items() if k not in ('list', 'fold_data', 'next_id')}
+        for row in unique_rows(batch):
+            comment_id = str(row['comment_id'])
+            if comment_id in record_ids:
+                continue
+            record_ids.add(comment_id)
+            if not row['content'].strip():
+                if integer(row.get('eval_rating')) not in (1, 2, 3):
+                    raise ValueError('空正文记录缺少有效评价等级')
+                rating_only += 1
+                continue
+            rows.append(row)
         cursor = next_cursor(data, seen)
         if cursor is None:
-            break
-    rows = unique_rows(rows)
+            fold_info = data.get('fold_data') or {}
+            if not folded and str(fold_info.get('is_have')) == '1':
+                source = 'folded'
+                seen = set()  # Independent endpoint, independent source cursors.
+            else:
+                complete = True
+                break
     fetched = len(rows)
     if short_max is not None:
-        rows = [row for row in rows if integer(row.get('words_num')) is not None
-                and integer(row['words_num']) <= short_max]
-    return {'data': {**summary, 'list': rows, 'next_id': cursor or ''}}, {
-        'pages': page + 1, 'fetched': fetched, 'retained': len(rows),
-        'next_id': cursor, 'complete': cursor is None, 'short_max_words': short_max,
+        # Folded records have no words_num; use actual Unicode text length.
+        rows = [row for row in rows if (integer(row.get('words_num'))
+                if integer(row.get('words_num')) is not None else len(row['content'].strip())) <= short_max]
+    # A merged import is not a raw endpoint page. Keep routing in capture only.
+    return {'data': {**summary, 'list': rows, 'next_id': ''}}, {
+        'pages': page + 1, 'source_pages': source_pages, 'fetched': fetched,
+        'retained': len(rows), 'rating_only': rating_only, 'records': len(record_ids),
+        'next_source': None if complete else source, 'next_id': cursor,
+        'complete': complete, 'short_max_words': short_max,
     }
 
 
@@ -283,7 +312,7 @@ def main():
     client = Client('73720')
     bundle = {'bookId': args.book_id, 'paragraphs': [], 'capture': {
         'fetched_at': datetime.now(timezone.utc).isoformat(),
-        'book_app_version': '73720', 'paragraph_app_version': '80400',
+        'book_app_version': '73720', 'folded_app_version': '80400', 'paragraph_app_version': '80400',
         'tag_id': args.tag, 'sort': args.sort, 'status': 'partial',
     }}
     reviews = []
@@ -317,6 +346,9 @@ def main():
         write_json(args.reviews_output, {'version': 1, 'reviews': reviews})
     for row in reviews:
         print(f"[{row['type']}] {row.get('nickname') or '匿名'}：{row['body']}")
+    book_status = bundle['capture'].get('book', {})
+    print(f"书评正文 {book_status.get('retained', 0)} 条；无文字评分 {book_status.get('rating_only', 0)} 条；"
+          f"列表状态：{'已读完' if book_status.get('complete') else '未读完（请求页数上限或错误）'}", file=sys.stderr)
     print(f'已保存 {len(reviews)} 条评论到 {args.output}', file=sys.stderr)
     return 1 if 'error' in bundle['capture'] else 0
 

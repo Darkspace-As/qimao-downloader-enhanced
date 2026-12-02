@@ -42,6 +42,7 @@ class ReviewCheckpoint {
   // Only fields consumed by existing verified parsers are persisted.
   // The pagination cursor is needed for resumption, but is never logged.
   static const _fields = {
+    '_qimao_book_source', 'fold_data', 'is_have',
     'data', 'book_id', 'chapter_id', 'paragraph_id', 'evaluates_info',
     'score', 'eval_people_count', 'eval_comment_count', 'positive_percent',
     'normal_percent', 'negative_percent', 'list', 'next_id', 'comment_list',
