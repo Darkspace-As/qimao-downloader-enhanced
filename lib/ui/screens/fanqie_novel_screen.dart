@@ -6,6 +6,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import '../../enhanced/download/fanqie_novel_bundle.dart';
+import '../../enhanced/download/fanqie_service_client.dart';
+import '../../models/book.dart';
 import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/download_paths.dart';
 import '../../enhanced/download/download_history.dart';
@@ -19,6 +21,9 @@ class FanqieNovelScreen extends StatefulWidget {
 class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
   final _search = TextEditingController(), _first = TextEditingController(text: '1'), _last = TextEditingController();
   FanqieNovelBundle? _bundle;
+  FanqieServiceClient? _service;
+  List<SearchResultBook> _onlineResults = [];
+  Book? _onlineBook;
   String _query = '', _status = '在线来源尚未接入。现可导入有权使用的小说正文及书评。';
   bool _busy = false;
   @override
@@ -49,6 +54,76 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       _status = '已导入 ${bundle.book.catalog.length} 章、${bundle.reviews.length} 条书评（仅本地资料）。';
     });
   }
+  Future<void> _connect() async {
+    final address = TextEditingController(), token = TextEditingController();
+    try {
+      final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('连接自有番茄只读服务'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('兼容 fysh1010/mcp-server-fanqie 公开 HTTP 契约。电脑本机或自有受保护 HTTPS 服务；仅访问有权保存的内容。令牌仅本次会话使用。'),
+          TextField(controller: address, decoration: const InputDecoration(labelText: '服务根地址')),
+          TextField(controller: token, obscureText: true, decoration: const InputDecoration(labelText: '服务访问令牌')),
+        ])),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('连接'))],
+      ));
+      if (confirmed != true || !mounted) return;
+      final service = FanqieServiceClient.connect(address.text, token.text);
+      final health = await service.read('/health', {});
+      if (health['status'] != 'ok' || health['mode'] != 'direct_website') throw const FormatException('不兼容的服务');
+      if (!mounted) return;
+      setState(() {
+        _service = service; _onlineResults = []; _onlineBook = null;
+        _status = '已连接自有服务。仅支持官网可见正文与书评。';
+      });
+    } finally { address.dispose(); token.dispose(); }
+  }
+
+  Future<void> _searchOnline() async {
+    final service = _service!;
+    final keyword = _search.text.trim();
+    if (RegExp(r'^[0-9]{1,30}$').hasMatch(keyword)) {
+      await _openOnline(keyword);
+      return;
+    }
+    final results = await service.search(keyword);
+    if (!mounted) return;
+    setState(() { _onlineResults = results; _onlineBook = null; _status = '返回 ${results.length} 条搜索结果（首屏，不代表全站范围）'; });
+  }
+
+  Future<void> _openOnline(String id) async {
+    final book = await _service!.detail(id);
+    if (!mounted) return;
+    setState(() {
+      _onlineBook = book; _onlineResults = []; _bundle = null;
+      _first.text = '1';
+      _last.text = '${book.catalog.length > FanqieServiceClient.maxChapters ? FanqieServiceClient.maxChapters : book.catalog.length}';
+      _status = '目录 ${book.catalog.length} 章；每次最多 60 章，仅官网可见范围。';
+    });
+  }
+
+  Future<void> _downloadOnline(bool epub) async {
+    final book = _onlineBook!;
+    final first = int.tryParse(_first.text) ?? 0, last = int.tryParse(_last.text) ?? 0;
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('确认下载并导出'),
+      content: const Text('仅获取当前有权保存的官网可见正文；EPUB 按灵猫设置收录书评。权限错误或限流立即停止，不保证 App 全文。'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('确认'))],
+    ));
+    if (confirmed != true || !mounted) return;
+    final settings = await DownloadSettings.load();
+    final bundle = await _service!.download(book, first, last,
+      reviewLimit: epub && settings.bookReviews ? settings.bookReviewLimit : 0,
+      onStatus: (status) { if (mounted) setState(() => _status = status); });
+    if (!mounted) return;
+    setState(() {
+      _bundle = bundle; _onlineBook = null; _query = '';
+      _first.text = '1'; _last.text = '${bundle.book.catalog.length}';
+    });
+    await _export(epub);
+  }
+
   Future<void> _importTxt() async {
     final chosen = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['txt'], withData: false);
     final path = chosen?.files.single.path;
@@ -168,7 +243,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       saved = true;
       final warnings = result?.warnings ?? const <String>[];
       await DownloadHistory.update(id, {...record, 'status': warnings.isEmpty ? '完成' : '部分完成',
-        'message': '番茄本地资料导出（在线来源未接入）', 'progress': 1.0, 'completedChapters': book.catalog.length,
+        'message': bundle.websiteVisible ? '番茄官网可见范围导出（自有服务）' : '番茄本地资料导出', 'progress': 1.0, 'completedChapters': book.catalog.length,
         'reviewFinalized': true, 'bytes': await DownloadHistory.outputBytes(path), 'outputModified': await DownloadHistory.outputModified(path),
         'finishedAt': DateTime.now().toUtc().toIso8601String()});
       final description = result == null ? 'TXT 正文' : '书评 ${result.bookReviewCount} 条';
@@ -191,11 +266,14 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     final header = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('番茄小说', style: Theme.of(context).textTheme.headlineSmall),
       const SizedBox(height: 8),
-      const Text('小说及书评 · 本地导出可用，在线来源未接入'),
+      const Text('小说及书评 · 自有只读服务 / 本地导出'),
+      Card(child: ListTile(leading: const Icon(Icons.link), title: const Text('连接番茄只读服务'),
+        subtitle: Text(_service == null ? '尚未连接' : '已连接（会话内）'),
+        onTap: _busy ? null : () => _run(_connect))),
       const SizedBox(height: 20),
-      TextField(controller: _search, enabled: !_busy, onSubmitted: (v) => setState(() => _query = v.trim().toLowerCase()),
-        decoration: InputDecoration(labelText: '搜索已导入小说', hintText: '书名、作者或 ID（仅本地）', prefixIcon: const Icon(Icons.search),
-          suffixIcon: IconButton(tooltip: '搜索番茄本地资料', onPressed: _busy ? null : () => setState(() => _query = _search.text.trim().toLowerCase()), icon: const Icon(Icons.arrow_forward)))),
+      TextField(controller: _search, enabled: !_busy, onSubmitted: (v) { if (_service == null) { setState(() => _query = v.trim().toLowerCase()); } else { _run(_searchOnline); } },
+        decoration: InputDecoration(labelText: _service == null ? '搜索已导入小说' : '搜索番茄小说', hintText: '书名、作者或 ID', prefixIcon: const Icon(Icons.search),
+          suffixIcon: IconButton(tooltip: '搜索番茄本地资料', onPressed: _busy ? null : () { if (_service == null) { setState(() => _query = _search.text.trim().toLowerCase()); } else { _run(_searchOnline); } }, icon: const Icon(Icons.arrow_forward)))),
       const SizedBox(height: 12),
       Card(child: ListTile(leading: const Icon(Icons.file_open), title: const Text('导入番茄小说资料'),
         subtitle: const Text('授权 JSON · 正文与真实书评'), trailing: const Icon(Icons.chevron_right), onTap: _busy ? null : () => _run(_import))),
@@ -214,7 +292,17 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       Text(_status),
     ]);
     final detail = Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (book == null || (_query.isNotEmpty && !'${book.title} ${book.author} ${book.bookId}'.toLowerCase().contains(_query)))
+      if (_onlineBook != null) ...[
+        Text(_onlineBook!.title, style: Theme.of(context).textTheme.titleLarge),
+        Text('${_onlineBook!.author} · ${_onlineBook!.catalog.length} 章'),
+        TextField(controller: _first, enabled: !_busy, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '起始章')),
+        TextField(controller: _last, enabled: !_busy, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '结束章（最多 60 章）')),
+        FilledButton(onPressed: _busy ? null : () => _run(() => _downloadOnline(true)), child: const Text('下载并导出 EPUB（含书评）')),
+        OutlinedButton(onPressed: _busy ? null : () => _run(() => _downloadOnline(false)), child: const Text('下载并导出 TXT')),
+      ] else if (_onlineResults.isNotEmpty) ...[
+        for (final item in _onlineResults) ListTile(title: Text(item.title), subtitle: Text(item.author),
+          onTap: _busy ? null : () => _run(() => _openOnline(item.id))),
+      ] else if (book == null || (_query.isNotEmpty && !'${book.title} ${book.author} ${book.bookId}'.toLowerCase().contains(_query)))
         const Text('暂无匹配的本地小说资料')
       else ...[
         Text(book.title, style: Theme.of(context).textTheme.titleLarge),

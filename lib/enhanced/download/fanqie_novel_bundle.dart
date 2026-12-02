@@ -6,7 +6,10 @@ import 'download_epub.dart';
 
 /// Explicitly authorized local data, not an upstream API response.
 class FanqieNovelBundle {
-  FanqieNovelBundle._(this.book, this.chapters, this.reviews);
+  FanqieNovelBundle._(this.book, this.chapters, this.reviews, {this.bookReviewsComplete = false, this.websiteVisible = false});
+  final bool bookReviewsComplete, websiteVisible;
+  FanqieNovelBundle withSourceResult(bool complete) => FanqieNovelBundle._(book, chapters, reviews,
+    bookReviewsComplete: complete, websiteVisible: true);
   final Book book;
   final Map<String, String> chapters;
   final List<Review> reviews;
@@ -137,7 +140,8 @@ class FanqieNovelBundle {
     settings['titlePage'] = title;
     return buildDownloadEpub(selected, chapters,
       options: DownloadEpubOptions.fromJson(settings, allowWithoutReviews: true),
-      reviews: DownloadReviewData(reviews: reviews, bookComplete: false));
+      reviews: DownloadReviewData(reviews: reviews, bookComplete: bookReviewsComplete,
+        sourceWarnings: websiteVisible ? const ['正文仅为官网可见范围，不保证与 App 全文一致'] : const []));
   }
 
   Book selectBook(int first, int last) {
