@@ -28,6 +28,7 @@ class LongReviewStore {
         await db.execute('CREATE TABLE records (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE NOT NULL, book TEXT NOT NULL, chapter TEXT NOT NULL, anchor TEXT REFERENCES anchors(key), payload TEXT NOT NULL, bytes INTEGER NOT NULL)');
         await db.execute('CREATE INDEX records_book_seq ON records(book,seq)');
         await db.execute('CREATE INDEX records_chapter_seq ON records(book,chapter,seq)');
+        await db.execute('CREATE INDEX records_anchor_seq ON records(book,chapter,anchor,seq)');
         await db.execute('CREATE TABLE revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, record_key TEXT NOT NULL REFERENCES records(key) ON DELETE CASCADE, anchor TEXT REFERENCES anchors(key), payload TEXT NOT NULL, bytes INTEGER NOT NULL, saved INTEGER NOT NULL)');
         await db.execute('CREATE INDEX revisions_record ON revisions(record_key)');
         await db.execute('CREATE TABLE quota (id INTEGER PRIMARY KEY, rows INTEGER NOT NULL, bytes INTEGER NOT NULL)');
@@ -199,5 +200,7 @@ class LongReviewStore {
     await tx.rawUpdate('UPDATE quota SET rows=rows-?,bytes=bytes-? WHERE id=1',
       [sums['n'],(sums['b'] as int)+(rev['b'] as int)+(anchors['b'] as int)]);
   });
+  /// Hold a consistent local view for a streaming export. No network work inside it.
+  Future<T> readSnapshot<T>(Future<T> Function(DatabaseExecutor) action) => _db.transaction((tx) => action(tx));
   Future<void> close() => _db.close();
 }
