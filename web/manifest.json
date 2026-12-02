@@ -1,6 +1,6 @@
 {
-    "name": "swiftcat_downloader",
-    "short_name": "swiftcat_downloader",
+    "name": "书屿 · BookIsle",
+    "short_name": "书屿",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#FFFFFF",

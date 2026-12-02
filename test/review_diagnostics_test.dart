@@ -28,7 +28,7 @@ void main() {
     expect(await ReviewDiagnostics.exportText(), isNull);
     ReviewDiagnostics.record('test', {'label': '中文诊断'});
     final file = (await ReviewDiagnostics.exportText(now: DateTime.utc(2026, 12, 2)))!;
-    expect(file.fileName, 'lingmao-diagnostics-2026-12-02T00-00-00-000Z.txt');
+    expect(file.fileName, 'bookisle-diagnostics-2026-12-02T00-00-00-000Z.txt');
     final value = utf8.decode(file.bytes);
     expect(value, '${await ReviewDiagnostics.read()}\n');
     expect(jsonDecode(value)['label'], '中文诊断');

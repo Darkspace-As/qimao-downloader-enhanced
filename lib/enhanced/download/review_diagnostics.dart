@@ -89,7 +89,7 @@ class ReviewDiagnostics {
     if (value.trim().isEmpty) return null;
     final stamp = (now ?? DateTime.now()).toUtc().toIso8601String()
       .replaceAll(':', '-').replaceAll('.', '-');
-    return (fileName: 'lingmao-diagnostics-$stamp.txt', bytes: utf8.encode('$value\n'));
+    return (fileName: 'bookisle-diagnostics-$stamp.txt', bytes: utf8.encode('$value\n'));
   }
   static Future<void> clear() async {
     final operation = _pending.then((_) async {

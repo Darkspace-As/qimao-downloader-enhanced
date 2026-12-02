@@ -11,7 +11,7 @@ void main() {
     await tester.pumpWidget(ProviderScope(overrides: [downloadHistoryLoaderProvider.overrideWithValue(() async => [])], child: const MyApp()));
     await tester.pumpAndSettle();
 
-    expect(find.text('灵猫小说下载器'), findsOneWidget);
+    expect(find.text('书屿'), findsOneWidget);
     expect(find.byTooltip('高级离线导出'), findsNothing);
     expect(find.byTooltip('独立评论工具'), findsNothing);
     expect(find.byType(TextField), findsOneWidget);
@@ -74,11 +74,11 @@ void main() {
       expect(find.text('短剧'), findsNothing);
       await tester.tap(find.text('设置').first);
       await tester.pumpAndSettle();
-      for (final label in ['主题显示', '任务管理', '高级离线导出', '独立评论工具', '评论临时处理区', '我的书库', '使用指南', '工具与诊断', '关于灵猫']) {
+      for (final label in ['主题显示', '任务管理', '高级离线导出', '独立评论工具', '评论临时处理区', '我的书库', '使用指南', '工具与诊断', '关于书屿']) {
         expect(find.text(label), findsOneWidget);
       }
       expect(tester.getTopLeft(find.text('使用指南')).dy, lessThan(tester.getTopLeft(find.text('工具与诊断')).dy));
-      expect(tester.getTopLeft(find.text('工具与诊断')).dy, lessThan(tester.getTopLeft(find.text('关于灵猫')).dy));
+      expect(tester.getTopLeft(find.text('工具与诊断')).dy, lessThan(tester.getTopLeft(find.text('关于书屿')).dy));
       expect(find.text('任务管理'), findsOneWidget);
       await tester.tap(find.text('任务管理'));
       await tester.pumpAndSettle();
