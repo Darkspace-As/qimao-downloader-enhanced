@@ -1,5 +1,6 @@
 // lib/providers/book_provider.dart
 import 'dart:async';
+import '../enhanced/reviews/long_review_sink_stub.dart' if (dart.library.io) '../enhanced/reviews/long_review_sink_native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/api_client.dart';
@@ -355,6 +356,9 @@ final downloadProvider =
       final imported = ref.read(qimaoReviewSessionsProvider)[book.bookId]?.toDownload(book);
       if (!options.authorizedOnlineReviews || !(await ref.read(reviewConsentProvider.future))) return imported ?? const DownloadReviewData();
       final result = await ref.read(qimaoCollectorProvider).collect(book, chapters, options, status);
+      String? archiveWarning;
+      try { await archiveCollectedReviews(result.reviews); }
+      catch (_) { archiveWarning = '长期评论资料库保存未完成，已有记录和正文仍保留'; }
       final snapshots = ref.read(qimaoTaskReviewsProvider.notifier);
       final valuesByBook = Map<String, DownloadReviewData>.of(snapshots.state)..remove(book.bookId);
       valuesByBook[book.bookId] = result;
@@ -382,7 +386,7 @@ final downloadProvider =
           ...(imported?.reviews.where((r) => r.chapterId != null) ?? const []),
       ]), evaluationFields: {...?imported?.evaluationFields, ...result.evaluationFields},
         bookComplete: result.bookComplete, paragraphComplete: result.paragraphComplete,
-        sourceWarnings: result.sourceWarnings);
+        sourceWarnings: [...result.sourceWarnings, if (archiveWarning != null) archiveWarning]);
     },
     evaluationSource: (book) => {
       ...?ref.read(qimaoEvaluationCacheProvider)[book.bookId],
