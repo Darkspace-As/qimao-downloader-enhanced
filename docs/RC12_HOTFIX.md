@@ -6,3 +6,5 @@
 - 更新 Flutter 界面回归、Dart 及 Python 热门排序回归，保留之前的测试和构建门禁。此提交不请求新发行；以实际 Actions 结果为准。
 
 构建 #46852280015 静态分析仅报新增测试两处缺少花括号，已修复。四入口导航及番茄本地导出基础见 FANQIE_INTEGRATION_PLAN.md。新 CI 待核验。
+
+构建 46853914038：Flutter analyze 已通过；Python 评论回归因 folded 局部变量先使用后赋值而失败。已将每页 source 判断移至 params 构造前，并增加首个普通请求热门/最新排序回归。原有折叠 sort=1 不变；不绕过任何 CI 门禁。

@@ -115,11 +115,11 @@ def book_reviews(client, book_id, pages, tag, sort, short_max=None, evaluation_l
     complete = False
     source_pages = {'normal': 0, 'folded': 0}
     for page in range(pages):
+        folded = source == 'folded'
         params = {'book_id': book_id, 'circle_id': book_id, 'tag_id': tag,
                   'sort': '1' if folded else sort, 'need_common': '1' if page == 0 else '0'}
         if cursor is not None:
             params['next_id'] = cursor
-        folded = source == 'folded'
         path = '/api/v2/book-comment/fold-list' if folded else '/api/v2/community/book-evaluates'
         options = {'app_version': '80400'} if folded else {}
         data = client.request(COMMENT_HOST, path, params, **options)['data']
