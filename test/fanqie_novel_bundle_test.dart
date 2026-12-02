@@ -1,0 +1,29 @@
+import 'dart:convert';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:swiftcat_downloader/enhanced/download/fanqie_novel_bundle.dart';
+import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
+
+void main() {
+  final data = <String, dynamic>{'version': 1, 'source': 'fanqie', 'bookId': '123', 'title': '原创小说', 'author': '原创作者',
+    'chapters': [{'id': '1', 'title': '第一章', 'content': '原创第一段'}, {'id': '2', 'title': '第二章', 'content': '原创第二段'}],
+    'reviews': [{'type': 'book', 'source': 'fanqie', 'bookId': '123', 'id': 'r1', 'body': '原创书评'}]};
+  test('authorized offline novel uses independent identity and shared EPUB engine', () {
+    final bundle = FanqieNovelBundle.parse(jsonEncode(data));
+    expect(bundle.book.bookId, 'fanqie:123');
+    expect(bundle.reviews.single.bookId, bundle.book.bookId);
+    expect(bundle.selectBook(2, 2).catalog.single.id, '2');
+    final result = bundle.exportEpub(const DownloadEpubOptions(bookReviews: true, paragraphReviews: true), 1, 2);
+    expect(result.bookReviewCount, 1);
+    expect(result.paragraphReviewCount, 0);
+    expect(result.bytes, isNotEmpty);
+    expect(result.warnings, isNotEmpty);
+  });
+  test('reject wrong source, mixed book and invalid chapter range', () {
+    expect(() => FanqieNovelBundle.parse(jsonEncode({...data, 'source': 'qimao'})), throwsFormatException);
+    expect(() => FanqieNovelBundle.parse(jsonEncode({...data, 'reviews': [
+      {'type': 'book', 'source': 'fanqie', 'bookId': 'other', 'id': 'r', 'body': '原创'},
+    ]})), throwsFormatException);
+    final bundle = FanqieNovelBundle.parse(jsonEncode(data));
+    expect(() => bundle.selectBook(1, 3), throwsRangeError);
+  });
+}

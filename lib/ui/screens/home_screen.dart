@@ -21,16 +21,17 @@ import 'download_center_screen.dart';
 import 'library_screen.dart';
 import 'batch_download_screen.dart';
 import 'review_diagnostics_screen.dart';
+import 'fanqie_novel_screen_stub.dart' if (dart.library.io) 'fanqie_novel_screen.dart';
 import '../../enhanced/download/review_checkpoint.dart';
 import '../../enhanced/download/epub_source_snapshot.dart';
 import '../../enhanced/download/batch_input.dart';
 
-const _labels = ['发现', '书籍设置', '设置'];
+const _labels = ['七猫', '番茄', '书籍设置', '设置'];
 const _icons = [
-  Icons.explore_outlined, Icons.auto_stories_outlined, Icons.settings_outlined,
+  Icons.explore_outlined, Icons.menu_book_outlined, Icons.auto_stories_outlined, Icons.settings_outlined,
 ];
 const _selectedIcons = [
-  Icons.explore, Icons.auto_stories, Icons.settings,
+  Icons.explore, Icons.menu_book, Icons.auto_stories, Icons.settings,
 ];
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -111,7 +112,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final header = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('发现下一本书', style: Theme.of(context).textTheme.headlineSmall),
+        Text('七猫小说', style: Theme.of(context).textTheme.headlineSmall),
         const SizedBox(height: 8),
         const Text('搜索小说，使用书籍设置中的默认配置下载。'),
         const SizedBox(height: 20),
@@ -185,7 +186,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _openBookMetadata() async {
     final book = ref.read(bookProvider).book;
     if (book == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先在发现页选择一本小说')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先在七猫页选择一本小说')));
       return;
     }
     Map<String, String> saved;
@@ -310,7 +311,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       Text('先设置扉页、排版、评论和气泡，保存后下载时自动使用。'),
       SizedBox(height: 20),
       Text('2. 搜索与下载', style: TextStyle(fontWeight: FontWeight.bold)),
-      Text('发现页搜索小说或输入书籍 ID，点开始下载。默认整本；展开本次任务可改章节范围与资料。'),
+      Text('七猫页搜索小说或输入书籍 ID，点开始下载。默认整本；展开本次任务可改章节范围与资料。'),
       SizedBox(height: 20),
       Text('3. 管理文件', style: TextStyle(fontWeight: FontWeight.bold)),
       Text('设置 → 任务管理，查看文件是否存在、打开、另存副本或分别删除历史和文件。'),
@@ -350,7 +351,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 800;
     final pages = IndexedStack(index: _page, children: [
-      _discover(), _bookSettings(), _settings(),
+      _discover(), const FanqieNovelScreen(), _bookSettings(), _settings(),
     ]);
     return Scaffold(
       appBar: AppBar(

@@ -58,10 +58,16 @@ void main() {
       await tester.enterText(find.byType(TextField), 'my local sample');
       expect(find.text('工作台'), findsNothing);
       if (width >= 800) {
-        expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).destinations.length, 3);
+        expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).destinations.length, 4);
       } else {
-        expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations.length, 3);
+        expect(tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations.length, 4);
       }
+      await tester.tap(find.text('番茄'));
+      await tester.pumpAndSettle();
+      expect(find.text('番茄小说'), findsOneWidget);
+      expect(find.text('导入番茄小说资料'), findsOneWidget);
+      expect(find.text('漫画'), findsNothing);
+      expect(find.text('短剧'), findsNothing);
       await tester.tap(find.text('设置').first);
       await tester.pumpAndSettle();
       for (final label in ['主题显示', '任务管理', '高级离线导出', '独立评论工具', '评论临时处理区', '我的书库', '使用指南', '工具与诊断', '关于灵猫']) {
@@ -102,7 +108,7 @@ void main() {
       expect(find.text('清除 EPUB 补评快照'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('发现'));
+      await tester.tap(find.text('七猫'));
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(find.byType(TextField)).controller?.text, 'my local sample');
       expect(tester.takeException(), isNull);
