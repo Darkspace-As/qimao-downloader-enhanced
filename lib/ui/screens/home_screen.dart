@@ -493,9 +493,9 @@ class _MaintenanceSettingsScreenState extends ConsumerState<_MaintenanceSettings
                 await ReviewCheckpoint.clearAll();
                 if (!mounted) return;
                 ref.read(qimaoCollectorProvider).clearCache();
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('评论采集缓存已清除')));
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('评论采集缓存已清除')));
               } catch (_) {
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('缓存清除失败')));
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('缓存清除失败')));
               }
             }),
           const Divider(height: 1),
@@ -509,9 +509,9 @@ class _MaintenanceSettingsScreenState extends ConsumerState<_MaintenanceSettings
               if (!mounted || confirmed != true || ref.read(downloadProvider).isDownloading) return;
               try {
                 await EpubSourceSnapshot.clearAll();
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('补评快照已清除')));
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('补评快照已清除')));
               } catch (_) {
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('快照清除失败')));
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('快照清除失败')));
               }
             }),
         ])),
@@ -533,7 +533,7 @@ class _MaintenanceSettingsScreenState extends ConsumerState<_MaintenanceSettings
                   if (book != null) await ref.read(autoBookReviewLoaderProvider)(book);
                 }
               } catch (_) {
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('授权设置保存失败')));
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('授权设置保存失败')));
               } finally {
                 if (mounted) setState(() => _savingReviewConsent = false);
               }

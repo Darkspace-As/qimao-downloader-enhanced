@@ -275,7 +275,11 @@ class QimaoReviewCollector {
           (raw) => QimaoReviewImport.book(book.bookId, raw),
           (parsed) => !parsed.cursorInvalid && parsed.skippedRows == 0 &&
             (parsed.nextId == null || !bookCursors.contains(parsed.nextId)));
-        if (parsed.nextId == null && !parsed.cursorInvalid) bookStopReason = '来源未提供更多书评游标';
+        if (parsed.cursorInvalid) {
+          bookStopReason = '来源书评分页游标格式异常';
+        } else if (parsed.nextId == null) {
+          bookStopReason = '来源未提供更多书评游标';
+        }
         if (parsed.nextId != null) bookCursors.add(parsed.nextId!);
         if (cursor == null) evaluation = parsed.evaluation;
         if (parsed.cursorInvalid) { bookIssue = true; note('书评分页游标格式异常，已保留有效书评'); }
@@ -291,7 +295,8 @@ class QimaoReviewCollector {
       }
     } catch (_) {
       stopped = true;
-      note(_pauseRequested ? '书评收录已暂停' : stopReason ?? '书籍评价请求失败或响应异常，停止后续联网收录');
+      bookStopReason = _pauseRequested ? '书评收录已暂停' : stopReason ?? '书籍评价请求失败或响应异常';
+      note(bookStopReason!);
     }
     if (options.paragraphReviews) {
       paragraphComplete = true;

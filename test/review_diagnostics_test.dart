@@ -9,6 +9,7 @@ void main() {
       'list': [{'content': 'PRIVATE_BODY', 'nickname': 'PRIVATE_NAME'}],
       'next_id': 'PRIVATE_CURSOR', 'token': 'PRIVATE_TOKEN',
       'pagination': {'next_cursor': 'PRIVATE_CURSOR', 'has_more': true},
+      'fold_data': {'page_info': {'secret': 'PRIVATE_FOLD'}, 'next_cursor': 'PRIVATE_FOLD_CURSOR'},
       'time_zone': {'comment_list': [], 'next_id': 123},
     }}, 123);
     final log = await ReviewDiagnostics.read();
@@ -18,6 +19,7 @@ void main() {
     expect(entry['next_id'], 'string');
     expect(entry['time_zone.cursor'], 'number');
     expect(entry['pagination.pagination'], {'next_cursor': 'string', 'has_more': 'boolean'});
+    expect(entry['pagination.fold_data'], {'next_cursor': 'string', 'page_info': 'object'});
     await ReviewDiagnostics.clear();
     expect(await ReviewDiagnostics.read(), isEmpty);
   });

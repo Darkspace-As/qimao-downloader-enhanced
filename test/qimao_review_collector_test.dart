@@ -61,6 +61,40 @@ void main() {
     expect(calls.first, 'book:null');
   });
 
+  test('terminal partial pages and empty paragraphs are reused without claiming completeness', () async {
+    await ReviewCheckpoint.clearAll();
+    addTearDown(ReviewCheckpoint.clearAll);
+    final calls = <String>[];
+    final events = <Map<String, Object?>>[];
+    QimaoReviewCollector make() => QimaoReviewCollector(useCheckpoints: true,
+      minimumInterval: Duration.zero, onMetrics: events.add,
+      bookPage: (_, cursor, _) async {
+        calls.add('book:$cursor');
+        return {'data': {'evaluates_info': {'score': '9.5', 'eval_people_count': 100, 'eval_comment_count': 100},
+          'list': [{'comment_id': 'b1', 'content': '原创首批书评'}]}};
+      },
+      bubbles: (_, _, _) async {
+        calls.add('bubble');
+        return bubbleResponse([{'p': pid(' 原创正文 '), 'c': 2}]);
+      },
+      paragraphPage: (_, _, _, cursor, _) async {
+        calls.add('paragraph:$cursor');
+        return {'data': {'time_zone': {'comment_list': []}}};
+      });
+    final first = await make().collect(book, chapters, options, null);
+    expect(calls, ['book:null', 'bubble', 'paragraph:null']);
+    expect(first.bookComplete, isFalse);
+    expect(first.paragraphComplete, isFalse);
+    expect(first.reviews.length, 1);
+    calls.clear();
+    final second = await make().collect(book, chapters, options, null);
+    expect(calls, isEmpty);
+    expect(second.bookComplete, isFalse);
+    expect(second.paragraphComplete, isFalse);
+    expect(events.last['reusedPages'], 3);
+    expect(events.last['bookStopReason'], '来源未提供更多书评游标');
+  });
+
   test('cooperative pause preserves first response, explicit resume uses its cursor', () async {
     await ReviewCheckpoint.clearAll();
     addTearDown(ReviewCheckpoint.clearAll);
