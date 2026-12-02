@@ -20,6 +20,7 @@ class ReviewCheckpoint {
     return checkpoint;
   }
   static Future<void> clearAll() => storage.clearAll();
+  static Future<void> clearScopes(Iterable<String> scopes) => storage.clearScopes(scopes);
   static Future<ReviewCheckpoint> open(String key) async {
     try {
       final raw = await storage.read(key);

@@ -131,6 +131,18 @@ class EpubSourceSnapshot {
     final reader=await open(epubPath);
     return reader.readRange(1,reader.book.catalog.length);
   }
+  /// Drop a matching temporary snapshot, never the user's exported EPUB.
+  static Future<void> discardForFile(String epubPath) async {
+    final source=File(epubPath);
+    if(await FileSystemEntity.type(epubPath,followLinks:false)!=FileSystemEntityType.file) throw StateError('原文件不可用');
+    final digest=(await sha256.bind(source.openRead()).first).toString();
+    final root=await _root();
+    if(root==null)return;
+    final parts=Directory(p.join(root.path,'$digest.parts'));
+    final legacy=File(p.join(root.path,'$digest.json'));
+    if(await FileSystemEntity.type(parts.path,followLinks:false)==FileSystemEntityType.directory) await parts.delete(recursive:true);
+    if(await FileSystemEntity.type(legacy.path,followLinks:false)==FileSystemEntityType.file) await legacy.delete();
+  }
   static Future<void> clearAll() async {
     final root=await _root();
     if(root==null) return;

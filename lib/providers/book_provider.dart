@@ -1,6 +1,5 @@
 // lib/providers/book_provider.dart
 import 'dart:async';
-import '../enhanced/reviews/long_review_sink_stub.dart' if (dart.library.io) '../enhanced/reviews/long_review_sink_native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/api_client.dart';
@@ -345,10 +344,26 @@ final qimaoEvaluationCacheProvider = StateProvider<Map<String, Map<String, Strin
 // Last automatic task results, separately from manually imported sessions.
 final qimaoTaskReviewsProvider = StateProvider<Map<String, DownloadReviewData>>((ref) => const {});
 
+/// Release only the completed book's session objects and persistent pages.
+final finishReviewExportProvider = Provider<Future<void> Function(String)>((ref) {
+  return (id) async {
+    await ref.read(qimaoCollectorProvider).finishBook(id);
+    final sessions=ref.read(qimaoReviewSessionsProvider.notifier);
+    sessions.state=Map.of(sessions.state)..remove(id);
+    final tasks=ref.read(qimaoTaskReviewsProvider.notifier);
+    tasks.state=Map.of(tasks.state)..remove(id);
+    final evaluations=ref.read(qimaoEvaluationCacheProvider.notifier);
+    evaluations.state=Map.of(evaluations.state)..remove(id);
+    final status=ref.read(autoReviewStatusProvider.notifier);
+    status.state=Map.of(status.state)..remove(id);
+  };
+});
+
 final downloadProvider =
     StateNotifierProvider<DownloadNotifier, DownloadState>((ref) {
   final apiClient = ref.watch(apiClientProvider);
   return DownloadNotifier(BookDownloader(apiClient,
+    onFinalReviewExport: ref.read(finishReviewExportProvider),
     onMetrics: (values) { final n = ref.read(downloadMetricsProvider.notifier); n.state = {...n.state, ...values}; },
     contextReviewSource: (book, chapters, options, status) async {
       final source = ref.read(downloadReviewSourceProvider);
@@ -356,9 +371,6 @@ final downloadProvider =
       final imported = ref.read(qimaoReviewSessionsProvider)[book.bookId]?.toDownload(book);
       if (!options.authorizedOnlineReviews || !(await ref.read(reviewConsentProvider.future))) return imported ?? const DownloadReviewData();
       final result = await ref.read(qimaoCollectorProvider).collect(book, chapters, options, status);
-      String? archiveWarning;
-      try { await archiveCollectedReviews(result.reviews); }
-      catch (_) { archiveWarning = '长期评论资料库保存未完成，已有记录和正文仍保留'; }
       final snapshots = ref.read(qimaoTaskReviewsProvider.notifier);
       final valuesByBook = Map<String, DownloadReviewData>.of(snapshots.state)..remove(book.bookId);
       valuesByBook[book.bookId] = result;
@@ -386,7 +398,7 @@ final downloadProvider =
           ...(imported?.reviews.where((r) => r.chapterId != null) ?? const []),
       ]), evaluationFields: {...?imported?.evaluationFields, ...result.evaluationFields},
         bookComplete: result.bookComplete, paragraphComplete: result.paragraphComplete,
-        sourceWarnings: [...result.sourceWarnings, if (archiveWarning != null) archiveWarning]);
+        sourceWarnings: result.sourceWarnings);
     },
     evaluationSource: (book) => {
       ...?ref.read(qimaoEvaluationCacheProvider)[book.bookId],

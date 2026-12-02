@@ -109,6 +109,13 @@ class QimaoReviewCollector {
   void pause() { if (_active) _pauseRequested = true; }
   final _cache = <String, (DateTime, DownloadReviewData)>{};
   void clearCache() => _cache.clear();
+  /// Finalization runs only after the collector has returned and output is verified.
+  Future<void> finishBook(String bookId) async {
+    if (_active) throw StateError('评论任务仍在运行');
+    _cache.clear();
+    await ReviewCheckpoint.clearScopes(ReviewSort.values.map((sort) =>
+      ReviewCheckpoint.pageKey(['chapter-scoped-v2', bookId, sort.name])));
+  }
 
   String _key(Book book, Map<String, String> chapters, DownloadEpubOptions options) =>
     sha256.convert(utf8.encode(jsonEncode([

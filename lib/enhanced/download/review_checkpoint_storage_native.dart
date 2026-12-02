@@ -16,7 +16,7 @@ bool get persistentPages => _directory != null;
 const _maxStoredBytes = 1024 * 1024 * 1024;
 const _maxStoredPages = 250000;
 const _maxPageBytes = 2 * 1024 * 1024;
-const _retention = Duration(days: 30);
+const _retention = Duration(hours: 24);
 mobile.DatabaseFactory _factory() {
   if (_forceFfi || Platform.isLinux || Platform.isWindows) {
     desktop.sqfliteFfiInit();
@@ -125,6 +125,37 @@ Future<void> write(String key, String value) async {
   entries.sort((a, b) => times[b.path]!.compareTo(times[a.path]!));
   final others = entries.where((entry) => entry.path != file.path);
   for (final entry in others.skip(3)) { await entry.delete(); }
+}
+/// Delete only the requested book/sort scopes, including legacy JSON.
+Future<void> clearScopes(Iterable<String> scopes) async {
+  final keys=scopes.toSet();
+  for(final key in keys) { _name(key); _memory.remove(key); }
+  if(persistentPages && (await File(_dbPath).exists() || _opening!=null)) {
+    final db=await _database();
+    final remaining=await db.transaction((tx) async {
+      for(final key in keys) {
+        await tx.delete('pages',where:'scope=?',whereArgs:[key]);
+      }
+      await tx.execute('UPDATE totals SET bytes=(SELECT COALESCE(SUM(bytes),0) FROM pages),count=(SELECT COUNT(*) FROM pages) WHERE id=1');
+      return (await tx.query('totals',columns:['count'],where:'id=1')).single['count'] as int;
+    });
+    if(remaining==0) {
+      await db.close(); _opening=null;
+      await _factory().deleteDatabase(_dbPath);
+    } else {
+      // SQLite DELETE alone does not shrink an existing file.
+      await db.execute('VACUUM');
+    }
+  }
+  final root=await _root();
+  if(root!=null) {
+    for(final key in keys) {
+      for(final suffix in ['.json','.json.tmp']) {
+        final file=File(p.join(root.path,key+suffix));
+        if(await FileSystemEntity.type(file.path,followLinks:false)==FileSystemEntityType.file) await file.delete();
+      }
+    }
+  }
 }
 Future<void> clearAll() async {
   _memory.clear();

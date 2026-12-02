@@ -19,7 +19,13 @@ void main() {
     expect(data['data']['next_id'], 'provided-cursor');
     expect(data.toString(), isNot(contains('secret')));
     expect(await (await ReviewCheckpoint.open(ReviewCheckpoint.pageKey(['book', 'other']))).readStoredPage(page), isNull);
-    await ReviewCheckpoint.clearAll();
-    expect(await (await ReviewCheckpoint.open(key)).readStoredPage(page), isNull);
+    final otherKey=ReviewCheckpoint.pageKey(['book','other']);
+    final other=await ReviewCheckpoint.open(otherKey);
+    expect(await other.savePage(page, {'data': {'list': []}}),isTrue);
+    await ReviewCheckpoint.clearScopes([key]);
+    expect(await (await ReviewCheckpoint.open(key)).readStoredPage(page),isNull);
+    expect(await (await ReviewCheckpoint.open(otherKey)).readStoredPage(page),isNotNull);
+    await ReviewCheckpoint.clearScopes([otherKey]);
+    expect(await (await ReviewCheckpoint.open(otherKey)).readStoredPage(page),isNull);
   });
 }

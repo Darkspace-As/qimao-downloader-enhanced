@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show PlatformException, MissingPluginExce
 import '../enhanced/download/review_diagnostics.dart';
 import 'package:archive/archive.dart';
 import 'package:dio/dio.dart';
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 
@@ -28,7 +29,16 @@ class BookDownloader {
   final DownloadContextReviewSource? contextReviewSource;
   final Map<String, String> Function(Book book)? evaluationSource;
   final void Function(Map<String, Object?>)? onMetrics;
-  BookDownloader(this._apiClient, {this.reviewSource, this.evaluationSource, this.contextReviewSource, this.onMetrics});
+  final Future<void> Function(String bookId)? onFinalReviewExport;
+  BookDownloader(this._apiClient, {this.reviewSource, this.evaluationSource, this.contextReviewSource, this.onMetrics, this.onFinalReviewExport});
+
+  Future<String?> _finishReviewExport(Book book, DownloadEpubOptions options) async {
+    if (!options.wantsReviews && !options.authorizedOnlineReviews) return null;
+    try {
+      await onFinalReviewExport?.call(book.bookId);
+      return null;
+    } catch (_) { return '文件已保存，但临时评论清理未完成，可在设置中清理'; }
+  }
 
   // --- 新增: Web平台专用的下载方法 ---
   Future<Uint8List> downloadBookForWeb({
@@ -331,9 +341,14 @@ class BookDownloader {
     onWarnings?.call(result.warnings);
     await _writeEpub(path, result.bytes);
     onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount});
-    try {
-      await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(book, chapters, options, cover));
-    } catch (_) { onWarnings?.call(['正文已保存，但补评快照不可用']); }
+    if (result.warnings.isEmpty) {
+      final cleanup = await _finishReviewExport(book, options);
+      if (cleanup != null) onWarnings?.call([cleanup]);
+    } else if (options.wantsReviews) {
+      try {
+        await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(book, chapters, options, cover));
+      } catch (_) { onWarnings?.call(['正文已保存，但补评快照不可用']); }
+    }
   }
 
   Future<DownloadEpubResult> supplementEpub(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
@@ -344,6 +359,11 @@ class BookDownloader {
       evaluationFields: evaluationSource?.call(snapshot.book) ?? const {});
     await _writeEpub(path, result.bytes);
     onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount});
+    if (result.warnings.isEmpty) {
+      final cleanup = await _finishReviewExport(snapshot.book, options);
+      if (cleanup != null) return DownloadEpubResult(result.bytes, [cleanup], result.bookReviewCount, result.paragraphReviewCount);
+      return result;
+    }
     try {
       await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(snapshot.book, snapshot.chapters, options, snapshot.cover));
     } catch (_) {
@@ -358,6 +378,10 @@ class BookDownloader {
     try {
       final pending = File(p.join(temp.path, 'book.epub'));
       await pending.writeAsBytes(bytes, flush: true);
+      if (await pending.length() != bytes.length ||
+          (await sha256.bind(pending.openRead()).first).toString() != sha256.convert(bytes).toString()) {
+        throw StateError('EPUB 文件写入校验失败');
+      }
       await pending.rename(target.path);
     } finally {
       await temp.delete(recursive: true);
