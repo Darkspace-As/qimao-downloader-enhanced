@@ -35,6 +35,8 @@ class ReviewEpubExporter {
     String markerColor = '#9a9a9a', double markerScale = 1,
     List<int>? customMarkerBytes,
     Map<Review, List<EpubIllustration>> reviewImages = const {},
+    Map<(String, int, String), int> paragraphSourceCounts = const {},
+    bool preferSourceCount = false,
   }) {
     if (markerColor.length != 7 || !RegExp(r'^#[0-9a-fA-F]{6}').hasMatch(markerColor) || !markerScale.isFinite || markerScale < .6 || markerScale > 1.8) {
       throw ArgumentError('Invalid marker style');
@@ -87,6 +89,7 @@ class ReviewEpubExporter {
       // 使用章节下标 + 已定位段落 ID，不使用可能重复的外部 review.id。
       final groups = <String, XmlElement>{};
       final groupReferences = <String, XmlElement>{};
+      final groupSourceCounts = <String, Set<int>>{};
       final chapterIndices = {for (var i = 0; i < book.chapters.length; i++) book.chapters[i].id: i};
       var serial = 0;
       for (final review in selected) {
@@ -214,6 +217,13 @@ class ReviewEpubExporter {
             groups[key] = group;
             appendices[chapterIndex]!.children.add(group);
           }
+          final anchor = review.anchor;
+          if (anchor != null && review.chapterId != null) {
+            final reported = paragraphSourceCounts[(review.chapterId!, anchor.index, anchor.hash)];
+            if (reported != null && reported > 0) {
+              groupSourceCounts.putIfAbsent(key, () => <int>{}).add(reported);
+            }
+          }
           group.children.add(note);
           continue;
         }
@@ -226,8 +236,11 @@ class ReviewEpubExporter {
         appendices[chapterIndex]!.children.add(note);
       }
       for (final entry in groups.entries) {
-        final count = entry.value.childElements
+        final exported = entry.value.childElements
             .where((e) => e.name.local == 'article').length;
+        final candidates = groupSourceCounts[entry.key];
+        final sourceCount = candidates?.length == 1 ? candidates!.single : null;
+        final count = preferSourceCount ? sourceCount ?? exported : exported;
         final ref = groupReferences[entry.key]!;
         if (downloadMarker == 'bubble') {
           final name = 'comment-marker-$count.svg';
@@ -256,8 +269,11 @@ class ReviewEpubExporter {
         } else {
           ref.children.add(XmlText(' [段评 $count]'));
         }
-        ref.setAttribute('aria-label', '查看本段的 $count 条段评');
-        entry.value.childElements.first.children.add(XmlText('本段评论（$count 条）'));
+        ref.setAttribute('aria-label', '查看本段已收录的 $exported 条段评');
+        final heading = !preferSourceCount ? '本段评论（$exported 条）' : sourceCount == null
+          ? '本段评论（已导出 $exported 条；来源总数未知）'
+          : '本段评论（来源 $sourceCount 条；已导出 $exported 条）';
+        entry.value.childElements.first.children.add(XmlText(heading));
       }
       if (bookNotes.isNotEmpty) {
         replacements['EPUB/reviews.xhtml'] = XmlDocument([

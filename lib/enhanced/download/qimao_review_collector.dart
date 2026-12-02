@@ -173,6 +173,7 @@ class QimaoReviewCollector {
     final coveredChapters = <int>{};
     final fullyCoveredChapters = <int>{};
     final completeByChapter = <int, int>{};
+    final sourceCounts = <(String, int, String), int>{};
     String? scopeStopReason;
     String? stopReason;
     String? bookStopReason;
@@ -447,7 +448,19 @@ class QimaoReviewCollector {
           checkedChapters++;
           discoveredParagraphScopes += mapping.matches.length;
           if (mapping.matches.isNotEmpty) {
-            queue.add((index: i, chapter: chapter, version: chapterVersion, mapping: mapping, next: 0));
+            for (final match in mapping.matches) {
+              sourceCounts[(chapter.id, match.anchor.index, match.anchor.hash)] = match.count;
+            }
+            // Keep cross-chapter fairness; within each chapter prioritize the
+            // highest expected usable yield, with original order as tie break.
+            final ranked = mapping.matches.toList()..sort((a, b) {
+              final aYield = a.count < options.paragraphReviewLimit ? a.count : options.paragraphReviewLimit;
+              final bYield = b.count < options.paragraphReviewLimit ? b.count : options.paragraphReviewLimit;
+              final order = bYield.compareTo(aYield);
+              return order == 0 ? a.anchor.index.compareTo(b.anchor.index) : order;
+            });
+            queue.add((index: i, chapter: chapter, version: chapterVersion,
+              mapping: BubbleMapping(ranked, mapping.unresolved, malformedRows: mapping.malformedRows), next: 0));
           } else if (mapping.unresolved.isEmpty && mapping.malformedRows == 0) {
             fullyCoveredChapters.add(i);
           }
@@ -561,7 +574,8 @@ class QimaoReviewCollector {
     publish(phase: _pauseRequested ? 'paused' : 'finished');
     final data = DownloadReviewData(reviews: List.unmodifiable(rows),
       evaluationFields: Map.unmodifiable(evaluation.fields), bookComplete: bookComplete,
-      paragraphComplete: paragraphComplete, sourceWarnings: List.unmodifiable(notes));
+      paragraphComplete: paragraphComplete, paragraphSourceCounts: Map.unmodifiable(sourceCounts),
+      sourceWarnings: List.unmodifiable(notes));
     if (bookComplete && paragraphComplete && notes.isEmpty && cacheTtl > Duration.zero) {
       _cache.removeWhere((_, value) => DateTime.now().difference(value.$1) >= cacheTtl);
       if (_cache.length >= 4) _cache.remove(_cache.keys.first);

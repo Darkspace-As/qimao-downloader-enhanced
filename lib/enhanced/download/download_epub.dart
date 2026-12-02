@@ -16,10 +16,13 @@ enum UnvolumedBookMode { body, byChapters, byCharacters, flat }
 enum DownloadEpubLayout { sample, compact, loose, custom }
 enum DownloadReviewMarker { bubble, topRight, bottomRight, number, text, customImage }
 
+enum ParagraphCountMode { exported, source }
+
 class DownloadEpubOptions {
   const DownloadEpubOptions({
     this.layout = DownloadEpubLayout.sample,
     this.marker = DownloadReviewMarker.bubble,
+    this.paragraphCountMode = ParagraphCountMode.exported,
     this.bookReviews = true, this.paragraphReviews = true,
     this.cover = true, this.commentImages = true,
     this.allowWithoutReviews = false, this.authorizedOnlineReviews = false,
@@ -34,6 +37,7 @@ class DownloadEpubOptions {
   });
   final DownloadEpubLayout layout;
   final DownloadReviewMarker marker;
+  final ParagraphCountMode paragraphCountMode;
   final bool bookReviews, paragraphReviews, cover, commentImages, allowWithoutReviews;
   /// Explicit per-task permission; never serialized into saved defaults.
   final bool authorizedOnlineReviews;
@@ -102,6 +106,7 @@ class DownloadEpubOptions {
 
   Map<String, dynamic> toJson() => {
     'version': 1, 'layout': layout.name, 'marker': marker.name,
+    'paragraphCountMode': paragraphCountMode.name,
     'bookReviews': bookReviews, 'paragraphReviews': paragraphReviews,
     'cover': cover, 'commentImages': commentImages, 'illustrations': illustrations, 'preserveVolumes': preserveVolumes,
     'unvolumedMode': unvolumedMode.name, 'chaptersPerVolume': chaptersPerVolume, 'charactersPerVolume': charactersPerVolume,
@@ -119,6 +124,7 @@ class DownloadEpubOptions {
     final value = DownloadEpubOptions(
       layout: DownloadEpubLayout.values.byName(read<String>('layout')),
       marker: DownloadReviewMarker.values.byName(read<String>('marker')),
+      paragraphCountMode: ParagraphCountMode.values.byName(read<String>('paragraphCountMode')),
       bookReviews: read<bool>('bookReviews'), paragraphReviews: read<bool>('paragraphReviews'),
       cover: read<bool>('cover'), commentImages: read<bool>('commentImages'),
       illustrations: read<bool>('illustrations'), preserveVolumes: read<bool>('preserveVolumes'),
@@ -141,9 +147,12 @@ class DownloadEpubOptions {
 class DownloadReviewData {
   const DownloadReviewData({
     this.reviews = const [], this.bookComplete = false,
+    this.paragraphSourceCounts = const {},
     this.paragraphComplete = false, this.images = const {}, this.evaluationFields = const {}, this.sourceWarnings = const [],
   });
   final List<Review> reviews;
+  /// Verified source count by chapter, original anchor index and text hash.
+  final Map<(String, int, String), int> paragraphSourceCounts;
   /// Keys are the same Review instances as the reviews list; bytes are local, authorized assets.
   final Map<Review, List<EpubIllustration>> images;
   final bool bookComplete, paragraphComplete;
@@ -272,7 +281,9 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
     configuration: config, css: css, modified: modified,
     downloadMarker: options.marker.name, markerColor: options.markerColor,
     markerScale: options.markerScale, customMarkerBytes: options.customMarkerBytes,
-    reviewImages: options.commentImages ? reviews.images : const {});
+    reviewImages: options.commentImages ? reviews.images : const {},
+    paragraphSourceCounts: options.paragraphCountMode == ParagraphCountMode.source ? reviews.paragraphSourceCounts : const {},
+    preferSourceCount: options.paragraphCountMode == ParagraphCountMode.source);
   warnings.addAll(result.warnings);
   if (result.warnings.isNotEmpty && !options.allowWithoutReviews) {
     throw StateError(result.warnings.join('；'));
@@ -325,7 +336,8 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
   }
   if (evaluationFields.isNotEmpty) {
     data = DownloadReviewData(reviews: data.reviews, images: data.images, bookComplete: data.bookComplete,
-      paragraphComplete: data.paragraphComplete, evaluationFields: {...evaluationFields, ...data.evaluationFields}, sourceWarnings: data.sourceWarnings);
+      paragraphComplete: data.paragraphComplete, paragraphSourceCounts: data.paragraphSourceCounts,
+      evaluationFields: {...evaluationFields, ...data.evaluationFields}, sourceWarnings: data.sourceWarnings);
   }
   if (!options.allowWithoutReviews && ((options.bookReviews && !data.bookComplete) ||
       (options.paragraphReviews && !data.paragraphComplete)) && data.sourceWarnings.isNotEmpty) {

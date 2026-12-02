@@ -22,6 +22,25 @@ final data = DownloadReviewData(bookComplete: true, paragraphComplete: true, rev
 String read(Archive archive, String path) => utf8.decode(archive.findFile(path)!.content);
 
 void main() {
+  test('paragraph marker source total differs from actual exported article count', () {
+    final anchor = data.reviews[1].anchor!;
+    final supplied = DownloadReviewData(bookComplete: true, paragraphComplete: true,
+      reviews: data.reviews, paragraphSourceCounts: {('one', anchor.index, anchor.hash): 17});
+    const options = DownloadEpubOptions(paragraphCountMode: ParagraphCountMode.source);
+    final restored = DownloadEpubOptions.fromJson(options.toJson());
+    expect(restored.paragraphCountMode, ParagraphCountMode.source);
+    final result = buildDownloadEpub(sample(), chapters, options: restored, reviews: supplied);
+    final zip = ZipDecoder().decodeBytes(result.bytes, verify: true);
+    expect(zip.findFile('EPUB/images/comment-marker-17.svg'), isNotNull);
+    expect(read(zip, 'EPUB/text/chapter-1.xhtml'), contains('来源 17 条；已导出 1 条'));
+    expect(result.paragraphReviewCount, 1);
+    final fallback = buildDownloadEpub(sample(), chapters, options: restored, reviews: data);
+    final fallbackZip = ZipDecoder().decodeBytes(fallback.bytes, verify: true);
+    expect(fallbackZip.findFile('EPUB/images/comment-marker-1.svg'), isNotNull);
+    expect(read(fallbackZip, 'EPUB/text/chapter-1.xhtml'), contains('来源总数未知'));
+    expect(DownloadEpubOptions.fromJson({...options.toJson()}..remove('paragraphCountMode')).paragraphCountMode,
+      ParagraphCountMode.exported);
+  });
   test('RC7 no-volume default groups正文 after book review and preserves chapter links', () {
     final result = buildDownloadEpub(sample(), chapters, options: const DownloadEpubOptions(), reviews: data);
     final zip = ZipDecoder().decodeBytes(result.bytes, verify: true);

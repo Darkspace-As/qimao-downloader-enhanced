@@ -39,6 +39,27 @@ Map<String, dynamic> paragraphPage(String? cursor) => {
 const options = DownloadEpubOptions(authorizedOnlineReviews: true,
   bookReviewLimit: 2, paragraphReviewLimit: 2, allowWithoutReviews: true);
 void main() {
+  test('within one chapter prioritize the paragraph with more obtainable reviews', () async {
+    final calls = <String>[];
+    final collector = QimaoReviewCollector(maxRequests: 3, minimumInterval: Duration.zero,
+      bookPage: (_, _, _) async => {'data': {'list': [{'comment_id': 'b', 'content': '原创书评'}],
+        'evaluates_info': {'eval_comment_count': 1}}},
+      bubbles: (_, _, _) async => bubbleResponse([
+        {'p': pid(' 原创正文 '), 'c': 1}, {'p': pid('另一段'), 'c': 9},
+      ]),
+      paragraphPage: (_, _, id, _, _) async {
+        calls.add(id);
+        return {'data': {'comment_list': [
+          for (var i = 0; i < 5; i++) {'comment_id': 'p$i', 'content': '原创评论$i'},
+        ]}};
+      });
+    final result = await collector.collect(book, chapters, const DownloadEpubOptions(
+      authorizedOnlineReviews: true, bookReviewLimit: 1, paragraphReviewLimit: 5, allowWithoutReviews: true), null);
+    expect(calls, [pid('另一段')]);
+    expect(result.reviews.where((r) => r.chapterId != null).length, 5);
+    expect(result.paragraphSourceCounts.values, containsAll([1, 9]));
+    expect(result.paragraphComplete, isFalse);
+  });
   test('chapter scan reserves detail budget and round robins instead of exhausting first chapter', () async {
     await ReviewCheckpoint.clearAll();
     addTearDown(ReviewCheckpoint.clearAll);

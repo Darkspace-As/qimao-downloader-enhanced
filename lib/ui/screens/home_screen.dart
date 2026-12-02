@@ -178,7 +178,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _ToolCard(icon: Icons.collections_bookmark_outlined, title: '内容收录',
       subtitle: '封面、插图、书评、段评及数量', onTap: () => _openDownloadSettings('content')),
     _ToolCard(icon: Icons.chat_bubble_outline, title: '段评气泡',
-      subtitle: '图形、颜色、大小、自定义 PNG', onTap: () => _openDownloadSettings('marker')),
+      subtitle: '数量来源、图形、颜色、大小、自定义 PNG', onTap: () => _openDownloadSettings('marker')),
     const SizedBox(height: 16),
     const Text('每本书的类型、上架日期、连载状态及章节范围，可在开始下载后的任务面板调整。未知资料显示“未知”。'),
   ]);

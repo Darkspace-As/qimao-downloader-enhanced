@@ -409,6 +409,7 @@ final downloadProvider =
           ...(imported?.reviews.where((r) => r.chapterId != null) ?? const []),
       ]), evaluationFields: {...?imported?.evaluationFields, ...result.evaluationFields},
         bookComplete: result.bookComplete, paragraphComplete: result.paragraphComplete,
+        paragraphSourceCounts: result.paragraphSourceCounts,
         sourceWarnings: result.sourceWarnings);
     },
     evaluationSource: (book) => {

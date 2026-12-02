@@ -38,6 +38,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     var alignment = initial.customTypography.alignment;
     var markerColor = initial.markerColor;
     var markerScale = initial.markerScale;
+    var paragraphCountMode = initial.paragraphCountMode;
     var customMarker = initial.customMarkerBase64;
     var illustrations = initial.illustrations;
     var preserveVolumes = initial.preserveVolumes;
@@ -251,6 +252,14 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
           ],
           ],
           if (section == 'marker' || section == 'all') ...[
+            const Text('气泡数字显示'),
+            Wrap(spacing: 8, children: [
+              for (final item in ParagraphCountMode.values)
+                ChoiceChip(label: Text(item == ParagraphCountMode.source ? '来源实际段评数' : '本次导出段评数'),
+                  selected: paragraphCountMode == item, onSelected: (_) => update(() => paragraphCountMode = item)),
+            ]),
+            const Text('来源数量以已核验气泡为准；未获得来源总数时显示已导出数量。点击气泡只展示真正收录的评论。'),
+            const SizedBox(height: 12),
             const Text('段评气泡样式'),
             Wrap(spacing: 8, children: [
               for (final item in DownloadReviewMarker.values)
@@ -317,7 +326,8 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
         bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: 
           FilledButton(onPressed: picking || chaptersPerVolume < 1 || chaptersPerVolume > 1000 || charactersPerVolume < 1000 || charactersPerVolume > 5000000 || (marker == DownloadReviewMarker.customImage && customMarker == null) || (!settingsOnly && section == 'all' && !sourceAvailable && (bookReviews || paragraphReviews) && !allowWithoutReviews)
             ? null : () => Navigator.pop(context, DownloadEpubOptions(layout: layout,
-              marker: marker, bookReviews: bookReviews, paragraphReviews: paragraphReviews,
+              marker: marker, paragraphCountMode: paragraphCountMode,
+              bookReviews: bookReviews, paragraphReviews: paragraphReviews,
               cover: cover, commentImages: commentImages, allowWithoutReviews: allowWithoutReviews,
               bookReviewLimit: bookReviewLimit, paragraphReviewLimit: paragraphReviewLimit, sort: sort,
               markerColor: markerColor, markerScale: markerScale, customMarkerBase64: customMarker,
