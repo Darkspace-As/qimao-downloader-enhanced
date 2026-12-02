@@ -38,6 +38,44 @@ Map<String, dynamic> paragraphPage(String? cursor) => {
 const options = DownloadEpubOptions(authorizedOnlineReviews: true,
   bookReviewLimit: 2, paragraphReviewLimit: 2, allowWithoutReviews: true);
 void main() {
+  test('chapter scan reserves detail budget and round robins instead of exhausting first chapter', () async {
+    await ReviewCheckpoint.clearAll();
+    addTearDown(ReviewCheckpoint.clearAll);
+    final many = book.copyWith(catalog: [for (var i = 1; i <= 6; i++)
+      BookChapter(id: 'c$i', title: '原创章节$i', sort: i, contentMd5: hash)]);
+    final texts = {for (final ch in many.catalog) ch.id: '第一段\n第二段\n第三段'};
+    final calls = <String>[];
+    final events = <Map<String, Object?>>[];
+    QimaoReviewCollector make() => QimaoReviewCollector(useCheckpoints: true, maxRequests: 7,
+      minimumInterval: Duration.zero, onMetrics: events.add,
+      bookPage: (_, _, _) async => {'data': {'list': [{'comment_id': 'b', 'content': '原创书评'}],
+        'evaluates_info': {'eval_comment_count': 1}}},
+      bubbles: (_, id, _) async {
+        calls.add('bubble:$id');
+        return {'data': {'chapters': [{'chapter_id': id, 'bubbles': [
+          for (final line in texts[id]!.split('\n')) {'p': pid(line), 'c': 1}
+        ]}]}};
+      },
+      paragraphPage: (_, id, paragraph, _, _) async {
+        calls.add('paragraph:$id');
+        return {'data': {'comment_list': [{'comment_id': '$id-$paragraph', 'content': '原创段评'}]}};
+      });
+    const setting = DownloadEpubOptions(authorizedOnlineReviews: true, bookReviewLimit: 1,
+      paragraphReviewLimit: 1);
+    final first = await make().collect(many, texts, setting, null);
+    expect(calls, ['bubble:c1', 'bubble:c2', 'bubble:c3', 'paragraph:c1', 'paragraph:c2', 'paragraph:c3']);
+    expect(events.last['checkedChapters'], 3);
+    expect(events.last['coveredChapters'], 3);
+    expect(first.paragraphComplete, isFalse);
+    calls.clear();
+    final second = await make().collect(many, texts, setting, null);
+    expect(events.last['checkedChapters'], 6);
+    expect(second.reviews.where((r) => r.chapterId != null).length, greaterThan(3));
+    expect(second.reviews.where((r) => r.chapterId == 'c1'), isNotEmpty);
+    expect(events.last['requests'], lessThanOrEqualTo(7));
+    expect(calls.where((v) => v == 'bubble:c1'), isEmpty);
+  });
+
   test('budget stops network but next explicit run reuses verified pages', () async {
     await ReviewCheckpoint.clearAll();
     addTearDown(ReviewCheckpoint.clearAll);

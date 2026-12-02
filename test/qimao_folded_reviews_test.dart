@@ -40,6 +40,56 @@ Map<String, dynamic> textPage() => {'data': {
 }};
 
 void main() {
+  test('verified folded terminal page completes six texts below requested twenty', () async {
+    final adapter = PagesAdapter([normalPage(), votesPage(), textPage()]);
+    final client = QimaoReviewClient(transport: Dio()..httpClientAdapter = adapter);
+    final (preview, warning) = await QimaoReviewImport.loadBookPreview('123', 20,
+      (cursor) => client.fetchBook('123', nextId: cursor), interval: Duration.zero);
+    expect(preview.reviews.length, 6);
+    expect(preview.sourceExhausted, isTrue);
+    expect(warning, isNull);
+    final adapter2 = PagesAdapter([normalPage(), votesPage(), textPage()]);
+    final client2 = QimaoReviewClient(transport: Dio()..httpClientAdapter = adapter2);
+    final events = <Map<String, Object?>>[];
+    final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
+      onMetrics: events.add,
+      bookPage: (id, cursor, _) => client2.fetchBook(id, nextId: cursor),
+      bubbles: (_, _, _) async => throw StateError('unexpected'),
+      paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected'));
+    final book = Book(bookId: '123', title: '原创', author: '测试', intro: '',
+      wordsNum: 1, tags: '', imgUrl: '', catalog: []);
+    final result = await collector.collect(book, {}, const DownloadEpubOptions(
+      authorizedOnlineReviews: true, bookReviewLimit: 20, paragraphReviews: false), null);
+    expect(result.reviews.length, 6);
+    expect(result.bookComplete, isTrue);
+    expect(events.last['bookCompletion'], 'source');
+  });
+
+  test('fresh page limit permits explicit resume past cached prefix without extra network requests', () async {
+    await ReviewCheckpoint.clearAll();
+    addTearDown(ReviewCheckpoint.clearAll);
+    final adapter = PagesAdapter([normalPage(), votesPage(), textPage()]);
+    final client = QimaoReviewClient(transport: Dio()..httpClientAdapter = adapter);
+    final book = Book(bookId: '123', title: '原创', author: '测试', intro: '',
+      wordsNum: 1, tags: '', imgUrl: '', catalog: []);
+    const options = DownloadEpubOptions(authorizedOnlineReviews: true, bookReviewLimit: 20, paragraphReviews: false);
+    QimaoReviewCollector make() => QimaoReviewCollector(useCheckpoints: true, maxPagesPerScope: 1,
+      minimumInterval: Duration.zero,
+      bookPage: (id, cursor, _) => client.fetchBook(id, nextId: cursor),
+      bubbles: (_, _, _) async => throw StateError('unexpected'),
+      paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected'));
+    final first = await make().collect(book, {}, options, null);
+    expect(first.bookComplete, isFalse);
+    expect(adapter.requests.length, 1);
+    final second = await make().collect(book, {}, options, null);
+    expect(second.bookComplete, isFalse);
+    expect(adapter.requests.length, 2);
+    final third = await make().collect(book, {}, options, null);
+    expect(third.bookComplete, isTrue);
+    expect(third.reviews.length, 6);
+    expect(adapter.requests.length, 3);
+  });
+
   test('normal exhaustion enters folded source and skips vote-only pages to reach sixth text', () async {
     final adapter = PagesAdapter([normalPage(), votesPage(), textPage()]);
     final client = QimaoReviewClient(transport: Dio()..httpClientAdapter = adapter);

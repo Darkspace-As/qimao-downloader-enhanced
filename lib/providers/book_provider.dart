@@ -316,7 +316,7 @@ final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provi
       fetched.remove(id);
       fetched[id] = DateTime.now();
       if (fetched.length > 32) fetched.remove(fetched.keys.first);
-      setStatus('已自动加载 ${data.reviews.length}/${defaults.bookReviewLimit} 条书评${warning == null ? '' : ' · $warning'}');
+      setStatus('已自动加载 ${data.reviews.length}/${defaults.bookReviewLimit} 条书评${data.sourceExhausted ? ' · 来源已读完' : warning == null ? '' : ' · $warning'}');
     } catch (_) {
       setStatus('评价来源暂不可用，正文搜索不受影响');
     } finally { active = null; finished.complete(); }

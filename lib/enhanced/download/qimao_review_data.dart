@@ -47,7 +47,8 @@ class BookEvaluation {
 }
 
 class QimaoBookReviews {
-  const QimaoBookReviews(this.evaluation, this.reviews, {this.nextId, this.cursorInvalid = false, this.skippedRows = 0, this.ratingOnlyRows = 0});
+  const QimaoBookReviews(this.evaluation, this.reviews, {this.nextId, this.cursorInvalid = false, this.skippedRows = 0, this.ratingOnlyRows = 0, this.sourceExhausted = false});
+  final bool sourceExhausted;
   final int ratingOnlyRows;
   final bool cursorInvalid;
   final int skippedRows;
@@ -201,7 +202,8 @@ class QimaoReviewImport {
       'hasFolded': hasFolded, 'cursor': invalid ? 'invalid' : sourceNext == null ? 'missing' : 'present',
       'hasContinuation': next != null, 'reportedTotal': BookEvaluation.fromJson(info).commentCount});
     return QimaoBookReviews(BookEvaluation.fromJson(info), rows,
-      nextId: next, cursorInvalid: invalid, skippedRows: skipped, ratingOnlyRows: ratingOnly);
+      nextId: next, cursorInvalid: invalid, skippedRows: skipped, ratingOnlyRows: ratingOnly,
+      sourceExhausted: folded && next == null && !invalid && skipped == 0);
   }
 
   /// Explicitly supplied pages from the same book, not a verified online
@@ -281,6 +283,7 @@ class QimaoReviewImport {
     if (limit < 1 || limit > 100) throw ArgumentError('书评数量无效');
     var rows = <Review>[];
     var ratingOnly = 0;
+    var sourceExhausted = false, issue = false;
     var evaluation = const BookEvaluation();
     final seen = <String>{};
     String? next, warning;
@@ -298,9 +301,11 @@ class QimaoReviewImport {
       if (page == 0) evaluation = parsed.evaluation;
       rows = mergePages([...rows, ...parsed.reviews], limit: limit);
       next = parsed.nextId;
+      issue = issue || parsed.skippedRows > 0 || parsed.cursorInvalid;
+      sourceExhausted = parsed.sourceExhausted && !issue;
       final total = evaluation.commentCount;
       final target = total != null && total < limit ? total : limit;
-      if (rows.length >= target) break;
+      if (rows.length >= target || sourceExhausted) break;
       if (parsed.cursorInvalid) {
         warning = '来源书评分页游标格式异常，已保留有效书评';
         break;
@@ -316,8 +321,8 @@ class QimaoReviewImport {
       }
       if (page == 9) warning = '达到书评分页上限';
     }
-    ReviewDiagnostics.record('book.previewEnd', {'bookId': bookId, 'rows': rows.length, 'target': limit, 'reportedTotal': evaluation.commentCount, 'complete': warning == null, 'stopReason': warning == null ? 'target_or_source_total' : next == null ? 'no_verified_continuation' : 'partial'});
-    return (QimaoBookReviews(evaluation, rows, nextId: next, ratingOnlyRows: ratingOnly), warning);
+    ReviewDiagnostics.record('book.previewEnd', {'bookId': bookId, 'rows': rows.length, 'target': limit, 'reportedTotal': evaluation.commentCount, 'complete': warning == null, 'stopReason': warning == null ? (sourceExhausted ? 'source_exhausted' : 'target_or_source_total') : next == null ? 'no_verified_continuation' : 'partial'});
+    return (QimaoBookReviews(evaluation, rows, nextId: next, ratingOnlyRows: ratingOnly, sourceExhausted: sourceExhausted), warning);
   }
 
   /// One explicit bundle; all entries must validate before replacing a session.
