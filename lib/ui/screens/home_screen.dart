@@ -44,7 +44,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   final searchController = TextEditingController();
   final _detailKey = GlobalKey();
   int _page = 0;
-  bool _savingReviewConsent = false;
 
   @override
   void dispose() {
@@ -279,121 +278,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
-  Widget _settings() {
-    final mode = ref.watch(themeProvider);
-    final palette = ref.watch(paletteProvider);
-    final consent = ref.watch(reviewConsentProvider);
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        const _SectionHeading(title: '设置', subtitle: '应用外观、评论授权、使用帮助与关于'),
-        Card(child: Column(children: [
-          SwitchListTile(title: const Text('授权访问并自动加载评论'),
-            subtitle: const Text('仅在拥有合法访问与使用权时开启。开启后选中书籍自动读取评分与首批书评，下载时按收录设置匹配段评；可随时关闭。'),
-            value: consent.asData?.value ?? false,
-            onChanged: consent.isLoading || _savingReviewConsent ? null : (value) async {
-              setState(() => _savingReviewConsent = true);
-              try {
-                await DownloadSettings.saveReviewConsent(value);
-                if (!mounted) return;
-                ref.invalidate(reviewConsentProvider);
-                if (!value) {
-                  ref.read(qimaoCollectorProvider).clearCache();
-                } else {
-                  final book = ref.read(bookProvider).book;
-                  if (book != null) await ref.read(autoBookReviewLoaderProvider)(book);
-                }
-              } catch (_) {
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('授权设置保存失败')));
-              } finally {
-                if (mounted) setState(() => _savingReviewConsent = false);
-              }
-            }),
-          if (consent.hasError) const ListTile(title: Text('无法读取授权设置，自动访问已禁用')),
-        ])),
-        const SizedBox(height: 16),
-        Card(child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('显示模式', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final option in ThemeMode.values)
-                ChoiceChip(
-                  label: Text(switch (option) {
-                    ThemeMode.system => '跟随系统',
-                    ThemeMode.light => '浅色',
-                    ThemeMode.dark => '深色',
-                  }),
-                  selected: mode == option,
-                  onSelected: (_) => ref.read(themeProvider.notifier).setMode(option),
-                ),
-            ]),
-            const SizedBox(height: 24),
-            Text('主题配色', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final option in AppPalette.values)
-                ChoiceChip(
-                  avatar: CircleAvatar(backgroundColor: option.seed),
-                  label: Text(option.label),
-                  selected: palette == option,
-                  onSelected: (_) => ref.read(paletteProvider.notifier).state = option,
-                ),
-            ]),
-            const SizedBox(height: 12),
-            const Text('外观设置当前仅在应用会话内保留。'),
-          ]),
-        )),
-        const SizedBox(height: 16),
-        Card(child: Column(children: [
-          ListTile(leading: const Icon(Icons.bug_report_outlined), title: const Text('诊断日志'),
-            subtitle: const Text('查看与复制最近评论采集记录'), trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReviewDiagnosticsScreen()))),
-          const Divider(height: 1),
-          ListTile(leading: const Icon(Icons.storage_outlined), title: const Text('清除评论采集缓存'),
-            subtitle: const Text('最多四个任务、24 小时有效；清除不影响已导出的电子书'),
-            onTap: ref.watch(downloadProvider).isDownloading ? null : () async {
-              final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-                title: const Text('清除评论缓存？'), content: const Text('已保存的评论采集进度将被清除。'),
-                actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-                  FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('清除'))]));
-              if (!mounted || confirmed != true || ref.read(downloadProvider).isDownloading) return;
-              try {
-                await ReviewCheckpoint.clearAll();
-                if (!mounted) return;
-                ref.read(qimaoCollectorProvider).clearCache();
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('评论采集缓存已清除')));
-              } catch (_) {
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('缓存清除失败')));
-              }
-            }),
-          const Divider(height: 1),
-          ListTile(leading: const Icon(Icons.archive_outlined), title: const Text('清除 EPUB 补评快照'),
-            subtitle: const Text('清除原文章节缓存，不删除已经导出的 EPUB'),
-            onTap: ref.watch(downloadProvider).isDownloading ? null : () async {
-              final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-                title: const Text('清除补评快照？'), content: const Text('清除后对应文件无法直接自动补评。'),
-                actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-                  FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('清除'))]));
-              if (!mounted || confirmed != true || ref.read(downloadProvider).isDownloading) return;
-              try {
-                await EpubSourceSnapshot.clearAll();
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('补评快照已清除')));
-              } catch (_) {
-                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('快照清除失败')));
-              }
-            }),
-          const Divider(height: 1),
-          ListTile(leading: const Icon(Icons.help_outline), title: const Text('使用指南'),
-            trailing: const Icon(Icons.chevron_right), onTap: () => _openGuide()),
-          const Divider(height: 1),
-          ListTile(leading: const Icon(Icons.info_outline), title: const Text('关于灵猫'),
-            trailing: const Icon(Icons.chevron_right), onTap: () => _openAbout()),
-        ])),
-      ],
-    );
-  }
+  Widget _settings() => ListView(
+    padding: const EdgeInsets.all(24),
+    children: [
+      const _SectionHeading(title: '设置', subtitle: '应用外观、工具与诊断、使用帮助'),
+      Card(child: Column(children: [
+        ListTile(leading: const Icon(Icons.palette_outlined), title: const Text('主题显示'),
+          subtitle: const Text('显示模式与主题配色'), trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _AppearanceSettingsScreen()))),
+        const Divider(height: 1),
+        ListTile(leading: const Icon(Icons.help_outline), title: const Text('使用指南'),
+          trailing: const Icon(Icons.chevron_right), onTap: _openGuide),
+        const Divider(height: 1),
+        ListTile(leading: const Icon(Icons.info_outline), title: const Text('关于灵猫'),
+          trailing: const Icon(Icons.chevron_right), onTap: _openAbout),
+      ])),
+      const SizedBox(height: 16),
+      Card(child: ListTile(leading: const Icon(Icons.build_outlined), title: const Text('工具与诊断'),
+        subtitle: const Text('评论授权、诊断日志与缓存维护'), trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _MaintenanceSettingsScreen())))),
+    ],
+  );
 
   void _openGuide() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(
     appBar: AppBar(title: const Text('使用指南')),
@@ -511,4 +416,131 @@ class _ToolCard extends StatelessWidget {
     trailing: const Icon(Icons.chevron_right),
     onTap: onTap,
   ));
+}
+
+class _AppearanceSettingsScreen extends ConsumerWidget {
+  const _AppearanceSettingsScreen();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(themeProvider);
+    final palette = ref.watch(paletteProvider);
+    return Scaffold(appBar: AppBar(title: const Text('主题显示')),
+      body: ListView(padding: const EdgeInsets.all(20), children: [
+        Card(child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('显示模式', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final option in ThemeMode.values)
+                ChoiceChip(
+                  label: Text(switch (option) {
+                    ThemeMode.system => '跟随系统',
+                    ThemeMode.light => '浅色',
+                    ThemeMode.dark => '深色',
+                  }),
+                  selected: mode == option,
+                  onSelected: (_) => ref.read(themeProvider.notifier).setMode(option),
+                ),
+            ]),
+            const SizedBox(height: 24),
+            Text('主题配色', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final option in AppPalette.values)
+                ChoiceChip(
+                  avatar: CircleAvatar(backgroundColor: option.seed),
+                  label: Text(option.label),
+                  selected: palette == option,
+                  onSelected: (_) => ref.read(paletteProvider.notifier).state = option,
+                ),
+            ]),
+            const SizedBox(height: 12),
+            const Text('外观设置当前仅在应用会话内保留。'),
+          ]),
+        )),
+        const SizedBox(height: 16),
+      ]));
+  }
+}
+
+class _MaintenanceSettingsScreen extends ConsumerStatefulWidget {
+  const _MaintenanceSettingsScreen();
+  @override
+  ConsumerState<_MaintenanceSettingsScreen> createState() => _MaintenanceSettingsScreenState();
+}
+class _MaintenanceSettingsScreenState extends ConsumerState<_MaintenanceSettingsScreen> {
+  bool _savingReviewConsent = false;
+  @override
+  Widget build(BuildContext context) {
+    final consent = ref.watch(reviewConsentProvider);
+    return Scaffold(appBar: AppBar(title: const Text('工具与诊断')),
+      body: ListView(padding: const EdgeInsets.all(20), children: [
+        Card(child: Column(children: [
+          ListTile(leading: const Icon(Icons.bug_report_outlined), title: const Text('诊断日志'),
+            subtitle: const Text('查看、复制和导出 TXT 日志'), trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReviewDiagnosticsScreen()))),
+          const Divider(height: 1),
+          ListTile(leading: const Icon(Icons.storage_outlined), title: const Text('清除评论采集缓存'),
+            subtitle: const Text('最多四个任务、24 小时有效；清除不影响已导出的电子书'),
+            onTap: ref.watch(downloadProvider).isDownloading ? null : () async {
+              final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+                title: const Text('清除评论缓存？'), content: const Text('已保存的评论采集进度将被清除。'),
+                actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+                  FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('清除'))]));
+              if (!mounted || confirmed != true || ref.read(downloadProvider).isDownloading) return;
+              try {
+                await ReviewCheckpoint.clearAll();
+                if (!mounted) return;
+                ref.read(qimaoCollectorProvider).clearCache();
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('评论采集缓存已清除')));
+              } catch (_) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('缓存清除失败')));
+              }
+            }),
+          const Divider(height: 1),
+          ListTile(leading: const Icon(Icons.archive_outlined), title: const Text('清除 EPUB 补评快照'),
+            subtitle: const Text('清除原文章节缓存，不删除已经导出的 EPUB'),
+            onTap: ref.watch(downloadProvider).isDownloading ? null : () async {
+              final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+                title: const Text('清除补评快照？'), content: const Text('清除后对应文件无法直接自动补评。'),
+                actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+                  FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('清除'))]));
+              if (!mounted || confirmed != true || ref.read(downloadProvider).isDownloading) return;
+              try {
+                await EpubSourceSnapshot.clearAll();
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('补评快照已清除')));
+              } catch (_) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('快照清除失败')));
+              }
+            }),
+        ])),
+        const SizedBox(height: 16),
+        Card(child: Column(children: [
+          SwitchListTile(title: const Text('授权访问并自动加载评论'),
+            subtitle: const Text('仅在拥有合法访问与使用权时开启。开启后选中书籍自动读取评分与首批书评，下载时按收录设置匹配段评；可随时关闭。'),
+            value: consent.asData?.value ?? false,
+            onChanged: consent.isLoading || _savingReviewConsent ? null : (value) async {
+              setState(() => _savingReviewConsent = true);
+              try {
+                await DownloadSettings.saveReviewConsent(value);
+                if (!mounted) return;
+                ref.invalidate(reviewConsentProvider);
+                if (!value) {
+                  ref.read(qimaoCollectorProvider).clearCache();
+                } else {
+                  final book = ref.read(bookProvider).book;
+                  if (book != null) await ref.read(autoBookReviewLoaderProvider)(book);
+                }
+              } catch (_) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('授权设置保存失败')));
+              } finally {
+                if (mounted) setState(() => _savingReviewConsent = false);
+              }
+            }),
+          if (consent.hasError) const ListTile(title: Text('无法读取授权设置，自动访问已禁用')),
+        ])),
+        const SizedBox(height: 16),
+      ]));
+  }
 }

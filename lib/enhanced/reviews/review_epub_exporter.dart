@@ -93,14 +93,17 @@ class ReviewEpubExporter {
         final noteId = 'review-note-$number';
         final refId = 'review-ref-$number';
         final note = _el('article', {'id': noteId, 'class': 'review'}, [
-          _el('h3', {}, [XmlText('评论 $number')]),
-          if (review.nickname != null)
-            _el('p', {}, [XmlText('昵称：${review.nickname}')]),
+          if (review.nickname != null || review.likes != null)
+            _el('p', {'class': 'review-meta no-indent'}, [
+              if (review.nickname != null)
+                _el('span', {'class': 'review-nickname'}, [XmlText('昵称：${review.nickname}')]),
+              if (review.nickname != null && review.likes != null) XmlText('\u00a0\u00a0\u00a0'),
+              if (review.likes != null)
+                _el('span', {'class': 'review-likes'}, [XmlText('点赞：${review.likes}')]),
+            ]),
           if (review.body != null) _el('p', {}, [XmlText(review.body!)]),
           if (review.rating != null)
             _el('p', {}, [XmlText('评分：${review.rating}')]),
-          if (review.likes != null)
-            _el('p', {}, [XmlText('点赞：${review.likes}')]),
           if (review.time != null)
             _el('p', {}, [XmlText('时间：${review.time}')]),
         ]);
@@ -337,6 +340,8 @@ class ReviewEpubExporter {
 .download-review-count { color: #9a9a9a; font-size: .75em; }
 .review-image img { max-width: 100%; height: auto; }
 .review p, .review-image { text-indent: 0; }
+.review-meta { margin: .35em 0; text-indent: 0; }
+.review-likes { white-space: nowrap; }
 ''';
 
   static const _downloadReviewCss = '''

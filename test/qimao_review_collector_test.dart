@@ -115,6 +115,17 @@ void main() {
     expect(events.last['paragraphCollected'], 2);
     expect(result.reviews.length, 4);
   });
+  test('malformed bubble rows and conflicting counts do not discard valid neighbors', () {
+    final result = BubbleMapping.parse('c1', chapters['c1']!, bubbleResponse([
+      {'p': pid(' 原创正文 '), 'c': 2},
+      {'p': 'invalid', 'c': 3},
+      {'p': pid('另一段'), 'c': 1},
+      {'p': pid('另一段'), 'c': 3},
+    ]));
+    expect(result.matches.single.anchor.index, 0);
+    expect(result.malformedRows, 2);
+  });
+
   test('raw whitespace and duplicate paragraph IDs do not guess a match', () {
     final result = BubbleMapping.parse('c1', chapters['c1']!, bubbleResponse([
       {'p': pid(' 原创正文 '), 'c': 2},
@@ -152,6 +163,9 @@ void main() {
     expect(read('EPUB/info.xhtml'), contains('1.3万人评价'));
     expect(read('EPUB/info.xhtml'), contains('9.5'));
     expect(read('EPUB/reviews.xhtml'), contains('原创书评二'));
+    expect(read('EPUB/reviews.xhtml'), contains('review-meta'));
+    expect(read('EPUB/reviews.xhtml'), contains('点赞：9'));
+    expect(read('EPUB/reviews.xhtml'), isNot(contains('<h3>评论 ')));
     expect(read('EPUB/text/chapter-1.xhtml'), contains('原创段评二'));
     expect(progress.any((s) => s.contains('段评')), isTrue);
     expect(calls, ['book:null', 'book:cursor-1', 'bubble', 'paragraph:null', 'paragraph:p-next']);

@@ -19,7 +19,8 @@ class MappedBubble {
 }
 
 class BubbleMapping {
-  const BubbleMapping(this.matches, this.unresolved);
+  const BubbleMapping(this.matches, this.unresolved, {this.malformedRows = 0});
+  final int malformedRows;
   final List<MappedBubble> matches;
   final List<String> unresolved;
 
@@ -46,16 +47,27 @@ class BubbleMapping {
     }
     final matches = <MappedBubble>[];
     final unresolved = <String>[];
-    final seen = <String>{};
+    var malformed = 0;
+    final counts = <String, int>{};
+    final conflicts = <String>{};
     for (final raw in bubbles) {
-      final row = QimaoReviewImport.object(raw);
-      final id = row['p'];
-      final count = int.tryParse(row['c']?.toString() ?? '');
+      if (raw is! Map<String, dynamic>) { malformed++; continue; }
+      final id = raw['p'];
+      final count = int.tryParse(raw['c']?.toString() ?? '');
       if (id is! String || !RegExp(r'^[0-9a-f]{8}$').hasMatch(id) ||
-          count == null || count < 0 || !seen.add(id)) {
-        throw const FormatException('气泡标识或数量无效');
+          count == null || count < 0) {
+        malformed++;
+        continue;
       }
-      if (count == 0) continue;
+      if (counts.containsKey(id) && counts[id] != count) {
+        if (conflicts.add(id)) malformed++;
+      } else {
+        counts[id] = count;
+      }
+    }
+    for (final entry in counts.entries) {
+      final id = entry.key, count = entry.value;
+      if (conflicts.contains(id) || count == 0) continue;
       final indices = positions[id];
       if (indices == null || indices.length != 1) {
         unresolved.add(id);
@@ -63,7 +75,7 @@ class BubbleMapping {
         matches.add(MappedBubble(id, count, ReviewAnchor.capture(lines, indices.single)));
       }
     }
-    return BubbleMapping(List.unmodifiable(matches), List.unmodifiable(unresolved));
+    return BubbleMapping(List.unmodifiable(matches), List.unmodifiable(unresolved), malformedRows: malformed);
   }
 }
 
@@ -128,6 +140,7 @@ class QimaoReviewCollector {
     var checkpointFailed = false;
     var bookIssue = false;
     String? stopReason;
+    String? bookStopReason;
     ReviewDiagnostics.record('collect.start', {'bookId': book.bookId, 'chapters': book.catalog.length, 'target': options.bookReviewLimit, 'paragraphLimit': options.paragraphReviewLimit, 'requestLimit': maxRequests});
     var requests = 0;
     var textUnits = 0;
@@ -150,7 +163,7 @@ class QimaoReviewCollector {
         'unresolved': unresolvedCount, 'malformed': malformedCount,
         'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete,
         'checkpointFailed': checkpointFailed, 'paused': _pauseRequested,
-        'elapsedMs': clock.elapsedMilliseconds});
+        'elapsedMs': clock.elapsedMilliseconds, 'bookStopReason': bookStopReason, 'stopReason': stopReason});
     }
     publish();
 
@@ -261,10 +274,8 @@ class QimaoReviewCollector {
           () => bookPage(book.bookId, cursor, options.sort),
           (raw) => QimaoReviewImport.book(book.bookId, raw),
           (parsed) => !parsed.cursorInvalid && parsed.skippedRows == 0 &&
-            (parsed.nextId != null ? !bookCursors.contains(parsed.nextId) :
-              !options.bookReviews || parsed.reviews.length >= options.bookReviewLimit ||
-              (cursor == null && parsed.evaluation.commentCount != null &&
-                parsed.reviews.length >= parsed.evaluation.commentCount!)));
+            (parsed.nextId == null || !bookCursors.contains(parsed.nextId)));
+        if (parsed.nextId == null && !parsed.cursorInvalid) bookStopReason = '来源未提供更多书评游标';
         if (parsed.nextId != null) bookCursors.add(parsed.nextId!);
         if (cursor == null) evaluation = parsed.evaluation;
         if (parsed.cursorInvalid) { bookIssue = true; note('书评分页游标格式异常，已保留有效书评'); }
@@ -272,7 +283,9 @@ class QimaoReviewCollector {
         return (parsed.reviews, parsed.nextId);
       }, retain: options.bookReviews, expectedCount: () => evaluation.commentCount);
       bookComplete = !options.bookReviews || (complete && !bookIssue);
-      if (!bookComplete) note('书评未达到本次收录上限');
+      if (!bookComplete) {
+        note(bookStopReason ?? '书评未达到本次收录上限');
+      } else { bookStopReason = null; }
       if (evaluation.score == null || (evaluation.peopleCount == null && evaluation.peopleCountDisplay == null)) {
         note('评分或评价人数未返回');
       }
@@ -302,14 +315,18 @@ class QimaoReviewCollector {
         try {
           final mapping = await verifiedPage(['bubble', chapter.id],
             () => bubbles(book.bookId, chapter.id, hash),
-            (raw) => BubbleMapping.parse(chapter.id, text, raw), (parsed) => parsed.unresolved.isEmpty);
+            (raw) => BubbleMapping.parse(chapter.id, text, raw), (parsed) => parsed.malformedRows == 0);
           if (mapping.unresolved.isNotEmpty) {
             paragraphComplete = false;
             unresolvedCount += mapping.unresolved.length;
           }
+          if (mapping.malformedRows > 0) {
+            malformedCount += mapping.malformedRows;
+            paragraphComplete = false;
+          }
           checkedChapters++;
           publish();
-          ReviewDiagnostics.record('bubble.match', {'bookId': book.bookId, 'chapter': i + 1, 'matched': mapping.matches.length, 'unresolved': mapping.unresolved.length});
+          ReviewDiagnostics.record('bubble.match', {'bookId': book.bookId, 'chapter': i + 1, 'matched': mapping.matches.length, 'unresolved': mapping.unresolved.length, 'malformedRows': mapping.malformedRows});
           for (var j = 0; j < mapping.matches.length; j++) {
             final match = mapping.matches[j];
             status?.call('段评 ${i + 1}/${book.catalog.length} 章 · ${j + 1}/${mapping.matches.length} 段');
@@ -322,7 +339,7 @@ class QimaoReviewCollector {
                 (raw) => QimaoReviewImport.paragraph(book: book, chapterId: chapter.id,
                   paragraphId: match.id, anchor: match.anchor, preferTimeZone: options.sort == ReviewSort.newest, root: raw),
                 (parsed) => !parsed.cursorInvalid && parsed.skippedRows == 0 &&
-                  (parsed.nextId != null ? !paragraphCursors.contains(parsed.nextId) : parsed.reviews.length >= limit));
+                  (parsed.nextId == null || !paragraphCursors.contains(parsed.nextId)));
               if (parsed.nextId != null) paragraphCursors.add(parsed.nextId!);
               if (parsed.cursorInvalid) { paragraphComplete = false; note('部分段评分页游标格式异常'); }
               if (parsed.skippedRows > 0) {
@@ -338,7 +355,7 @@ class QimaoReviewCollector {
             } on FormatException catch (error) {
               if (stopped) rethrow;
               firstFormatIssue ??= error.message;
-              ReviewDiagnostics.record('paragraph.formatError', {'bookId': book.bookId, 'chapter': i + 1, 'paragraph': j + 1});
+              ReviewDiagnostics.record('paragraph.formatError', {'bookId': book.bookId, 'chapter': i + 1, 'paragraph': j + 1, 'kind': error.message});
               // A malformed individual response must not invalidate other
               // independently matched paragraphs. Transport denial still stops.
               paragraphComplete = false;
@@ -348,6 +365,7 @@ class QimaoReviewCollector {
         } on FormatException catch (error) {
           paragraphComplete = false;
           firstFormatIssue ??= error.message;
+          ReviewDiagnostics.record('bubble.formatError', {'bookId': book.bookId, 'chapter': i + 1, 'kind': error.message});
           if (stopped) {
             note('来源请求失败，停止后续收录');
             break;

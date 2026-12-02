@@ -64,6 +64,10 @@ class ReviewDiagnostics {
     fields['rootPagination'] = paginationFields(root);
     if (data is Map) {
       fields['dataPagination'] = paginationFields(data);
+      for (final key in ['head_info', 'fold_data']) {
+        final nested = data[key];
+        if (nested is Map) fields['pagination.$key'] = paginationFields(nested);
+      }
       for (final key in ['pagination', 'page_info', 'pageInfo', 'paging']) {
         final nested = data[key];
         if (nested is Map) fields['pagination.$key'] = paginationFields(nested);
@@ -72,6 +76,7 @@ class ReviewDiagnostics {
       // arbitrary keys, sensitive fields, and every field value.
       fields['paginationCandidates'] = data.keys.whereType<String>().where((key) =>
         RegExp(r'^[A-Za-z_]{1,40}$').hasMatch(key) &&
+        RegExp(r'page|cursor|next|offset|has.?more', caseSensitive: false).hasMatch(key) &&
         !RegExp(r'token|secret|auth|sign|pass|cookie|session|key', caseSensitive: false).hasMatch(key)
       ).take(24).map((key) => '$key:${_shape(data[key])}').toList();
     }

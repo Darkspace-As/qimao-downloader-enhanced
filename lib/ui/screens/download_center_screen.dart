@@ -171,6 +171,9 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         Text('$status · ${fileKind ? exists ? "文件存在" : "文件缺失或未校验" : "不支持目录文件操作"}'),
         if (details.isNotEmpty) Text(details, style: Theme.of(context).textTheme.bodySmall),
         if (record['metrics'] case final Map values) Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
+        if (id is String && exists && record['format'] == 'epub' && status == '部分完成' && !_selecting)
+          TextButton.icon(onPressed: manageable ? () => _supplement(id) : null,
+            icon: const Icon(Icons.play_arrow), label: const Text('继续采集评论')),
       ]),
       onTap: _selecting || id is! String || !exists ? null : () => _open(id),
       trailing: !_selecting && id is String ? PopupMenuButton<String>(
@@ -294,7 +297,10 @@ class _TaskMetrics extends StatelessWidget {
     ],
     row('实际 EPUB 写入', '书评 ${value('writtenBook')} · 段评 ${value('writtenParagraph')}'),
     if (metrics['bookEnabled'] == true && metrics['bookComplete'] != null) row('书评完整性', metrics['bookComplete'] == true ? '达到来源可用范围' : '部分收录'),
+    if (metrics['bookComplete'] == false && metrics['bookStopReason'] != null) Text(value('bookStopReason')),
     if (metrics['paragraphEnabled'] == true && metrics['paragraphComplete'] != null) row('段评完整性', metrics['paragraphComplete'] == true ? '本次范围完成' : '部分收录'),
+    if (metrics['paragraphComplete'] == false && metrics['requests'] != null && metrics['requests'] == metrics['requestLimit'])
+      const Text('本次请求预算已用尽，可在下载历史中继续补评。'),
     if (metrics['requests'] != null) ...[
       const Divider(),
       row('网络请求 / 上限', '${value('requests')} / ${value('requestLimit')}'),
