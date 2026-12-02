@@ -8,3 +8,7 @@
 构建 #46852280015 静态分析仅报新增测试两处缺少花括号，已修复。四入口导航及番茄本地导出基础见 FANQIE_INTEGRATION_PLAN.md。新 CI 待核验。
 
 构建 46853914038：Flutter analyze 已通过；Python 评论回归因 folded 局部变量先使用后赋值而失败。已将每页 source 判断移至 params 构造前，并增加首个普通请求热门/最新排序回归。原有折叠 sort=1 不变；不绕过任何 CI 门禁。
+
+## RC12 预发行申请
+
+用户明确要求发行。04f60f2fa6ff82019cb1f8986c74379f9b4eec17 对应 Flutter validation 46864108312 和 Build candidate apps 46864108334 均通过。更新 build 202612024 并申请 v3.0.0-rc.12 未签名 iOS 预发行；新提交必须重新通过全部原有门禁，按精确 main SHA 校验后才发布。
