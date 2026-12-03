@@ -3,13 +3,13 @@ import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 
 class ReviewEpubAudit {
-  const ReviewEpubAudit(this.bookRows, this.paragraphRows, this.warnings);
-  final int bookRows, paragraphRows;
+  const ReviewEpubAudit(this.bookRows, this.paragraphRows, this.warnings, {this.paragraphChapterCount = 0});
+  final int bookRows, paragraphRows, paragraphChapterCount;
   final List<String> warnings;
   static ReviewEpubAudit inspect(List<int> bytes) {
     final archive = ZipDecoder().decodeBytes(bytes, verify: true);
     final warnings = <String>[];
-    var books = 0, paragraphs = 0;
+    var books = 0, paragraphs = 0, paragraphChapters = 0;
     bool css(XmlElement e, String name) => (e.getAttribute('class') ?? '').split(' ').contains(name);
     bool review(XmlElement e) => e.name.local == 'article' && css(e, 'review');
     for (final file in archive.files) {
@@ -20,6 +20,7 @@ class ReviewEpubAudit {
         books += elements.where((e) => review(e) && !e.descendants.whereType<XmlElement>().any((v) => css(v, 'unlocated'))).length;
         continue;
       }
+      final before = paragraphs;
       final ids = <String, XmlElement>{};
       for (final node in elements) {
         final id = node.getAttribute('id');
@@ -48,7 +49,9 @@ class ReviewEpubAudit {
           warnings.add('段评气泡目标缺失');
         }
       }
+      if (paragraphs > before) paragraphChapters++;
     }
-    return ReviewEpubAudit(books, paragraphs, List.unmodifiable(warnings.toSet()));
+    return ReviewEpubAudit(books, paragraphs, List.unmodifiable(warnings.toSet()),
+      paragraphChapterCount: paragraphChapters);
   }
 }

@@ -230,6 +230,10 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         Text('已匹配来源段评：${metrics['matchedSourceRows'] ?? '未知'} 条（仅已匹配段落）'),
         Text('这些段落的收录目标：${metrics['matchedTargetRows'] ?? '未知'} 条'),
         Text('实际 EPUB 写入段评：${metrics['writtenParagraph'] ?? '未知'} 条'),
+        if (metrics['writtenParagraphChapters'] is int) ...[
+          Text('本 EPUB 含段评章节：${metrics['writtenParagraphChapters']} / ${coverage.states.length} 章'),
+          const Text('只统计本副本至少含一条已定位段评的章节；不代表来源完整率。'),
+        ],
         if (metrics['preservedReviewRows'] != null) ...[
           Text('本次核验保留原评论（含书评）：${metrics['preservedReviewRows']} 条'),
           Text('原段评 ${metrics['preservedParagraphRows']} 条 · 新增 ${metrics['addedParagraphRows']} 条'),
@@ -274,6 +278,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         Text('$status · ${fileKind ? exists ? "文件存在" : "文件缺失或未校验" : "不支持目录文件操作"}'),
         if (details.isNotEmpty) Text(details, style: Theme.of(context).textTheme.bodySmall),
         if (record['metrics'] case final Map values) Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
+        if (coverage == null && metrics is Map && metrics['writtenParagraphChapters'] is int)
+          Text('本 EPUB 含段评章节 ${metrics['writtenParagraphChapters']} / ${record['requestedChapters'] ?? '—'} 章（非来源完整率）'),
         if (coverage != null && metrics is Map) ...[
           Text('段评目标完成 ${coverage.count('C') + coverage.count('N')} / ${coverage.states.length} 章'),
           TextButton(onPressed: () => _showCoverage(coverage, metrics), child: const Text('查看段评收录报告')),

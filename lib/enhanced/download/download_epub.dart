@@ -167,10 +167,14 @@ typedef DownloadContextReviewSource = Future<DownloadReviewData> Function(
   Book book, Map<String, String> chapters, DownloadEpubOptions options, void Function(String)? onStatus);
 
 class DownloadEpubResult {
-  const DownloadEpubResult(this.bytes, this.warnings, this.bookReviewCount, this.paragraphReviewCount);
+  const DownloadEpubResult(this.bytes, this.warnings, this.bookReviewCount, this.paragraphReviewCount,
+    {this.paragraphChapterCount});
   final Uint8List bytes;
   final List<String> warnings;
   final int bookReviewCount, paragraphReviewCount;
+  /// Chapters with at least one actually written, linked paragraph review.
+  /// Not a measure of source completeness.
+  final int? paragraphChapterCount;
 }
 
 /// Preserve genuine volumes. For entirely unvolumed books, synthesize navigation
@@ -306,7 +310,8 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
     warnings.add('实际写入：书评 ${audit.bookRows}/$expectedBook，已定位段评 ${audit.paragraphRows}/$expectedParagraph');
   }
   if (!options.allowWithoutReviews && warnings.isNotEmpty) throw StateError(warnings.join('；'));
-  return DownloadEpubResult(result.bytes, List.unmodifiable(warnings), audit.bookRows, audit.paragraphRows);
+  return DownloadEpubResult(result.bytes, List.unmodifiable(warnings), audit.bookRows, audit.paragraphRows,
+    paragraphChapterCount: audit.paragraphChapterCount);
 }
 
 /// Shared metadata for the EPUB and the visual preview.
@@ -359,5 +364,6 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
     preservedReviews: preservedReviews);
   ReviewDiagnostics.record('epub.result', {'bookId': book.bookId, 'bookRows': result.bookReviewCount, 'paragraphRows': result.paragraphReviewCount, 'bytes': result.bytes.length, 'warningCount': result.warnings.length});
   return DownloadEpubResult(result.bytes, List.unmodifiable({...result.warnings, ...data.sourceWarnings}),
-    result.bookReviewCount, result.paragraphReviewCount);
+    result.bookReviewCount, result.paragraphReviewCount,
+    paragraphChapterCount: result.paragraphChapterCount);
 }

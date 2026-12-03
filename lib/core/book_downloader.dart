@@ -329,7 +329,8 @@ class BookDownloader {
       source: reviewSource, contextSource: contextReviewSource, cover: cover, onStatus: status,
       evaluationFields: evaluationSource?.call(book) ?? const {});
     onWarnings?.call(result.warnings);
-    onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount});
+    onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount,
+      'writtenParagraphChapters': result.paragraphChapterCount});
     return result.bytes;
   }
 
@@ -342,7 +343,8 @@ class BookDownloader {
       evaluationFields: evaluationSource?.call(book) ?? const {});
     onWarnings?.call(result.warnings);
     await _writeEpub(path, result.bytes);
-    onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount});
+    onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount,
+      'writtenParagraphChapters': result.paragraphChapterCount});
     if (result.warnings.isEmpty) {
       final cleanup = await _finishReviewExport(book, options);
       if (cleanup != null) onWarnings?.call([cleanup]);
@@ -362,23 +364,26 @@ class BookDownloader {
     if (preservedReviews.isNotEmpty) {
       final recovered = EpubReviewRecovery.read(result.bytes, snapshot.book);
       EpubReviewRecovery.verifyPreserved(recovered, preservedReviews);
-      final previous = preservedReviews.where((r) => r.type == ReviewType.paragraph).length;
-      final current = recovered.rows.where((r) => r.type == ReviewType.paragraph).length;
-      onMetrics?.call({'preservedReviewRows': preservedReviews.length,
-        'mergedReviewRows': recovered.rows.length, 'preservedParagraphRows': previous,
-        'addedParagraphRows': current - previous});
     }
+    final previous = preservedReviews.where((r) => r.type == ReviewType.paragraph).length;
     await _writeEpub(path, result.bytes);
-    onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount});
+    onMetrics?.call({'preservedReviewRows': preservedReviews.length,
+      'mergedReviewRows': result.bookReviewCount + result.paragraphReviewCount,
+      'preservedParagraphRows': previous,
+      'addedParagraphRows': result.paragraphReviewCount - previous});
+    onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount,
+      'writtenParagraphChapters': result.paragraphChapterCount});
     if (result.warnings.isEmpty) {
       final cleanup = finalize ? await _finishReviewExport(snapshot.book, options) : null;
-      if (cleanup != null) return DownloadEpubResult(result.bytes, [cleanup], result.bookReviewCount, result.paragraphReviewCount);
+      if (cleanup != null) return DownloadEpubResult(result.bytes, [cleanup], result.bookReviewCount, result.paragraphReviewCount,
+        paragraphChapterCount: result.paragraphChapterCount);
       return result;
     }
     try {
       await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(snapshot.book, snapshot.chapters, options, snapshot.cover));
     } catch (_) {
-      return DownloadEpubResult(result.bytes, [...result.warnings, '补评副本已保存，但后续快照不可用'], result.bookReviewCount, result.paragraphReviewCount);
+      return DownloadEpubResult(result.bytes, [...result.warnings, '补评副本已保存，但后续快照不可用'], result.bookReviewCount, result.paragraphReviewCount,
+        paragraphChapterCount: result.paragraphChapterCount);
     }
     return result;
   }

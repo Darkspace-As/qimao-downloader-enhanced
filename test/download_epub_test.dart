@@ -23,6 +23,41 @@ final data = DownloadReviewData(bookComplete: true, paragraphComplete: true, rev
 String read(Archive archive, String path) => utf8.decode(archive.findFile(path)!.content);
 
 void main() {
+  test('RC15 three rounds preserve actual paragraph chapter coverage and ignore duplicates', () {
+    final book = sample().copyWith(catalog: [
+      BookChapter(id: 'one', title: '第一章', sort: 1),
+      BookChapter(id: 'two', title: '第二章', sort: 2),
+      BookChapter(id: 'three', title: '第三章', sort: 3),
+    ]);
+    final texts = {...chapters, 'two': '原创第二章', 'three': '原创第三章'};
+    const options = DownloadEpubOptions(bookReviews: false, paragraphReviewLimit: 2);
+    final original = buildDownloadEpub(book, texts, options: options);
+    expect(original.paragraphChapterCount, 0);
+    var baseline = EpubReviewRecovery.read(original.bytes, book);
+    final one = data.reviews[1];
+    final two = Review(type: ReviewType.paragraph, bookId: 'sample', chapterId: 'two',
+      id: 'two', body: '原创第二章评论', anchor: ReviewAnchor.capture(['原创第二章'], 0));
+    final extra = Review(type: ReviewType.paragraph, bookId: 'sample', chapterId: 'one',
+      id: 'extra', body: '另一条原创评论', anchor: one.anchor);
+    for (final round in [[one], [one, two], [one, two, extra]]) {
+      final result = buildDownloadEpub(book, texts, options: options,
+        reviews: DownloadReviewData(paragraphComplete: true, reviews: round),
+        preservedReviews: baseline.rows);
+      final recovered = EpubReviewRecovery.read(result.bytes, book);
+      EpubReviewRecovery.verifyPreserved(recovered, baseline.rows);
+      expect(result.paragraphReviewCount, round.length);
+      expect(result.paragraphChapterCount, round.length == 1 ? 1 : 2);
+      baseline = recovered;
+    }
+    expect(baseline.rows.length, 3);
+    final reduced = buildDownloadEpub(book, texts,
+      options: const DownloadEpubOptions(bookReviews: false, paragraphReviews: false),
+      preservedReviews: baseline.rows);
+    EpubReviewRecovery.verifyPreserved(EpubReviewRecovery.read(reduced.bytes, book), baseline.rows);
+    expect(reduced.paragraphReviewCount, 3);
+    expect(reduced.paragraphChapterCount, 2);
+  });
+
   test('new EPUB preserves old comments after cache loss and lower limits', () {
     final original = buildDownloadEpub(sample(), chapters, options: const DownloadEpubOptions(), reviews: data);
     final baseline = EpubReviewRecovery.read(original.bytes, sample());
