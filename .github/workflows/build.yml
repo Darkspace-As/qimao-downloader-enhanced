@@ -61,7 +61,8 @@ jobs:
   rc18_scale:
     name: RC18 scale (${{ matrix.rows }} rows)
     needs: validation
-    if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.18') || (github.event_name == 'workflow_dispatch' && inputs.prerelease_tag == 'v3.0.0-rc.18')) }}
+    if: >-
+      ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.18') || (github.event_name == 'workflow_dispatch' && inputs.prerelease_tag == 'v3.0.0-rc.18')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
