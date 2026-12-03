@@ -343,6 +343,7 @@ class BookDownloader {
       evaluationFields: evaluationSource?.call(book) ?? const {});
     onWarnings?.call(result.warnings);
     await _writeEpub(path, result.bytes);
+    onMetrics?.call({'outputEpubSha256': sha256.convert(result.bytes).toString()});
     onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount,
       'writtenParagraphChapters': result.paragraphChapterCount});
     if (result.warnings.isEmpty) {
@@ -367,6 +368,7 @@ class BookDownloader {
     }
     final previous = preservedReviews.where((r) => r.type == ReviewType.paragraph).length;
     await _writeEpub(path, result.bytes);
+    onMetrics?.call({'outputEpubSha256': sha256.convert(result.bytes).toString()});
     onMetrics?.call({'preservedReviewRows': preservedReviews.length,
       'mergedReviewRows': result.bookReviewCount + result.paragraphReviewCount,
       'preservedParagraphRows': previous,

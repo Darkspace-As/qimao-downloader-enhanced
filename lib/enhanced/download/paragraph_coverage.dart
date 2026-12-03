@@ -22,6 +22,33 @@ class ParagraphCoverage {
     return ParagraphCoverage._(value);
   }
 
+  /// Recover source observations only for the exact previously exported EPUB
+  /// and unchanged paragraph target/sort. Never combine independent files.
+  static ParagraphCoverage? fromHistory(Map<dynamic, dynamic> metrics, {
+    required String digest, required int chapters, required int limit,
+    required String sort,
+  }) {
+    if (metrics['outputEpubSha256'] != digest ||
+        metrics['paragraphLimit'] != limit || metrics['reviewSort'] != sort) {
+      return null;
+    }
+    return parse(metrics['historicalParagraphCoverageV1'] ?? metrics['paragraphCoverageV1'],
+      expectedChapters: chapters);
+  }
+
+  /// A newer observed result replaces the older one, including errors.
+  /// U means no new observation, not that earlier evidence vanished.
+  ParagraphCoverage updatedBy(ParagraphCoverage current) {
+    if (states.length != current.states.length) throw ArgumentError('Coverage scope mismatch');
+    return ParagraphCoverage._(List.generate(states.length,
+      (i) => current.states[i] == 'U' ? states[i] : current.states[i]).join());
+  }
+
+  ParagraphCoverage slice(int first, int last) {
+    if (first < 1 || last < first || last > states.length) throw RangeError('Invalid coverage range');
+    return ParagraphCoverage._(states.substring(first - 1, last));
+  }
+
   int count(String state) => states.split('').where((s) => s == state).length;
   bool get complete => !states.contains(RegExp(r'[UEAP]'));
 

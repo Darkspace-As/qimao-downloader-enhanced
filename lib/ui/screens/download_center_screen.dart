@@ -153,7 +153,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       )));
   }
 
-  Future<void> _supplement(String id, {bool range = false, ParagraphCoverage? coverage}) async {
+  Future<void> _supplement(String id, {bool range = false}) async {
     if (_busy || ref.read(downloadProvider).isDownloading) return;
     if (!await _confirm('补充书评与段评？', '仅处理有权使用的本地书籍。沿用原排版与当前评论数量设置，保存新的 EPUB 副本，不覆盖原文件。临时评论断点可能已过期；新格式原文件内的评论将优先保留，旧格式或含评论图片时只能在明确确认后独立另存，不能无损合并。降低收录上限不会删除已保留的评论。')) return;
     if (!mounted || _busy || ref.read(downloadProvider).isDownloading) return;
@@ -163,12 +163,22 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final path = await DownloadHistory.existingPath(id);
       if (path == null) throw StateError('原文件不存在或已变化');
       final reader = await EpubSourceSnapshot.open(path);
+      final defaults = await DownloadSettings.load();
+      final records = await DownloadHistory.list();
+      final sourceRecord = records.where((r) => r['recordId'] == id).firstOrNull;
+      final sourceMetrics = sourceRecord?['metrics'];
+      final recovered = await reader.readReviews();
+      final independent = !recovered.supportsLosslessMerge;
+      final prior = !independent && defaults.paragraphReviews && sourceMetrics is Map
+        ? ParagraphCoverage.fromHistory(sourceMetrics, digest: reader.epubDigest,
+            chapters: reader.book.catalog.length, limit: defaults.paragraphReviewLimit,
+            sort: defaults.sort.name) : null;
       var first = 1, last = reader.book.catalog.length;
       var rangeLabel = '';
       if (range) {
         if (!mounted) return;
         final total = reader.book.catalog.length;
-        final suggested = coverage?.states.length == total ? coverage!.suggestedRange() : null;
+        final suggested = prior?.suggestedRange();
         final selection = await _chooseSupplementRange(total, suggested: suggested);
         if (selection == null || !mounted) return;
         first = selection.$1;
@@ -176,8 +186,6 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         rangeLabel = '-第$first-$last章';
       }
       final snapshot = await reader.readRange(first,last);
-      final recovered = await reader.readReviews();
-      final independent = !recovered.supportsLosslessMerge;
       if (independent) {
         if (!mounted) return;
         final reason = [
@@ -185,13 +193,14 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           if (recovered.hasImages) '包含评论图片',
         ].join('；');
         if (!await _confirm('仅独立另存新版？',
-          '$reason。不能可靠合并旧评论。原 EPUB 及其评论全部保留；新副本仅收录本次取得的评论，不继承原评论、不计算跨文件累计数，也不结束原任务。')) return;
+          '$reason。不能可靠合并旧评论。原 EPUB 及其评论全部保留；新副本仅收录本次取得的评论，不继承原评论、不计算跨文件累计数，也不结束原任务。')) {
+          return;
+        }
         if (!mounted || ref.read(downloadProvider).isDownloading) return;
       }
       final selectedIds = snapshot.book.catalog.map((c) => c.id).toSet();
       final preserved = recovered.rows.where((r) => !independent &&
         (r.chapterId == null || selectedIds.contains(r.chapterId))).toList();
-      final defaults = await DownloadSettings.load();
       final options = DownloadEpubOptions.fromJson({...snapshot.options.toJson(),
         'bookReviews': defaults.bookReviews, 'paragraphReviews': defaults.paragraphReviews,
         'bookReviewLimit': defaults.bookReviewLimit, 'paragraphReviewLimit': defaults.paragraphReviewLimit,
@@ -201,7 +210,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final suffix = independent ? '独立评论新版' : '补评';
       final output = await unusedBookPath(p.join(dir.path, '${safeBookFileName(snapshot.book.title, snapshot.book.bookId)}$rangeLabel-$suffix.epub'));
       if (!mounted || ref.read(downloadProvider).isDownloading) return;
-      await ref.read(downloadProvider.notifier).supplement(snapshot, output, options, originalPath: path, finalize: !range && !independent, preservedReviews: preserved, independent: independent);
+      await ref.read(downloadProvider.notifier).supplement(snapshot, output, options, originalPath: path, finalize: !range && !independent, preservedReviews: preserved, independent: independent,
+        priorCoverage: prior?.slice(first,last));
       if (mounted) _refresh();
     } catch (e) { _notify('无法补评：$e'); }
     finally { if (mounted) setState(() => _busy = false); }
@@ -260,6 +270,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
   }
 
   Future<void> _showCoverage(ParagraphCoverage coverage, Map<dynamic, dynamic> metrics) async {
+    final historical = ParagraphCoverage.parse(metrics['historicalParagraphCoverageV1'],
+      expectedChapters: coverage.states.length);
     await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
       title: const Text('段评收录报告'),
       content: SizedBox(width: 440, child: ListView(shrinkWrap: true, children: [
@@ -267,6 +279,15 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         const SizedBox(height: 8),
         for (final entry in ParagraphCoverage.labels.entries)
           Text('${entry.value}：${coverage.count(entry.key)} 章'),
+        if (historical != null) ...[
+          const Divider(),
+          const Text('跨轮历史来源观察（本副本章节范围）'),
+          Text('曾核验章节：${historical.states.length - historical.count('U')} / ${historical.states.length} 章'),
+          Text('最近一次有效观察达到目标或无段评：${historical.count('C') + historical.count('N')} 章'),
+          const Text('未重新核验的章节沿用历史状态；不保证来源当前完整，也不保证已写入全部评论。'),
+          for (final span in historical.ranges.take(100))
+            Text('第 ${span.first}–${span.last} 章 · ${ParagraphCoverage.labels[span.state]}'),
+        ],
         const Divider(),
         Text('已匹配来源段评：${metrics['matchedSourceRows'] ?? '未知'} 条（仅已匹配段落）'),
         Text('这些段落的收录目标：${metrics['matchedTargetRows'] ?? '未知'} 条'),
@@ -280,7 +301,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         if (metrics['preservedReviewRows'] != null && metrics['independentReviewCopy'] != true) ...[
           Text('本次核验保留原评论（含书评）：${metrics['preservedReviewRows']} 条'),
           Text('原段评 ${metrics['preservedParagraphRows']} 条 · 新增 ${metrics['addedParagraphRows']} 条'),
-          const Text('累计数以本副本为准；章节状态仅代表本轮来源核验。'),
+          const Text('累计评论数以本副本实际写入为准；历史来源观察另列。'),
         ],
         const Divider(),
         for (final span in coverage.ranges.take(100))
@@ -339,7 +360,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           if (action == 'open') { await _open(id); }
           if (action == 'export') { await _export(id); }
           if (action == 'supplement') { await _supplement(id); }
-          if (action == 'supplementRange') { await _supplement(id, range: true, coverage: coverage); }
+          if (action == 'supplementRange') { await _supplement(id, range: true); }
           if (action == 'finishReview' && bookId is String) { await _finishPartial(id, bookId); }
           if (action == 'record') { await _remove([id], fileOnly: false); }
           if (action == 'file') { await _remove([id], fileOnly: true); }
@@ -350,7 +371,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           PopupMenuItem(value: 'open', enabled: exists, child: const Text('打开文件')),
           PopupMenuItem(value: 'export', enabled: exists, child: const Text('另存 / 再次导出文件')),
           if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'supplement', enabled: manageable && exists, child: const Text('补充评论 / 继续采集')),
-          if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'supplementRange', enabled: manageable && exists, child: Text(coverage?.suggestedRange() != null ? '按未完成范围补评并另存' : '按章节范围补评并另存')),
+          if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'supplementRange', enabled: manageable && exists, child: const Text('按章节范围补评并另存')),
           if (record['format'] == 'epub' && !finalized && bookId is String) PopupMenuItem(value: 'finishReview', enabled: manageable && exists, child: const Text('结束补评并清理临时数据')),
           const PopupMenuItem(value: 'check', child: Text('检查文件是否存在')),
           const PopupMenuDivider(),

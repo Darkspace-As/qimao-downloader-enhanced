@@ -23,6 +23,7 @@ class EpubSnapshotReader {
   final List<String> _hashes;
   final Map<String,String>? _legacy;
   final String _sourcePath, _digest;
+  String get epubDigest => _digest;
   Future<EpubReviewRecovery> readReviews() async {
     final file = File(_sourcePath);
     if (await file.length() > EpubReviewRecovery.maxFileBytes) throw StateError('原 EPUB 超过补评读取上限');

@@ -14,6 +14,7 @@ import '../enhanced/download/qimao_review_data.dart';
 import '../enhanced/download/qimao_review_client.dart';
 import '../enhanced/download/qimao_review_collector.dart';
 import '../enhanced/download/epub_source_snapshot.dart';
+import '../enhanced/download/paragraph_coverage.dart';
 
 // API Client 的单例 Provider
 final apiClientProvider = Provider((ref) => ApiClient());
@@ -112,7 +113,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
 
   Future<void> supplement(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
       {String? originalPath, bool finalize = true, List<Review> preservedReviews = const [],
-        bool independent = false}) async {
+        bool independent = false, ParagraphCoverage? priorCoverage}) async {
     if (state.isDownloading) return;
     state = DownloadState(isDownloading: true, status: '正在补充评论（不重新下载正文）');
     final book = snapshot.book;
@@ -133,7 +134,16 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       }
       final message = '${independent ? '独立评论新版' : '补评副本'}已保存 · 书评 ${result.bookReviewCount} 条 · 已定位段评 ${result.paragraphReviewCount} 条'
         '${result.warnings.isEmpty ? '' : '；${result.warnings.join('；')}'}';
-      record.addAll({'metrics': {...?readMetrics?.call(), if (independent) 'independentReviewCopy': true}, 'status': result.warnings.isEmpty ? '完成' : '部分完成', 'message': message,
+      final metrics = <String,Object?>{...?readMetrics?.call(), if (independent) 'independentReviewCopy': true};
+      final current = ParagraphCoverage.parse(metrics['paragraphCoverageV1'],
+        expectedChapters: book.catalog.length);
+      if (options.paragraphReviews && current != null && metrics['reviewSort'] == options.sort.name) {
+        final prior = independent ? null : priorCoverage;
+        final historical = prior != null && prior.states.length == current.states.length
+          ? prior.updatedBy(current) : current;
+        metrics['historicalParagraphCoverageV1'] = historical.states;
+      }
+      record.addAll({'metrics': metrics, 'status': result.warnings.isEmpty ? '完成' : '部分完成', 'message': message,
         'progress': 1.0, 'completedChapters': book.catalog.length, 'reviewFinalized': finalize && result.warnings.isEmpty, 'bytes': await DownloadHistory.outputBytes(path),
         'outputModified': await DownloadHistory.outputModified(path), 'finishedAt': DateTime.now().toUtc().toIso8601String()});
       await DownloadHistory.update(id, record);
