@@ -362,8 +362,11 @@ class BookDownloader {
     if (preservedReviews.isNotEmpty) {
       final recovered = EpubReviewRecovery.read(result.bytes, snapshot.book);
       EpubReviewRecovery.verifyPreserved(recovered, preservedReviews);
+      final previous = preservedReviews.where((r) => r.type == ReviewType.paragraph).length;
+      final current = recovered.rows.where((r) => r.type == ReviewType.paragraph).length;
       onMetrics?.call({'preservedReviewRows': preservedReviews.length,
-        'mergedReviewRows': recovered.rows.length});
+        'mergedReviewRows': recovered.rows.length, 'preservedParagraphRows': previous,
+        'addedParagraphRows': current - previous});
     }
     await _writeEpub(path, result.bytes);
     onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount});

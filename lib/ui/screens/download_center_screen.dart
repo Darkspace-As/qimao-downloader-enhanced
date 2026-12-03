@@ -230,7 +230,11 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         Text('已匹配来源段评：${metrics['matchedSourceRows'] ?? '未知'} 条（仅已匹配段落）'),
         Text('这些段落的收录目标：${metrics['matchedTargetRows'] ?? '未知'} 条'),
         Text('实际 EPUB 写入段评：${metrics['writtenParagraph'] ?? '未知'} 条'),
-        if (metrics['preservedReviewRows'] != null) Text('本次核验保留原评论（含书评）：${metrics['preservedReviewRows']} 条'),
+        if (metrics['preservedReviewRows'] != null) ...[
+          Text('本次核验保留原评论（含书评）：${metrics['preservedReviewRows']} 条'),
+          Text('原段评 ${metrics['preservedParagraphRows']} 条 · 新增 ${metrics['addedParagraphRows']} 条'),
+          const Text('累计数以本副本为准；章节状态仅代表本轮来源核验。'),
+        ],
         const Divider(),
         for (final span in coverage.ranges.take(100))
           Text('第 ${span.first}${span.first == span.last ? '' : '–${span.last}'} 章 · ${ParagraphCoverage.labels[span.state]}'),

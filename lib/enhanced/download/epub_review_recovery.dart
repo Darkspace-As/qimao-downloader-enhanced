@@ -3,6 +3,7 @@ import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 import '../reviews/review.dart';
 import '../../models/book.dart';
+import 'review_epub_audit.dart';
 
 /// Recover only metadata attached to actually rendered comments in a verified
 /// app-generated EPUB. Never infer missing legacy IDs or merge by text alone.
@@ -49,6 +50,13 @@ class EpubReviewRecovery {
         }
         if (!seen.add(identity(row))) throw StateError('原 EPUB 评论身份重复，无法安全合并');
         rows.add(row);
+      }
+    }
+    if (!legacy) {
+      final audit = ReviewEpubAudit.inspect(bytes);
+      if (audit.warnings.isNotEmpty || audit.bookRows != rows.where((r) => r.type == ReviewType.book).length ||
+          audit.paragraphRows != rows.where((r) => r.type == ReviewType.paragraph).length) {
+        throw StateError('评论节点或双向链接不完整，无法安全合并');
       }
     }
     return EpubReviewRecovery(List.unmodifiable(rows), legacy, hasImages);

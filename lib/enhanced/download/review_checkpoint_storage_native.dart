@@ -56,8 +56,17 @@ Future<int> storedPageCount(String scope) async {
   if (!persistentPages) return 0;
   _name(scope);
   final db = await _database();
-  final rows = await db.rawQuery('SELECT COUNT(*) AS n FROM pages WHERE scope=? AND saved>=?', [scope,_cutoff]);
-  return rows.single['n'] as int;
+  // The database connection may remain open for days. Reclaim expired logical
+  // capacity at the beginning of each explicit collection, not just on open.
+  return db.transaction((tx) async {
+    final cutoff = _cutoff;
+    final deleted = await tx.delete('pages', where: 'saved < ?', whereArgs: [cutoff]);
+    if (deleted > 0) {
+      await tx.execute('UPDATE totals SET bytes=(SELECT COALESCE(SUM(bytes),0) FROM pages), count=(SELECT COUNT(*) FROM pages) WHERE id=1');
+    }
+    final rows = await tx.rawQuery('SELECT COUNT(*) AS n FROM pages WHERE scope=? AND saved>=?', [scope,cutoff]);
+    return rows.single['n'] as int;
+  });
 }
 /// Return true when inserted, false when replacing an existing page.
 Future<bool> writeStoredPage(String scope, String id, String payload) async {
