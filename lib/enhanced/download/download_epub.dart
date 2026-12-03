@@ -232,8 +232,10 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   if (options.bookReviews) {
     final bookRows = rows.where((r) => r.type == ReviewType.book && isNew(r));
     final remaining = options.bookReviewLimit - preservedReviews.where((r) => r.type == ReviewType.book).length;
-    if (remaining > 0) selected.addAll([...bookRows.where((r) => !r.isRatingOnly),
-      ...bookRows.where((r) => r.isRatingOnly)].take(remaining));
+    if (remaining > 0) {
+      selected.addAll([...bookRows.where((r) => !r.isRatingOnly),
+        ...bookRows.where((r) => r.isRatingOnly)].take(remaining));
+    }
   }
   if (options.paragraphReviews) {
     final paragraphs = <String, List<String>>{};

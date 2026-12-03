@@ -373,10 +373,12 @@ class BookDownloader {
       'addedParagraphRows': result.paragraphReviewCount - previous});
     onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount,
       'writtenParagraphChapters': result.paragraphChapterCount});
-    if (result.warnings.isEmpty) {
-      final cleanup = finalize ? await _finishReviewExport(snapshot.book, options) : null;
-      if (cleanup != null) return DownloadEpubResult(result.bytes, [cleanup], result.bookReviewCount, result.paragraphReviewCount,
-        paragraphChapterCount: result.paragraphChapterCount);
+    if (result.warnings.isEmpty && finalize) {
+      final cleanup = await _finishReviewExport(snapshot.book, options);
+      if (cleanup != null) {
+        return DownloadEpubResult(result.bytes, [cleanup], result.bookReviewCount, result.paragraphReviewCount,
+          paragraphChapterCount: result.paragraphChapterCount);
+      }
       return result;
     }
     try {

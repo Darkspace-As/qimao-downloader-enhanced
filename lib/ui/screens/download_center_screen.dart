@@ -197,6 +197,37 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     finally { if (mounted) setState(() => _busy = false); }
   }
 
+  Future<void> _manageSnapshots() async {
+    if (_busy || ref.read(downloadProvider).isDownloading) return;
+    setState(() => _busy = true);
+    try {
+      while (mounted) {
+        final entries = await EpubSourceSnapshot.inventory();
+        if (!mounted) return;
+        final total = entries.fold<int>(0,(sum,e)=>sum+e.bytes);
+        final chosen = await showDialog<EpubSnapshotInfo>(context: context, builder: (dialogContext) =>
+          AlertDialog(title: const Text('正文快照管理'), content: SizedBox(width: 420,
+            child: ListView(shrinkWrap: true, children: [
+              Text('${entries.length} / 32 份 · ${(total/1048576).toStringAsFixed(1)} MiB / 4 GiB'),
+              const Text('仅清理补评使用的正文快照，不删除 EPUB 或其中的评论。清单正常不代表原文件及正文已通过完整校验。'),
+              if (entries.isEmpty) const Padding(padding: EdgeInsets.all(12),child: Text('暂无正文快照')),
+              for (final item in entries) ListTile(
+                title: Text(item.title),
+                subtitle: Text('${item.chapters} 章 · ${(item.bytes/1048576).toStringAsFixed(1)} MiB\n'
+                  '${item.legacy ? '旧版' : '新版'} · ${item.manifestValid ? '清单正常' : '清单异常'} · ${item.digest.substring(0,8)}'),
+                trailing: IconButton(tooltip:'清理此快照',icon: const Icon(Icons.delete_outline),
+                  onPressed:()=>Navigator.pop(dialogContext,item))),
+            ])), actions: [TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('关闭'))]));
+        if (chosen == null || !mounted) return;
+        if (!await _confirm('清理正文快照？','仅删除所选快照。原 EPUB 保留，但此文件以后可能无法直接补评。')) continue;
+        if (!mounted || ref.read(downloadProvider).isDownloading) return;
+        await EpubSourceSnapshot.discardSnapshot(chosen.digest,legacy:chosen.legacy);
+        _notify('已清理所选正文快照');
+      }
+    } catch (e) { _notify('快照操作失败：$e'); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+
   Future<void> _finishPartial(String id, String bookId) async {
     if (_busy || ref.read(downloadProvider).isDownloading) return;
     if (!await _confirm('结束补评并清理临时数据？','保留已生成的 EPUB，不再继续本书未完成的评论收录。清理本书各排序的评论断点及当前文件对应的正文快照；其他书籍不受影响。之后如需补评须重新获取原文与评论。')) return;
@@ -324,6 +355,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     if (_wasDownloading && !state.isDownloading && !kIsWeb) _history = _load();
     _wasDownloading = state.isDownloading;
     return Scaffold(appBar: AppBar(title: const Text('任务管理'), actions: [
+      if (!kIsWeb) IconButton(tooltip: '正文快照管理', onPressed: _busy || state.isDownloading ? null : _manageSnapshots, icon: const Icon(Icons.storage)),
       if (!kIsWeb) IconButton(tooltip: '刷新历史与文件状态', onPressed: _busy ? null : _refresh, icon: const Icon(Icons.refresh)),
       if (!kIsWeb) TextButton(onPressed: _busy || state.isDownloading ? null : () => setState(() {
         _selecting = !_selecting; _selected.clear();
