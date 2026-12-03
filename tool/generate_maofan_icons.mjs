@@ -14,6 +14,23 @@ function zlibRle(data){const out=[0x78,0x01];let acc=0,nb=0;function bits(v,n){a
 const source=JSON.parse(readFileSync('assets/maofan-icon-preview.json','utf8'));
 const indices=inflate(decode(source.packed)),pal=decode(source.palette);
 if(indices.length!==36864||crc32(indices)!==source.pixelCrc)throw Error('pixel integrity');
+function extendEdge(indices,pal){
+ const n=192,original=indices.slice(),mask=new Uint8Array(n*n),queue=[];
+ const pale=i=>{const k=original[i]*3;return pal[k]>210&&pal[k+1]>160&&pal[k+2]>145};
+ const red=i=>{const k=original[i]*3;return pal[k]>200&&pal[k]-pal[k+1]>75&&pal[k]-pal[k+2]>75};
+ const push=i=>{if(!mask[i]&&pale(i)){mask[i]=1;queue.push(i)}};
+ for(let i=0;i<n;i++){push(i);push((n-1)*n+i);push(i*n);push(i*n+n-1)}
+ for(let q=0;q<queue.length;q++){let i=queue[q],x=i%n,y=Math.floor(i/n);if(x>0)push(i-1);if(x<n-1)push(i+1);if(y>0)push(i-n);if(y<n-1)push(i+n)}
+ if(queue.length<100||queue.length>10000)throw Error("unexpected outer border extent");
+ for(const i of queue){const x=i%n,y=Math.floor(i/n);let found=false;
+   for(let step=1;step<=96;step++){const t=step/96,xx=Math.round(x+(95.5-x)*t),yy=Math.round(y+(95.5-y)*t),j=yy*n+xx;if(red(j)){indices[i]=original[j];found=true;break}}
+   if(!found)throw Error("no red edge sample");
+ }
+ for(let i=0;i<n*n;i++){if(!mask[i]&&indices[i]!==original[i])throw Error("foreground modified")}
+ for(let i=0;i<n;i++){for(const j of [i,(n-1)*n+i,i*n,i*n+n-1]){const k=indices[j]*3;if(!(pal[k]-pal[k+1]>75&&pal[k]-pal[k+2]>75))throw Error("edge not red")}}
+ return queue.length;
+}
+extendEdge(indices,pal);
 function png(size){const data=new Uint8Array(size*(1+size*3));for(let y=0;y<size;y++){const fy=Math.max(0,Math.min(191,(y+.5)*192/size-.5)),y0=Math.floor(fy),y1=Math.min(191,y0+1),wy=fy-y0;let i=y*(1+size*3);data[i++]=1;const prev=[0,0,0];for(let x=0;x<size;x++){const fx=Math.max(0,Math.min(191,(x+.5)*192/size-.5)),x0=Math.floor(fx),x1=Math.min(191,x0+1),wx=fx-x0;for(let c=0;c<3;c++){const v=Math.round((1-wy)*((1-wx)*pal[indices[y0*192+x0]*3+c]+wx*pal[indices[y0*192+x1]*3+c])+wy*((1-wx)*pal[indices[y1*192+x0]*3+c]+wx*pal[indices[y1*192+x1]*3+c]));data[i++]=(v-prev[c]+256)&255;prev[c]=v}}}return concat([137,80,78,71,13,10,26,10],chunk("IHDR",concat(be32(size),be32(size),[8,2,0,0,0])),chunk("IDAT",zlibRle(data)),chunk("IEND",[]))}
 const mappings = {
   "android/app/src/main/res/mipmap-hdpi/ic_launcher.png": 72,
