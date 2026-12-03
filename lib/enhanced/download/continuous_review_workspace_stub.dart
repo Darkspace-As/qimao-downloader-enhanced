@@ -9,6 +9,7 @@ class ContinuousReviewPending implements Exception {
 class ContinuousReviewWorkspace {
   static Never _unsupported()=>throw UnsupportedError('连续任务仅原生端支持');
   static void configureDirectory(String path){}
+  static Duration minimumDebitInterval=const Duration(milliseconds:500);
   static Future<void> purgeExpired() async {}
   static Future<ContinuousReviewWorkspace> open(String id) async=>_unsupported();
   static Future<ContinuousReviewWorkspace> create(String id,EpubSourceSnapshot snapshot) async=>_unsupported();

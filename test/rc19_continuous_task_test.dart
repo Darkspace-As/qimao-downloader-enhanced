@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:swiftcat_downloader/enhanced/download/continuous_review_workspace_native.dart';
+import 'package:swiftcat_downloader/enhanced/download/continuous_review_workspace.dart';
 import 'package:swiftcat_downloader/core/api_client.dart';
 import 'package:swiftcat_downloader/core/book_downloader.dart';
 import 'package:swiftcat_downloader/enhanced/download/continuous_review_scheduler.dart';
