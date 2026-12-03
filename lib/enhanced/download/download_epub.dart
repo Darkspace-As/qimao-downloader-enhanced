@@ -221,9 +221,13 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
     throw StateError(warnings.join('；'));
   }
   final ids = book.catalog.map((c) => c.id).toSet();
-  final rows = ReviewExporter.select(reviews.reviews, bookId: book.bookId, sort: options.sort);
   final selected = <Review>[...preservedReviews];
   final identities = preservedReviews.map(EpubReviewRecovery.identity).toSet();
+  // A page replay can repeat rows within the same task, not just across tasks.
+  // Keep the first sorted new row and never replace a preserved record.
+  final seen = {...identities};
+  final rows = ReviewExporter.select(reviews.reviews, bookId: book.bookId, sort: options.sort)
+    .where((row) => seen.add(EpubReviewRecovery.identity(row))).toList();
   bool isNew(Review row) => !identities.contains(EpubReviewRecovery.identity(row));
   if (options.bookReviews) {
     final bookRows = rows.where((r) => r.type == ReviewType.book && isNew(r));

@@ -89,6 +89,7 @@ class ReviewEpubExporter {
       // 使用章节下标 + 已定位段落 ID，不使用可能重复的外部 review.id。
       final groups = <String, XmlElement>{};
       final groupReferences = <String, XmlElement>{};
+      final styledChapters = <int>{};
       final groupSourceCounts = <String, Set<int>>{};
       final chapterIndices = {for (var i = 0; i < book.chapters.length; i++) book.chapters[i].id: i};
       var serial = 0;
@@ -194,7 +195,7 @@ class ReviewEpubExporter {
             final groupRefId = '$groupId-ref';
             final headingId = '$groupId-heading';
             final doc = chapterDocuments[chapterIndex]!;
-            if (!groups.keys.any((k) => k.startsWith('${chapterIndex + 1}-'))) {
+            if (styledChapters.add(chapterIndex)) {
               doc.rootElement.setAttribute('xmlns:epub', 'http://www.idpf.org/2007/ops');
               _first(doc, 'head').children.add(_el('style', {'type': 'text/css'}, [
                 XmlText(downloadMarker == null ? _groupedCss : '$_groupedCss\n$_downloadReviewCss\n.download-review-bubble { height: ${markerScale}em; }\n.download-review-count, .review-reference { color: $markerColor; }'),

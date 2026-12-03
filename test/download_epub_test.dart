@@ -42,7 +42,7 @@ void main() {
       id: 'extra', body: '另一条原创评论', anchor: one.anchor);
     for (final round in [[one], [one, two], [one, two, extra]]) {
       final result = buildDownloadEpub(book, texts, options: options,
-        reviews: DownloadReviewData(paragraphComplete: true, reviews: round),
+        reviews: DownloadReviewData(paragraphComplete: true, reviews: [...round, round.last]),
         preservedReviews: baseline.rows);
       final recovered = EpubReviewRecovery.read(result.bytes, book);
       EpubReviewRecovery.verifyPreserved(recovered, baseline.rows);
