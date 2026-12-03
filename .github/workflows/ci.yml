@@ -52,6 +52,9 @@ jobs:
       - name: Offline Flutter tests
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: flutter test
+      - name: RC15 4000-chapter supplement regression
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: flutter test test/rc15_supplement_scale_test.dart --dart-define=RC15_CHAPTERS=4000
       - name: Python EPUB structure checker tests
         if: ${{ !cancelled() }}
         run: |

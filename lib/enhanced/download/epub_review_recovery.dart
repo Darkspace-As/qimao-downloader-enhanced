@@ -8,9 +8,11 @@ import 'review_epub_audit.dart';
 /// Recover only metadata attached to actually rendered comments in a verified
 /// app-generated EPUB. Never infer missing legacy IDs or merge by text alone.
 class EpubReviewRecovery {
-  const EpubReviewRecovery(this.rows, this.legacy, this.hasImages);
+  const EpubReviewRecovery(this.rows, this.legacy, this.hasImages, {this.legacyRows = 0});
   final List<Review> rows;
   final bool legacy, hasImages;
+  final int legacyRows;
+  bool get supportsLosslessMerge => !legacy && !hasImages;
   static const maxFileBytes = 128 * 1024 * 1024;
   static const maxRows = 10000;
   static const maxMetadataBytes = 16 * 1024 * 1024;
@@ -25,7 +27,7 @@ class EpubReviewRecovery {
     final archive = ZipDecoder().decodeBytes(bytes, verify: true);
     final rows = <Review>[];
     final seen = <String>{};
-    var legacy = false, hasImages = false, units = 0;
+    var legacy = false, hasImages = false, units = 0, legacyRows = 0;
     for (final file in archive.files) {
       final match = RegExp(r'^EPUB/text/chapter-(\d+)\.xhtml$').firstMatch(file.name);
       if (file.name != 'EPUB/reviews.xhtml' && match == null) continue;
@@ -39,7 +41,11 @@ class EpubReviewRecovery {
           e.name.local == 'article' && (e.getAttribute('class') ?? '').split(' ').contains('review'))) {
         if (article.descendants.whereType<XmlElement>().any((e) => e.name.local == 'img')) hasImages = true;
         final encoded = article.getAttribute('data-maofan-review');
-        if (encoded == null) { legacy = true; continue; }
+        if (encoded == null) {
+          legacy = true;
+          legacyRows++;
+          continue;
+        }
         units += encoded.length;
         if (units > maxMetadataBytes || rows.length >= maxRows) throw StateError('原评论超过补评容量');
         final row = Review.fromJson(jsonDecode(utf8.decode(base64Decode(encoded))) as Map<String, dynamic>);
@@ -59,7 +65,7 @@ class EpubReviewRecovery {
         throw StateError('评论节点或双向链接不完整，无法安全合并');
       }
     }
-    return EpubReviewRecovery(List.unmodifiable(rows), legacy, hasImages);
+    return EpubReviewRecovery(List.unmodifiable(rows), legacy, hasImages, legacyRows: legacyRows);
   }
 
   static void verifyPreserved(EpubReviewRecovery output, Iterable<Review> expected) {

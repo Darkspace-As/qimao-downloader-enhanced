@@ -23,6 +23,34 @@ final data = DownloadReviewData(bookComplete: true, paragraphComplete: true, rev
 String read(Archive archive, String path) => utf8.decode(archive.findFile(path)!.content);
 
 void main() {
+  test('RC15 legacy review detection never guesses missing review identity', () {
+    final result = buildDownloadEpub(sample(), chapters, options: const DownloadEpubOptions(), reviews: data);
+    final original = ZipDecoder().decodeBytes(result.bytes, verify: true);
+    final legacy = Archive();
+    for (final file in original.files) {
+      if (file.name.endsWith('.xhtml')) {
+        final document = XmlDocument.parse(utf8.decode(file.content));
+        for (final element in document.descendants.whereType<XmlElement>()) {
+          element.removeAttribute('data-maofan-review');
+        }
+        final bytes = utf8.encode(document.toXmlString());
+        legacy.addFile(ArchiveFile.bytes(file.name, bytes));
+      } else {
+        legacy.addFile(file);
+      }
+    }
+    final recovered = EpubReviewRecovery.read(ZipEncoder().encode(legacy), sample());
+    expect(recovered.legacy, isTrue);
+    expect(recovered.legacyRows, 2);
+    expect(recovered.rows, isEmpty);
+    expect(recovered.supportsLosslessMerge, isFalse);
+    expect(() => EpubReviewRecovery.verifyPreserved(recovered, []), throwsStateError);
+    final clean = buildDownloadEpub(sample(), chapters,
+      options: const DownloadEpubOptions(bookReviews: false, paragraphReviews: false));
+    expect(EpubReviewRecovery.read(clean.bytes, sample()).supportsLosslessMerge, isTrue);
+  });
+
+
   test('RC15 three rounds preserve actual paragraph chapter coverage and ignore duplicates', () {
     final book = sample().copyWith(catalog: [
       BookChapter(id: 'one', title: '第一章', sort: 1),

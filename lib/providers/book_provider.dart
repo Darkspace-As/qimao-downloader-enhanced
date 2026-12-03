@@ -111,7 +111,8 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     'bookTarget': options.bookReviewLimit, 'paragraphLimit': options.paragraphReviewLimit});
 
   Future<void> supplement(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
-      {String? originalPath, bool finalize = true, List<Review> preservedReviews = const []}) async {
+      {String? originalPath, bool finalize = true, List<Review> preservedReviews = const [],
+        bool independent = false}) async {
     if (state.isDownloading) return;
     state = DownloadState(isDownloading: true, status: '正在补充评论（不重新下载正文）');
     final book = snapshot.book;
@@ -119,6 +120,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     final record = <String, dynamic>{'title': book.title, 'author': book.author,
       'bookId': book.bookId, 'format': 'epub', 'path': path,
       'requestedChapters': book.catalog.length, 'startedAt': DateTime.now().toUtc().toIso8601String(),
+      if (independent) 'independentReviewCopy': true,
       'status': '进行中', 'progress': 0.0};
     String? id;
     try {
@@ -129,9 +131,9 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
         try { await EpubSourceSnapshot.discardForFile(originalPath); }
         catch (_) { /* Saved output remains valid; manual snapshot cleanup remains available. */ }
       }
-      final message = '补评副本已保存 · 书评 ${result.bookReviewCount} 条 · 已定位段评 ${result.paragraphReviewCount} 条'
+      final message = '${independent ? '独立评论新版' : '补评副本'}已保存 · 书评 ${result.bookReviewCount} 条 · 已定位段评 ${result.paragraphReviewCount} 条'
         '${result.warnings.isEmpty ? '' : '；${result.warnings.join('；')}'}';
-      record.addAll({'metrics': readMetrics?.call(), 'status': result.warnings.isEmpty ? '完成' : '部分完成', 'message': message,
+      record.addAll({'metrics': {...?readMetrics?.call(), if (independent) 'independentReviewCopy': true}, 'status': result.warnings.isEmpty ? '完成' : '部分完成', 'message': message,
         'progress': 1.0, 'completedChapters': book.catalog.length, 'reviewFinalized': finalize && result.warnings.isEmpty, 'bytes': await DownloadHistory.outputBytes(path),
         'outputModified': await DownloadHistory.outputModified(path), 'finishedAt': DateTime.now().toUtc().toIso8601String()});
       await DownloadHistory.update(id, record);

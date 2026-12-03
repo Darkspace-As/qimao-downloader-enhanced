@@ -155,7 +155,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
 
   Future<void> _supplement(String id, {bool range = false, ParagraphCoverage? coverage}) async {
     if (_busy || ref.read(downloadProvider).isDownloading) return;
-    if (!await _confirm('补充书评与段评？', '仅处理有权使用的本地书籍。沿用原排版与当前评论数量设置，保存新的 EPUB 副本，不覆盖原文件。临时评论断点可能已过期；新格式原文件内的评论将优先保留，旧格式或含评论图片时会安全停止。降低收录上限不会删除已保留的评论。')) return;
+    if (!await _confirm('补充书评与段评？', '仅处理有权使用的本地书籍。沿用原排版与当前评论数量设置，保存新的 EPUB 副本，不覆盖原文件。临时评论断点可能已过期；新格式原文件内的评论将优先保留，旧格式或含评论图片时只能在明确确认后独立另存，不能无损合并。降低收录上限不会删除已保留的评论。')) return;
     if (!mounted || _busy || ref.read(downloadProvider).isDownloading) return;
     setState(() => _busy = true);
     try {
@@ -177,11 +177,20 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       }
       final snapshot = await reader.readRange(first,last);
       final recovered = await reader.readReviews();
-      if (recovered.legacy || recovered.hasImages) {
-        throw StateError('旧版评论缺少恢复标识或含评论图片，暂不支持无损补评；请保留原 EPUB，重新下载另存。');
+      final independent = !recovered.supportsLosslessMerge;
+      if (independent) {
+        if (!mounted) return;
+        final reason = [
+          if (recovered.legacy) '有 ${recovered.legacyRows} 条旧评论缺少恢复标识',
+          if (recovered.hasImages) '包含评论图片',
+        ].join('；');
+        if (!await _confirm('仅独立另存新版？',
+          '$reason。不能可靠合并旧评论。原 EPUB 及其评论全部保留；新副本仅收录本次取得的评论，不继承原评论、不计算跨文件累计数，也不结束原任务。')) return;
+        if (!mounted || ref.read(downloadProvider).isDownloading) return;
       }
       final selectedIds = snapshot.book.catalog.map((c) => c.id).toSet();
-      final preserved = recovered.rows.where((r) => r.chapterId == null || selectedIds.contains(r.chapterId)).toList();
+      final preserved = recovered.rows.where((r) => !independent &&
+        (r.chapterId == null || selectedIds.contains(r.chapterId))).toList();
       final defaults = await DownloadSettings.load();
       final options = DownloadEpubOptions.fromJson({...snapshot.options.toJson(),
         'bookReviews': defaults.bookReviews, 'paragraphReviews': defaults.paragraphReviews,
@@ -189,9 +198,10 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         'sort': defaults.sort.name}, allowWithoutReviews: true, authorizedOnlineReviews: true);
       if (!options.wantsReviews) throw StateError('请在书籍设置开启书评或段评收录');
       final dir = await bookDownloadDirectory(epub: true);
-      final output = await unusedBookPath(p.join(dir.path, '${safeBookFileName(snapshot.book.title, snapshot.book.bookId)}$rangeLabel-补评.epub'));
+      final suffix = independent ? '独立评论新版' : '补评';
+      final output = await unusedBookPath(p.join(dir.path, '${safeBookFileName(snapshot.book.title, snapshot.book.bookId)}$rangeLabel-$suffix.epub'));
       if (!mounted || ref.read(downloadProvider).isDownloading) return;
-      await ref.read(downloadProvider.notifier).supplement(snapshot, output, options, originalPath: path, finalize: !range, preservedReviews: preserved);
+      await ref.read(downloadProvider.notifier).supplement(snapshot, output, options, originalPath: path, finalize: !range && !independent, preservedReviews: preserved, independent: independent);
       if (mounted) _refresh();
     } catch (e) { _notify('无法补评：$e'); }
     finally { if (mounted) setState(() => _busy = false); }
@@ -265,7 +275,9 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           Text('本 EPUB 含段评章节：${metrics['writtenParagraphChapters']} / ${coverage.states.length} 章'),
           const Text('只统计本副本至少含一条已定位段评的章节；不代表来源完整率。'),
         ],
-        if (metrics['preservedReviewRows'] != null) ...[
+        if (metrics['independentReviewCopy'] == true)
+          const Text('独立评论新版：未继承原 EPUB 评论，不是跨文件累计收录。'),
+        if (metrics['preservedReviewRows'] != null && metrics['independentReviewCopy'] != true) ...[
           Text('本次核验保留原评论（含书评）：${metrics['preservedReviewRows']} 条'),
           Text('原段评 ${metrics['preservedParagraphRows']} 条 · 新增 ${metrics['addedParagraphRows']} 条'),
           const Text('累计数以本副本为准；章节状态仅代表本轮来源核验。'),
@@ -315,6 +327,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           Text('段评目标完成 ${coverage.count('C') + coverage.count('N')} / ${coverage.states.length} 章'),
           TextButton(onPressed: () => _showCoverage(coverage, metrics), child: const Text('查看段评收录报告')),
         ],
+        if (record['independentReviewCopy'] == true) const Text('独立评论新版 · 原文件评论未合并'),
         if (finalized) const Text('评论临时数据已清理'),
         if (id is String && exists && record['format'] == 'epub' && status == '部分完成' && !finalized && !_selecting)
           TextButton.icon(onPressed: manageable ? () => _supplement(id) : null,
