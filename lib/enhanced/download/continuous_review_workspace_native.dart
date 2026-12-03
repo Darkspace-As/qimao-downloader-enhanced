@@ -26,6 +26,7 @@ class ContinuousReviewWorkspace {
   static const maxMetadata=16*1024*1024;
   static String digest(String id)=>sha256.convert(utf8.encode('rc19:$id')).toString();
   static String? _directory;
+  static Duration minimumDebitInterval=const Duration(milliseconds:500);
   static void configureDirectory(String path) {_directory=path;}
   static Future<Directory> _root() async=>Directory(p.join(_directory??(await getApplicationSupportDirectory()).path,'rc19-workspace-v1')).create(recursive:true);
   List<Review>? _cachedRows;
@@ -142,8 +143,8 @@ class ContinuousReviewWorkspace {
     if(sourceStopped||remaining<=0){throw StateError('任务额度已用尽或来源已停止');}
     final previous=DateTime.tryParse(_state['lastDebit']?.toString()??'');
     if(previous!=null){
-      final delay=const Duration(milliseconds:500)-DateTime.now().difference(previous);
-      if(delay>Duration.zero&&delay<=const Duration(milliseconds:500)){await Future<void>.delayed(delay);}
+      final delay=minimumDebitInterval-DateTime.now().difference(previous);
+      if(delay>Duration.zero&&delay<=minimumDebitInterval){await Future<void>.delayed(delay);}
     }
     _state['used']=used+1;
     _state['lastDebit']=DateTime.now().toUtc().toIso8601String();

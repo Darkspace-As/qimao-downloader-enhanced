@@ -397,14 +397,17 @@ class BookDownloader {
     status('正在统一生成最终 EPUB...');
     final options=DownloadEpubOptions.fromJson(snapshot.options.toJson(),allowWithoutReviews:exportOnly || autoPartial || workspace.allowPartial);
     final result=buildDownloadEpub(snapshot.book,snapshot.chapters,options:options,reviews:data,cover:snapshot.cover);
+    final audit=EpubReviewRecovery.read(result.bytes,snapshot.book);
+    if(audit.rows.length!=result.bookReviewCount+result.paragraphReviewCount){throw StateError('最终 EPUB 评论核验不一致');}
     final digest=sha256.convert(result.bytes).toString();
     final outputMetrics=<String,Object?>{'writtenBook':result.bookReviewCount,'writtenParagraph':result.paragraphReviewCount,
       'writtenParagraphChapters':result.paragraphChapterCount,'outputEpubSha256':digest,
       'rc19Used':workspace.used,'rc19Limit':workspace.limit,'rc19Exported':true};
-    await workspace.recordOutput(digest,outputMetrics,result.warnings);
+    final finalWarnings=List<String>.unmodifiable({...result.warnings,...data.sourceWarnings});
+    await workspace.recordOutput(digest,outputMetrics,finalWarnings);
     await _writeEpub(path,result.bytes);
     onMetrics?.call(outputMetrics);
-    warnings?.call(result.warnings);
+    warnings?.call(finalWarnings);
   }
 
   Future<void> finalizeContinuous(String id) async {

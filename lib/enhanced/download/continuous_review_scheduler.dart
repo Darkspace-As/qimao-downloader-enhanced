@@ -1,0 +1,54 @@
+import 'continuous_review_workspace.dart';
+import 'download_epub.dart';
+import 'epub_source_snapshot.dart';
+import 'paragraph_collection_plan.dart';
+import 'paragraph_coverage.dart';
+import 'qimao_review_collector.dart';
+
+/// Sequential batches use one durable total budget, not fresh allowances.
+class ContinuousReviewScheduler {
+  static Future<void> run(ContinuousReviewWorkspace workspace,EpubSourceSnapshot snapshot,
+    QimaoReviewCollector collector,{required bool bookDone,required Map<String,String> evaluation,
+      required void Function(String) status,required Map<String,Object?> Function() readMetrics,
+      required void Function(Map<String,Object?>) publish}) async {
+    final book=snapshot.book,original=snapshot.options;
+      final clock=Stopwatch()..start();
+      final duration=Duration(minutes:workspace.limit==100?3:workspace.limit==500?15:30);
+      var batch=0;
+      while(workspace.remaining>0&&clock.elapsed<duration&&!workspace.sourceStopped){
+        final old=await workspace.rows();
+        final prior=ParagraphCoverage.parse(workspace.coverage,expectedChapters:book.catalog.length);
+        final before=workspace.used;
+        batch++;
+        final cap=workspace.remaining<100?workspace.remaining:100;
+        final options=DownloadEpubOptions.fromJson({...original.toJson(),'bookReviews':original.bookReviews&&!bookDone},
+          authorizedOnlineReviews:true,allowWithoutReviews:true,
+          collectionPlan:ParagraphCollectionPlan(strategy:original.continuousStrategy,prior:prior,preserved:old));
+        void report(){publish({'rc19Continuous':true,'rc19Used':workspace.used,
+          'rc19Limit':workspace.limit,'rc19Batch':batch,'rc19StoredRows':workspace.storedRows});}
+        report();
+        final result=await collector.collect(book,snapshot.chapters,options,
+          (message)=>status('第 $batch 批 · $message'),taskRequestLimit:cap,
+          taskTimeBudget:duration-clock.elapsed,
+          beforeNetwork:() async {await workspace.reserve();report();},
+          persistRows:(rows) async {await workspace.persist(rows);report();});
+        await workspace.persist(result.reviews);
+        final metrics=readMetrics();
+        final observed=ParagraphCoverage.parse(metrics['paragraphCoverageV1'],expectedChapters:book.catalog.length);
+        if(observed!=null&&prior!=null){metrics['paragraphCoverageV1']=prior.updatedBy(observed).states;}
+        bookDone=bookDone||result.bookComplete;
+        evaluation={...evaluation,...result.evaluationFields};
+        final merged=DownloadReviewData(reviews:result.reviews,bookComplete:bookDone,
+          paragraphComplete:result.paragraphComplete,paragraphSourceCounts:result.paragraphSourceCounts,
+          evaluationFields:evaluation,sourceWarnings:result.sourceWarnings);
+        await workspace.saveReport(merged,metrics,bookDone:bookDone,stopped:metrics['rc19HardStop']==true&&metrics['paused']!=true);
+        final all=await workspace.rows();
+        publish({...metrics,'rc19Continuous':true,'rc19Used':workspace.used,'rc19Limit':workspace.limit,
+          'rc19Batch':batch,'bookCollected':all.where((r)=>r.chapterId==null).length,
+          'paragraphCollected':all.where((r)=>r.chapterId!=null).length,'bookComplete':bookDone,'rc19StoredRows':all.length});
+        if(workspace.paused||workspace.sourceStopped||(bookDone&&result.paragraphComplete)){break;}
+        // Do not spin indefinitely when replay or an ambiguous source produces no useful progress.
+        if(workspace.used==before||(all.length==old.length&&workspace.coverage==prior?.states)){break;}
+      }
+  }
+}

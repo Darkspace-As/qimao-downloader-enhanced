@@ -15,8 +15,8 @@ import '../enhanced/download/qimao_review_client.dart';
 import '../enhanced/download/qimao_review_collector.dart';
 import '../enhanced/download/epub_source_snapshot.dart';
 import '../enhanced/download/paragraph_coverage.dart';
-import '../enhanced/download/paragraph_collection_plan.dart';
 import '../enhanced/download/continuous_review_workspace.dart';
+import '../enhanced/download/continuous_review_scheduler.dart';
 
 // API Client 的单例 Provider
 final apiClientProvider = Provider((ref) => ApiClient());
@@ -510,46 +510,11 @@ final downloadProvider =
         evaluation={...evaluation,...preview.$3.evaluation.fields};
         bookDone=true;
       }
-      final collector=ref.read(qimaoCollectorProvider);
-      final clock=Stopwatch()..start();
-      final duration=Duration(minutes:workspace.limit==100?3:workspace.limit==500?15:30);
-      var batch=0;
-      while(workspace.remaining>0&&clock.elapsed<duration&&!workspace.sourceStopped){
-        final old=await workspace.rows();
-        final prior=ParagraphCoverage.parse(workspace.coverage,expectedChapters:book.catalog.length);
-        final before=workspace.used;
-        batch++;
-        final cap=workspace.remaining<100?workspace.remaining:100;
-        final options=DownloadEpubOptions.fromJson({...original.toJson(),'bookReviews':original.bookReviews&&!bookDone},
-          authorizedOnlineReviews:true,allowWithoutReviews:true,
-          collectionPlan:ParagraphCollectionPlan(strategy:original.continuousStrategy,prior:prior,preserved:old));
-        final notifier=ref.read(downloadMetricsProvider.notifier);
-        void report(){notifier.state={...notifier.state,'rc19Continuous':true,'rc19Used':workspace.used,
-          'rc19Limit':workspace.limit,'rc19Batch':batch,'rc19StoredRows':workspace.storedRows};}
-        report();
-        final result=await collector.collect(book,snapshot.chapters,options,
-          (message)=>status('第 $batch 批 · $message'),taskRequestLimit:cap,
-          taskTimeBudget:duration-clock.elapsed,
-          beforeNetwork:() async {await workspace.reserve();report();},
-          persistRows:(rows) async {await workspace.persist(rows);report();});
-        await workspace.persist(result.reviews);
-        final metrics=Map<String,Object?>.of(ref.read(downloadMetricsProvider));
-        final observed=ParagraphCoverage.parse(metrics['paragraphCoverageV1'],expectedChapters:book.catalog.length);
-        if(observed!=null&&prior!=null){metrics['paragraphCoverageV1']=prior.updatedBy(observed).states;}
-        bookDone=bookDone||result.bookComplete;
-        evaluation={...evaluation,...result.evaluationFields};
-        final merged=DownloadReviewData(reviews:result.reviews,bookComplete:bookDone,
-          paragraphComplete:result.paragraphComplete,paragraphSourceCounts:result.paragraphSourceCounts,
-          evaluationFields:evaluation,sourceWarnings:result.sourceWarnings);
-        await workspace.saveReport(merged,metrics,bookDone:bookDone,stopped:metrics['rc19HardStop']==true&&metrics['paused']!=true);
-        final all=await workspace.rows();
-        notifier.state={...notifier.state,...metrics,'rc19Continuous':true,'rc19Used':workspace.used,'rc19Limit':workspace.limit,
-          'rc19Batch':batch,'bookCollected':all.where((r)=>r.chapterId==null).length,
-          'paragraphCollected':all.where((r)=>r.chapterId!=null).length,'bookComplete':bookDone,'rc19StoredRows':all.length};
-        if(workspace.paused||workspace.sourceStopped||(bookDone&&result.paragraphComplete)){break;}
-        // Do not spin indefinitely when replay or an ambiguous source produces no useful progress.
-        if(workspace.used==before||(all.length==old.length&&workspace.coverage==prior?.states)){break;}
-      }
+      if(ref.read(downloadReviewSourceProvider)!=null) throw const ContinuousReviewPending('自定义评论来源不支持此连续采集模式');
+      final notifier=ref.read(downloadMetricsProvider.notifier);
+      await ContinuousReviewScheduler.run(workspace,snapshot,ref.read(qimaoCollectorProvider),
+        bookDone:bookDone,evaluation:evaluation,status:status,
+        readMetrics:()=>Map.of(notifier.state),publish:(values)=>notifier.state={...notifier.state,...values});
     },
     contextReviewSource: (book, chapters, options, status) async {
       final source = ref.read(downloadReviewSourceProvider);

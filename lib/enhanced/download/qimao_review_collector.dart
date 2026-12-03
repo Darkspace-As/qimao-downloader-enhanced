@@ -255,6 +255,10 @@ class QimaoReviewCollector {
         throw _ReviewBudgetStop(stopReason!);
       }
       await beforeNetwork?.call(); // durable debit before any online request
+      if (_pauseRequested || (isAuthorized != null && !await isAuthorized!())) {
+        stopped=true;
+        throw StateError('评论收录已暂停或授权已关闭');
+      }
       requests++;
       publish();
       try {
