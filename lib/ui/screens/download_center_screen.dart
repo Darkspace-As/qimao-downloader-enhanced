@@ -15,6 +15,8 @@ import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/download/download_paths.dart';
 import '../../enhanced/download/paragraph_coverage.dart';
+import '../../enhanced/download/paragraph_collection_plan.dart';
+import 'paragraph_management_screen.dart';
 
 class DownloadCenterScreen extends ConsumerStatefulWidget {
   const DownloadCenterScreen({super.key});
@@ -123,14 +125,14 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     } catch (e) { _notify('打开失败：$e'); }
   }
 
-  Future<(int, int)?> _chooseSupplementRange(int total, {(int, int)? suggested, bool mergeWhole = false}) async {
+  Future<(int, int)?> _chooseSupplementRange(int total, {(int, int)? suggested, bool mergeWhole = false, bool scan = false}) async {
     var first = suggested?.$1 ?? 1, last = suggested?.$2 ?? (total < 100 ? total : 100);
     String? error;
     return showDialog<(int, int)>(context: context, builder: (dialogContext) =>
       StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
-        title: Text(mergeWhole ? '指定章节补评 · 全书副本' : '按章节范围补评并另存'),
+        title: Text(scan ? '扫描章节气泡' : mergeWhole ? '指定章节补评 · 全书副本' : '按章节范围补评并另存'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(mergeWhole ? '共 $total 章。仅采集选中范围（最多100章），输出完整小说新副本，不覆盖原 EPUB。'
+          Text(scan ? '共 $total 章。本轮最多100章，仅核验气泡，不请求评论详情、不生成文件。' : mergeWhole ? '共 $total 章。仅采集选中范围（最多100章），输出完整小说新副本，不覆盖原 EPUB。'
             : '共 $total 章。选择连续范围，每个副本最多 100 章；不覆盖原 EPUB。'),
           if (suggested != null) const Text('已根据核验过的历史报告预填未完成范围。'),
           TextFormField(initialValue: '$first', keyboardType: TextInputType.number,
@@ -154,7 +156,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       )));
   }
 
-  Future<void> _supplement(String id, {bool range = false, bool mergeWhole = false}) async {
+  Future<void> _supplement(String id, {bool range = false, bool mergeWhole = false,
+      ParagraphCollectionStrategy strategy = ParagraphCollectionStrategy.coverage}) async {
     if (_busy || ref.read(downloadProvider).isDownloading) return;
     if (!await _confirm('补充书评与段评？', '仅处理有权使用的本地书籍。沿用原排版与当前评论数量设置，保存新的 EPUB 副本，不覆盖原文件。临时评论断点可能已过期；新格式原文件内的评论将优先保留，旧格式、含评论图片或正文插图时只能在明确确认后独立另存，不能无损合并。降低收录上限不会删除已保留的评论。')) return;
     if (!mounted || _busy || ref.read(downloadProvider).isDownloading) return;
@@ -210,7 +213,10 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final options = DownloadEpubOptions.fromJson({...snapshot.options.toJson(),
         'bookReviews': defaults.bookReviews, 'paragraphReviews': defaults.paragraphReviews,
         'bookReviewLimit': defaults.bookReviewLimit, 'paragraphReviewLimit': defaults.paragraphReviewLimit,
-        'sort': defaults.sort.name}, allowWithoutReviews: true, authorizedOnlineReviews: true);
+        'sort': defaults.sort.name}, allowWithoutReviews: true, authorizedOnlineReviews: true,
+        collectionPlan: independent ? null : ParagraphCollectionPlan(strategy:strategy,
+          prior: prior?.slice(first,last),
+          preserved: reader.options.sort == defaults.sort ? preserved : const []));
       if (!options.wantsReviews) throw StateError('请在书籍设置开启书评或段评收录');
       final dir = await bookDownloadDirectory(epub: true);
       final suffix = independent ? '独立评论新版' : mergeWhole ? '全书补评' : '补评';
@@ -222,6 +228,82 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       if (mounted) _refresh();
     } catch (e) { _notify('无法补评：$e'); }
     finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  Future<void> _scanParagraphs(String id) async {
+    if (_busy || ref.read(downloadProvider).isDownloading) return;
+    if (!await _confirm('扫描章节气泡？','仅处理有权使用的内容。本轮最多100次请求/3分钟，不读取段评详情，不修改 EPUB。需要时由你主动启动下一轮。')) return;
+    if (!mounted || _busy || ref.read(downloadProvider).isDownloading) return;
+    setState(()=>_busy=true);
+    try {
+      if (!await ref.read(reviewConsentProvider.future)) throw StateError('请先开启评论访问授权');
+      final path = await DownloadHistory.existingPath(id);
+      if (path == null) throw StateError('原文件不存在或已变化');
+      final reader = await EpubSourceSnapshot.open(path);
+      final defaults = await DownloadSettings.load();
+      final records = await DownloadHistory.list();
+      final record = records.where((r)=>r['recordId']==id).firstOrNull;
+      if (record == null) throw StateError('历史记录不存在');
+      final old = record['rc16Scan'];
+      final total = reader.book.catalog.length;
+      final prior = old is Map && old['digest']==reader.epubDigest
+        ? ParagraphCoverage.parse(old['states'],expectedChapters:total) : null;
+      if (!mounted) return;
+      // Prefer a genuinely unobserved range; P is a positive bubble observation,
+      // not a completed detail scope, and must not monopolize future scans.
+      final unknown=prior?.states.indexOf('U') ?? -1;
+      final suggested=unknown<0 ? null : (unknown+1,unknown+100<total?unknown+100:total);
+      final selection = await _chooseSupplementRange(total,scan:true,suggested:suggested);
+      if (selection == null || !mounted) return;
+      final (first,last)=selection;
+      final snapshot = await reader.readRange(first,last);
+      final options = DownloadEpubOptions.fromJson({...snapshot.options.toJson(),
+        'bookReviews':false,'paragraphReviews':true,'sort':defaults.sort.name,
+        'paragraphReviewLimit':defaults.paragraphReviewLimit},authorizedOnlineReviews:true,
+        allowWithoutReviews:true,collectionPlan:ParagraphCollectionPlan(scanOnly:true,
+          prior:prior?.slice(first,last)));
+      if (!mounted || ref.read(downloadProvider).isDownloading) return;
+      final metrics = await ref.read(downloadProvider.notifier).scanParagraphs(snapshot,options,
+        ref.read(qimaoCollectorProvider));
+      final observation = ParagraphCoverage.parse(metrics['paragraphCoverageV1'],expectedChapters:last-first+1);
+      if (observation == null || total > ParagraphCoverage.maxChapters) throw StateError('本轮扫描未取得有效报告');
+      final currentPath = await DownloadHistory.existingPath(id);
+      if (currentPath != path || (await EpubSourceSnapshot.open(path)).epubDigest != reader.epubDigest) {
+        throw StateError('原 EPUB 已变化，未保存扫描报告');
+      }
+      final full = observation.expanded(first:first,total:total);
+      final merged = prior?.updatedBy(full) ?? full;
+      await DownloadHistory.update(id,{...record,'rc16Scan':{
+        'digest':reader.epubDigest,'states':merged.states,
+        'first':first,'last':last,'requests':metrics['requests'],
+        'sourceRows':metrics['matchedSourceRows'],'scopes':metrics['discoveredParagraphScopes'],
+        'unmatched':metrics['rc16Unmatched'],
+        'at':DateTime.now().toUtc().toIso8601String(),
+      }});
+      _notify('扫描报告已保存，原 EPUB 未修改');
+      _refresh();
+    } catch(e) { _notify('扫描未完成：$e'); }
+    finally { if(mounted)setState(()=>_busy=false); }
+  }
+
+  Future<void> _manageParagraphs(Map<String,dynamic> record) async {
+    if (_busy || ref.read(downloadProvider).isDownloading) return;
+    final id = record['recordId'];
+    if (id is! String) return;
+    final selection = await Navigator.of(context).push<(String,ParagraphCollectionStrategy)>(
+      MaterialPageRoute(builder: (_) => ParagraphManagementScreen(record:record)));
+    if (selection == null || !mounted) return;
+    final (action,strategy)=selection;
+    switch(action) {
+      case 'scan': await _scanParagraphs(id);
+      case 'smart': await _supplement(id,mergeWhole:true,strategy:strategy);
+      case 'all': await _supplement(id,strategy:strategy);
+      case 'range': await _supplement(id,range:true,strategy:strategy);
+      case 'snapshots': await _manageSnapshots();
+      case 'finish':
+        final bookId = record['bookId'];
+        if (bookId is String) await _finishPartial(id,bookId);
+    }
   }
 
   Future<void> _manageSnapshots() async {
@@ -300,6 +382,9 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         const Divider(),
         Text('已匹配来源段评：${metrics['matchedSourceRows'] ?? '未知'} 条（仅已匹配段落）'),
         Text('这些段落的收录目标：${metrics['matchedTargetRows'] ?? '未知'} 条'),
+        if (metrics['rc16PlannedGap'] != null) Text('本轮识别缺口：${metrics['rc16PlannedGap']} 条 · 已有评论满足 ${metrics['rc16SatisfiedScopes']} 段'),
+        if (metrics['rc16Unmatched'] is List)
+          for (final reason in (metrics['rc16Unmatched'] as List).take(100)) Text(reason.toString()),
         Text('实际 EPUB 写入段评：${metrics['writtenParagraph'] ?? '未知'} 条'),
         if (metrics['writtenParagraphChapters'] is int) ...[
           Text('本 EPUB 含段评章节：${metrics['writtenParagraphChapters']} / ${coverage.states.length} 章'),
@@ -370,6 +455,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         enabled: !_busy, onSelected: (action) async {
           if (action == 'open') { await _open(id); }
           if (action == 'export') { await _export(id); }
+          if (action == 'paragraphManagement') { await _manageParagraphs(record); }
           if (action == 'supplement') { await _supplement(id); }
           if (action == 'supplementRange') { await _supplement(id, range: true); }
           if (action == 'supplementWhole') { await _supplement(id, mergeWhole: true); }
@@ -382,6 +468,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         itemBuilder: (_) => [
           PopupMenuItem(value: 'open', enabled: exists, child: const Text('打开文件')),
           PopupMenuItem(value: 'export', enabled: exists, child: const Text('另存 / 再次导出文件')),
+          if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'paragraphManagement', enabled: manageable && exists, child: const Text('段评管理中心')),
           if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'supplement', enabled: manageable && exists, child: const Text('补充评论 / 继续采集')),
           if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'supplementWhole', enabled: manageable && exists, child: const Text('指定章节补评 · 全书副本')),
           if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'supplementRange', enabled: manageable && exists, child: const Text('按章节范围补评并另存')),

@@ -44,3 +44,5 @@
 长期资料库、完整分卷与离线规模测试见 [长篇小说评论规模专项](LARGE_REVIEW_ARCHITECTURE.md)。
 
 最新评论生命周期策略见 [长篇评论专项文档](LARGE_REVIEW_ARCHITECTURE.md) 末尾：临时处理，完成后清理，而非永久归档。
+
+RC16 源码候选与验收边界见 [专项计划及实现记录](RC16_RC18_PLAN.md)。

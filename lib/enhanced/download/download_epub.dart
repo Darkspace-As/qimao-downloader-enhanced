@@ -7,6 +7,7 @@ import '../reviews/review.dart';
 import 'review_diagnostics.dart';
 import 'review_epub_audit.dart';
 import 'epub_review_recovery.dart';
+import 'paragraph_collection_plan.dart';
 import '../reviews/review_exporter.dart';
 import '../reviews/review_epub_exporter.dart';
 export '../epub_title_page.dart';
@@ -29,6 +30,7 @@ class DownloadEpubOptions {
     this.allowWithoutReviews = false, this.authorizedOnlineReviews = false,
     this.bookReviewLimit = 20, this.paragraphReviewLimit = 3,
     this.sort = ReviewSort.hot,
+    this.collectionPlan,
     this.customTypography = const EpubConfiguration(paragraphSpacing: .6),
     this.markerColor = '#9a9a9a', this.markerScale = 1,
     this.customMarkerBase64, this.illustrations = true,
@@ -44,6 +46,7 @@ class DownloadEpubOptions {
   final bool authorizedOnlineReviews;
   final int bookReviewLimit, paragraphReviewLimit;
   final ReviewSort sort;
+  final ParagraphCollectionPlan? collectionPlan;
   final EpubConfiguration customTypography;
   final String markerColor;
   final double markerScale;
@@ -118,7 +121,8 @@ class DownloadEpubOptions {
     // Per-download consent is intentionally not persisted.
   };
 
-  factory DownloadEpubOptions.fromJson(Map<String, dynamic> json, {bool allowWithoutReviews = false, bool authorizedOnlineReviews = false}) {
+  factory DownloadEpubOptions.fromJson(Map<String, dynamic> json, {bool allowWithoutReviews = false, bool authorizedOnlineReviews = false,
+      ParagraphCollectionPlan? collectionPlan}) {
     if (json['version'] != 1) throw const FormatException('Unknown EPUB options version');
     final defaults = const DownloadEpubOptions().toJson();
     T read<T>(String key) => (json.containsKey(key) ? json[key] : defaults[key]) as T;
@@ -137,7 +141,8 @@ class DownloadEpubOptions {
       markerColor: read<String>('markerColor'), markerScale: read<num>('markerScale').toDouble(),
       customMarkerBase64: read<String?>('customMarkerBase64'),
       titlePage: EpubTitlePageOptions.fromJson(read<Map<String, dynamic>>('titlePage')),
-      allowWithoutReviews: allowWithoutReviews, authorizedOnlineReviews: authorizedOnlineReviews);
+      allowWithoutReviews: allowWithoutReviews, authorizedOnlineReviews: authorizedOnlineReviews,
+      collectionPlan: collectionPlan);
     value.validate();
     return value;
   }

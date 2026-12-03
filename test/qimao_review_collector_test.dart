@@ -8,6 +8,8 @@ import 'package:swiftcat_downloader/enhanced/download/qimao_review_data.dart';
 import 'package:swiftcat_downloader/enhanced/download/review_checkpoint.dart';
 import 'package:swiftcat_downloader/enhanced/download/paragraph_coverage.dart';
 import 'package:swiftcat_downloader/models/book.dart';
+import 'package:swiftcat_downloader/enhanced/download/paragraph_collection_plan.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 
 const hash = '0123456789abcdef0123456789abcdef';
 final book = Book(bookId: '123', title: '原创测试书', author: '测试作者',
@@ -40,6 +42,66 @@ Map<String, dynamic> paragraphPage(String? cursor) => {
 const options = DownloadEpubOptions(authorizedOnlineReviews: true,
   bookReviewLimit: 2, paragraphReviewLimit: 2, allowWithoutReviews: true);
 void main() {
+  test('RC16 independent scan does not request book or paragraph detail', () async {
+    final events=<Map<String,Object?>>[];
+    var calls=0;
+    final collector=QimaoReviewCollector(maxRequests:2,minimumInterval:Duration.zero,
+      onMetrics:events.add,bookPage:(_,_,_) async => throw StateError('not expected'),
+      bubbles:(_,_,_) async {calls++;return bubbleResponse([{'p':pid('另一段'),'c':3}]);},
+      paragraphPage:(_,_,_,_,_) async => throw StateError('not expected'));
+    final result=await collector.collect(book,chapters,DownloadEpubOptions(
+      bookReviews:false,authorizedOnlineReviews:true,collectionPlan:ParagraphCollectionPlan(scanOnly:true)),null);
+    expect(calls,1);
+    expect(events.last['requests'],1);
+    expect(events.last['paragraphRequests'],0);
+    expect(events.last['paragraphCoverageV1'],'P');
+    expect(result.reviews,isEmpty);
+    expect(result.paragraphComplete,isFalse);
+  });
+
+  test('RC16 preserved stable IDs satisfy a scope or seed its deficit', () async {
+    final anchor=ReviewAnchor.capture(chapters['c1']!.split('\n'),1);
+    final old=Review(type:ReviewType.paragraph,source:'qimao-response',bookId:'123',
+      chapterId:'c1',id:'p1',body:'旧评论',anchor:anchor);
+    final events=<Map<String,Object?>>[];
+    var details=0;
+    final collector=QimaoReviewCollector(maxRequests:10,minimumInterval:Duration.zero,
+      onMetrics:events.add,bookPage:(_,_,_) async => bookPage(null),
+      bubbles:(_,_,_) async => bubbleResponse([{'p':pid('另一段'),'c':2}]),
+      paragraphPage:(_,_,_,cursor,_) async {details++;return paragraphPage(cursor);});
+    DownloadEpubOptions setting(int limit)=>DownloadEpubOptions(authorizedOnlineReviews:true,
+      bookReviews:false,paragraphReviewLimit:limit,
+      collectionPlan:ParagraphCollectionPlan(preserved:[old,old]));
+    final first=await collector.collect(book,chapters,setting(1),null);
+    expect(details,0);
+    expect(first.paragraphComplete,isTrue);
+    expect(events.last['rc16SatisfiedScopes'],1);
+    final second=await collector.collect(book,chapters,setting(2),null);
+    expect(second.reviews.map((r)=>r.id),['p2']);
+    expect(second.paragraphComplete,isTrue);
+    expect(details,2);
+  });
+
+  test('RC16 strategy and budget retain hard boundaries', () {
+    final prior=ParagraphCoverage.parse('CPUUUE')!;
+    final plan=ParagraphCollectionPlan(prior:prior);
+    expect(plan.chapterOrder(6),[2,3,4,1,0,5]);
+    expect(plan.bubbleBudget(99,6),50);
+    final complete=ParagraphCollectionPlan(prior:prior,strategy:ParagraphCollectionStrategy.complete);
+    expect(complete.chapterOrder(6).first,1);
+    expect(ParagraphCollectionPlan(scanOnly:true).bubbleBudget(99,6),99);
+    expect(plan.gap(3,5,1),2);
+  });
+
+  test('RC16 CRLF exact canonical line accepted, ambiguous duplicate rejected', () {
+    final mapping=BubbleMapping.parse('c1','甲\r\n乙\r\n甲\r\n',bubbleResponse([
+      {'p':pid('乙'),'c':1},{'p':pid('甲'),'c':2},
+    ]));
+    expect(mapping.matches.single.anchor.index,1);
+    expect(mapping.unresolvedReasons[pid('甲')],'原文重复或哈希冲突');
+  });
+
+
   test('coverage report distinguishes unknown, failed, ambiguous, empty and target-met chapters', () {
     final report = ParagraphCoverage.parse('NCPPUUEA', expectedChapters: 8)!;
     expect(report.count('N'), 1);

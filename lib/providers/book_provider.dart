@@ -111,6 +111,24 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     'bookEnabled': epub && options.bookReviews, 'paragraphEnabled': epub && options.paragraphReviews,
     'bookTarget': options.bookReviewLimit, 'paragraphLimit': options.paragraphReviewLimit});
 
+  /// User-confirmed scan uses the same task lock as a download.
+  Future<Map<String,Object?>> scanParagraphs(EpubSourceSnapshot snapshot, DownloadEpubOptions options,
+      QimaoReviewCollector collector) async {
+    if (state.isDownloading) throw StateError('已有下载任务');
+    state = DownloadState(isDownloading: true,status: '正在扫描段评气泡');
+    _reset(snapshot.book,options,true);
+    try {
+      await IosBookTransfer.begin();
+      await collector.collect(snapshot.book,snapshot.chapters,options,
+        (s) => state = state.copyWith(status:s));
+      state = state.copyWith(progress:1,status:'段评扫描结束，原 EPUB 未修改');
+      return Map.of(readMetrics?.call() ?? const <String,Object?>{});
+    } finally {
+      try { await IosBookTransfer.end(); }
+      finally { state = state.copyWith(isDownloading:false); }
+    }
+  }
+
   Future<void> supplement(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
       {String? originalPath, bool finalize = true, List<Review> preservedReviews = const [],
         bool independent = false, ParagraphCoverage? priorCoverage,
