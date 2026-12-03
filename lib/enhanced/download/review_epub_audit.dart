@@ -6,8 +6,11 @@ class ReviewEpubAudit {
   const ReviewEpubAudit(this.bookRows, this.paragraphRows, this.warnings, {this.paragraphChapterCount = 0});
   final int bookRows, paragraphRows, paragraphChapterCount;
   final List<String> warnings;
-  static ReviewEpubAudit inspect(List<int> bytes) {
-    final archive = ZipDecoder().decodeBytes(bytes, verify: true);
+  static ReviewEpubAudit inspect(List<int> bytes) =>
+    inspectArchive(ZipDecoder().decodeBytes(bytes, verify: true));
+
+  /// Reuse an already verified archive rather than decoding a second copy.
+  static ReviewEpubAudit inspectArchive(Archive archive) {
     final warnings = <String>[];
     var books = 0, paragraphs = 0, paragraphChapters = 0;
     bool css(XmlElement e, String name) => (e.getAttribute('class') ?? '').split(' ').contains(name);

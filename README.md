@@ -8,13 +8,13 @@
 
 以 EPUB3 为核心的小说下载、电子书制作与本地评论整理工具。
 
-[![预发行](https://img.shields.io/badge/预发行-v3.0.0--rc.10-408C80?style=flat-square)](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/tag/v3.0.0-rc.10)
-[![开发版本](https://img.shields.io/badge/开发中-RC11-8496A8?style=flat-square)](#开发路线)
+[![预发行](https://img.shields.io/badge/预发行-v3.0.0--rc.14-408C80?style=flat-square)](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/tag/v3.0.0-rc.14)
+[![开发版本](https://img.shields.io/badge/开发中-RC15-8496A8?style=flat-square)](#开发路线)
 [![Flutter](https://img.shields.io/badge/Flutter-3.38.3-02569B?style=flat-square&logo=flutter)](https://flutter.dev/)
 [![EPUB](https://img.shields.io/badge/EPUB-3-408C80?style=flat-square)](#电子书制作)
 [![许可](https://img.shields.io/badge/License-SSLA%201.0-lightgrey?style=flat-square)](LICENSE.md)
 
-**[下载 IPA](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.10/qimao-ios-unsigned.ipa) · [全部版本](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases) · [快速上手](#快速上手) · [问题反馈](https://github.com/Darkspace-As/qimao-downloader-enhanced/issues) · [开发文档](#开发文档)**
+**[下载 IPA](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.14/qimao-ios-unsigned.ipa) · [全部版本](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases) · [快速上手](#快速上手) · [问题反馈](https://github.com/Darkspace-As/qimao-downloader-enhanced/issues) · [开发文档](#开发文档)**
 
 </div>
 
@@ -27,7 +27,7 @@
 支持书籍搜索、章节选择、批量任务、TXT / EPUB 导出、自定义扉页与排版、评论收录及本地文件管理。可将有权使用的正文与评论整理为带目录、书籍信息和段评脚注的电子书，并交给兼容的阅读器阅读。
 
 > [!IMPORTANT]
-> 当前可下载版本为 **v3.0.0-rc.10（预发行）**，不是正式稳定版。main 已包含 RC11 的部分源码，但尚未构建、测试或发行。评论数据受来源实际返回内容、访问授权和采集预算限制，不能保证完整收录。请仅处理自己有合法使用权的内容。
+> RC14 已预发行；RC15 正在进行最终发行门禁。可下载版本与对应 IPA 以 [Releases](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases) 为准。RC15 未通过最终门禁前仍使用 RC14。评论数据受来源实际返回内容、访问授权和采集预算限制，不能保证完整收录。请仅处理自己有合法使用权的内容。
 
 ## 下载与安装
 
@@ -35,17 +35,17 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| [qimao-ios-unsigned.ipa](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.10/qimao-ios-unsigned.ipa) | RC10 未签名 iOS 安装包 |
-| [SHA256SUMS](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.10/SHA256SUMS) | 文件完整性校验 |
-| [manifest.json](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.10/manifest.json) | 构建版本、源码与摘要 |
-| [Release 发行说明](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/tag/v3.0.0-rc.10) | 更新内容及使用限制 |
+| [qimao-ios-unsigned.ipa](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.14/qimao-ios-unsigned.ipa) | RC14 未签名 iOS 安装包 |
+| [SHA256SUMS](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.14/SHA256SUMS) | 文件完整性校验 |
+| [manifest.json](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.14/manifest.json) | 构建版本、源码与摘要 |
+| [Release 发行说明](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/tag/v3.0.0-rc.14) | 更新内容及使用限制 |
 
 1. 下载 IPA 并保存到「文件」App。
 2. 使用自己有权使用的证书或受支持的签名工具安装。
 3. 打开应用，在「书籍设置」配置默认导出选项。
 4. 下载完成后，使用支持 EPUB3 的阅读器打开电子书。
 
-应用内部版本字段目前为 `3.0.0+202612022`，GitHub 预发行标签与内部版本号并不等同，请以发行清单核对实际包。
+应用内部版本字段目前为 `3.0.0+202612027`（RC15 候选），GitHub 预发行标签与内部版本号并不等同，请以发行清单核对实际包。
 
 ### 平台支持
 
@@ -135,8 +135,8 @@ RC10 的评论排版取消可见评论编号，昵称与点赞同行展示，保
 
 - **书评**：普通评价结束后，按来源的折叠提示继续读取折叠评价及其游标。已验证书籍 `13177839` 可从 5 条取得第 6 条文字书评；其 1322 条评价记录中有 1316 条无文字评分，不能当作书评正文。设置 20 条仍是收录上限，详见[真实来源核对](docs/QIMAO_FOLDED_REVIEWS.md)。
 - **段评**：核对章节及原文段落标识，仅将可可靠定位的评论关联到正文。无法唯一匹配的段落保持未匹配。
-- **预算**：默认每次采集最多 100 次网络请求、3 分钟，并保留访问间隔与授权检查；遇来源拒绝停止请求。RC11 开发源码采用先核验章节、再按章节轮流获取段评的调度，已验证缓存页不占新增分页预算；仍需实际回归测试。
-- **缓存与补评**：RC10 支持本地检查点和原文快照；RC11 源码改为按章节版本隔离缓存，新增章节无需使旧章节全部失效，但尚待验证。
+- **预算**：默认每次采集最多 100 次网络请求、3 分钟，并保留访问间隔与授权检查；遇来源拒绝停止请求。RC15 采用先核验章节、再按章节轮流获取段评的调度；有效缓存页不占新增请求预算，实际来源覆盖率仍需真机验证。
+- **缓存与补评**：RC15 按章节版本隔离缓存（评论临时检查点最长24小时），支持指定章节补评并另存全书、跨轮保留已核验的文字评论、历史来源观察和快照管理。原文件不覆盖。
 - **导入**：可导入有权使用的评论资料。RC11 新增多页书评 JSON 合并与追加，不能视为自动书评分页已解决。
 
 详见 [评论使用说明](docs/REVIEW_USAGE.md)、[评价资料接入](docs/QIMAO_REVIEW_INTEGRATION.md) 和 [RC10 / RC11 开发记录](docs/RC10_PLAN.md)。
@@ -203,7 +203,7 @@ HTTPS 正文文件可以通过系统后台 URLSession 在切换其他 App 或挂
 <details>
 <summary>为什么段评没有覆盖全书？</summary>
 
-段评需要章节气泡核验、准确段落定位和独立评论请求。任务受请求及时间预算、来源可用性限制，可在保留有效快照和缓存时继续补评。RC11 正在改进连载更新后的缓存复用。
+段评需要章节气泡核验、准确段落定位和独立评论请求。任务受请求及时间预算、来源可用性限制，可在保留有效快照和缓存时继续补评。RC15 支持范围建议、全书增量补评及历史观察；不保证全量收录。
 
 </details>
 
@@ -259,7 +259,9 @@ Flutter / Dart · Riverpod · Dio · XML / Archive · SQLite · Swift / URLSessi
 | --- | --- |
 | RC7–RC9 | 已发行历史候选：自动评论、诊断、补评、后台传输及路径热修复 |
 | RC10 | 已预发行；两项构建工作流通过；真实评论覆盖仍有限 |
-| RC11 | 部分源码已合入 main，未执行新增测试、未构建、未发行 |
+| RC11–RC14 | 已预发行：章节缓存、临时处理区、双来源界面与品牌更新 |
+| RC15 | 全书增量补评、历史覆盖、快照治理；前一候选 CI/Build 已通过，最终发行门禁待确认 |
+| RC16–RC18 | 智能精准采集、流式大容量、稳定性验收（计划） |
 | 后续 | 确认授权书评续页来源、长篇采集调度、可靠段落匹配、长期缓存 |
 | 稳定版 | 待自动化回归、实际数据和设备验收 |
 
@@ -295,7 +297,9 @@ README 聚焦用户使用与项目现状，详细历史保留在 docs 中。
 | [文档导航](docs/README.md) | 所有主要文档与历史入口 |
 | [开发日志](docs/CHANGELOG.md) | 历史变更记录 |
 | [开发路线](docs/ROADMAP.md) | 阶段规划 |
-| [RC10 / RC11 开发记录](docs/RC10_PLAN.md) | 最新评论系统与界面改进 |
+| [RC15 开发与验收](docs/RC15_PARAGRAPH_COVERAGE.md) | 当前增量补评、限制及验收 |
+| [RC16–RC18 后续计划](docs/RC16_RC18_PLAN.md) | 智能段评与大容量路线 |
+| [RC10 / RC11 开发记录](docs/RC10_PLAN.md) | 历史评论系统改进 |
 | [RC9 热修复](docs/RC9_HOTFIX.md) | iOS 路径与日志导出 |
 | [RC8 验收](docs/RC8_ACCEPTANCE.md) | 评论、后台与发行门禁 |
 | [EPUB First](docs/EPUB_FIRST.md) | 核心设计原则 |
@@ -319,16 +323,11 @@ README 聚焦用户使用与项目现状，详细历史保留在 docs 中。
 
 </div>
 
-> RC11 后续源码：书评总收录上限包括文字书评和真实无文字评分，优先保留已核验文字，再用独立来源记录补足；不伪造正文。来源等级 1/2/3 暂按原值显示，待核实名称映射。仍不保证扫描范围外没有其他文字。该改动尚未构建或实机验证。
+## RC15 使用边界与后续规划
 
-长篇小说评论规模专项见 [LARGE_REVIEW_ARCHITECTURE](docs/LARGE_REVIEW_ARCHITECTURE.md)。RC11 后续源码增加原生 SQLite 逐页检查点（全局逻辑 1 GiB、250000 页、最长 30 天），及有效快照的按章节范围补评另存。单本 EPUB 的原有内存保护仍保留，百万条离线流式导出未实现；未构建或真机验收。
+- 普通 EPUB 无损恢复限于具有有效快照及恢复标识的纯文字评论；10000条、16 MiB恢复元数据、128 MiB原文件、256 MiB声明解压容量、64 MiB单次正文读取。旧版评论及图片不保证无损迁移。
+- 完整导出后清理对应临时评论数据；部分任务保留24小时以内的评论检查点，正文快照另有32份/4 GiB配额，可主动清理。工作台的临时SQLite/分卷导出不是普通EPUB无损合并容量。
+- RC15 4,000章/8,000条三轮离线合成测试已经通过；真实来源及iOS真机仍需验收。
+- RC16 优先改善真实段评覆盖率；RC17 处理流式大容量及图片；RC18 稳定性验收。[后续计划](docs/RC16_RC18_PLAN.md)。
 
-RC11 开发源码新增工作台「长期评论资料库」：分页浏览、真实记录归档、JSONL 导入导出、SQLite 完整备份、章节分片快照与离线完整评论分卷 EPUB。该导出采用独立简洁样式，并保留未能定位的评论及统计清单；不等于源端全量获取，尚未完成 Flutter/真机规模验收。详见 [专项文档](docs/LARGE_REVIEW_ARCHITECTURE.md)。
-
-**最新 RC11 缓存策略（覆盖上文长期评论归档介绍）：** 完整原生 EPUB 保存并校验后自动释放对应评论断点及内存，不自动保留永久评论副本或正文快照。部分完成保留短期续采数据（最长 24 小时），可在历史选择结束并清理。工作台评论临时处理区的 JSONL、SQLite、完整分卷导出成功后清理工作数据；未覆盖的数据不自动删除。详见 [最新策略](docs/LARGE_REVIEW_ARCHITECTURE.md#最新决策仅保留输出文件替代此前长期归档策略)。尚未构建/发行。
-
-RC13 番茄入口已移除本地导入功能；尝试实时公开元数据查询，实际在线可用性待验证。正文、书评下载仍需自有可用服务，非独立下载引擎。详见 [双来源规划](docs/FANQIE_INTEGRATION_PLAN.md)。
-
-## 品牌更新（RC13 开发中）
-
-新名称：猫番（MaoFan）。最终采用用户指定红橙渐变番茄猫捧书图标。详见 [品牌记录](docs/MAOFAN_BRANDING.md)。面向多小说来源，沿用现有仓库、Bundle ID、应用包名、数据目录、设置键及历史发行资产名；不需要迁移已有书籍。番茄仍需验证在线来源及下载服务。
+猫番（MaoFan）保留原 Bundle ID、应用包名、存储目录和发行资产名称。番茄正文与评论仍需自有可用服务；详见 [双来源规划](docs/FANQIE_INTEGRATION_PLAN.md) 与 [品牌记录](docs/MAOFAN_BRANDING.md)。

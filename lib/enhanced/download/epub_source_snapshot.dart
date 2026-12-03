@@ -51,7 +51,9 @@ class EpubSnapshotReader {
         if (sha256.convert(content).toString()!=_hashes[i]) throw StateError('章节快照校验失败');
         text = utf8.decode(content);
       }
-      bytes += utf8.encode(text).length;
+      final textBytes = utf8.encode(text).length;
+      if (textBytes > EpubSourceSnapshot.maxChapterBytes) throw StateError('章节快照超限');
+      bytes += textBytes;
       if (bytes>EpubSourceSnapshot.maxReadBytes) throw StateError('所选正文超过 64 MiB，请缩小章节范围');
       if (text.trim().isEmpty) throw StateError('快照正文不完整');
       chapters[chapter.id]=text;
@@ -136,6 +138,22 @@ class EpubSourceSnapshot {
   }
 
   static void configureDirectory(String path) { _directory=path; }
+
+  /// Run only at startup, before tasks can create staging directories.
+  /// Committed snapshots and exported EPUB files are never touched.
+  static Future<void> purgeAbandonedStaging({DateTime? now}) async {
+    final root = await _root();
+    if (root == null) return;
+    final cutoff = (now ?? DateTime.now()).subtract(const Duration(hours:24));
+    await for (final entry in root.list(followLinks:false)) {
+      if (entry is Directory && p.basename(entry.path).startsWith('.snapshot-')) {
+        final modified = (await entry.stat()).modified;
+        if (modified.isBefore(cutoff)) {
+          await entry.delete(recursive:true);
+        }
+      }
+    }
+  }
   static Future<Directory?> _root() async {
     final path = _directory;
     return path==null?null:Directory(p.join(path,'epub-source-v1')).create(recursive:true);
@@ -159,6 +177,13 @@ class EpubSourceSnapshot {
     if(root==null) throw StateError('本地正文快照目录不可用');
     final digest=_digest(epub);
     final target=Directory(p.join(root.path,'$digest.parts'));
+    final existing = await FileSystemEntity.type(target.path,followLinks:false);
+    if (existing != FileSystemEntityType.notFound) {
+      // No duplicate writes for an identical already committed snapshot.
+      final matches = (await inventory()).where((e) => e.digest == digest && !e.legacy);
+      if (existing == FileSystemEntityType.directory && matches.any((e) => e.manifestValid)) return;
+      throw StateError('同一 EPUB 的快照清单异常，请先清理该快照');
+    }
     final temp=await root.createTemp('.snapshot-');
     try {
       final hashes=<String>[];

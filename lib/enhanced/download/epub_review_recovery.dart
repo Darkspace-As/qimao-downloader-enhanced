@@ -17,6 +17,7 @@ class EpubReviewRecovery {
   static const maxFileBytes = 128 * 1024 * 1024;
   static const maxRows = 10000;
   static const maxMetadataBytes = 16 * 1024 * 1024;
+  static const maxExpandedBytes = 256 * 1024 * 1024;
 
   static String identity(Review r) => jsonEncode([
     r.source, r.bookId, r.type.name, r.chapterId, r.anchor?.hash,
@@ -26,6 +27,14 @@ class EpubReviewRecovery {
   static EpubReviewRecovery read(List<int> bytes, Book book) {
     if (bytes.length > maxFileBytes) throw StateError('原 EPUB 超过补评读取上限');
     final archive = ZipDecoder().decodeBytes(bytes, verify: true);
+    var expandedBytes = 0;
+    final names = <String>{};
+    for (final file in archive.files) {
+      expandedBytes += file.size;
+      if (expandedBytes > maxExpandedBytes || !names.add(file.name)) {
+        throw StateError('原 EPUB 解压容量超限或存在重复资源');
+      }
+    }
     final hasBodyIllustrations = archive.files.any((f) => f.name.startsWith('EPUB/images/illustration-'));
     final rows = <Review>[];
     final seen = <String>{};
@@ -41,6 +50,9 @@ class EpubReviewRecovery {
       final document = XmlDocument.parse(utf8.decode(file.content));
       for (final article in document.descendants.whereType<XmlElement>().where((e) =>
           e.name.local == 'article' && (e.getAttribute('class') ?? '').split(' ').contains('review'))) {
+        if (rows.length + legacyRows >= maxRows) {
+          throw StateError('原评论超过补评容量');
+        }
         if (article.descendants.whereType<XmlElement>().any((e) => e.name.local == 'img')) hasImages = true;
         final encoded = article.getAttribute('data-maofan-review');
         if (encoded == null) {
@@ -49,7 +61,7 @@ class EpubReviewRecovery {
           continue;
         }
         units += encoded.length;
-        if (units > maxMetadataBytes || rows.length >= maxRows) throw StateError('原评论超过补评容量');
+        if (units > maxMetadataBytes) throw StateError('原评论超过补评容量');
         final row = Review.fromJson(jsonDecode(utf8.decode(base64Decode(encoded))) as Map<String, dynamic>);
         if (row.bookId != book.bookId ||
             (index == null ? row.type != ReviewType.book :
@@ -61,7 +73,7 @@ class EpubReviewRecovery {
       }
     }
     if (!legacy) {
-      final audit = ReviewEpubAudit.inspect(bytes);
+      final audit = ReviewEpubAudit.inspectArchive(archive);
       if (audit.warnings.isNotEmpty || audit.bookRows != rows.where((r) => r.type == ReviewType.book).length ||
           audit.paragraphRows != rows.where((r) => r.type == ReviewType.paragraph).length) {
         throw StateError('评论节点或双向链接不完整，无法安全合并');

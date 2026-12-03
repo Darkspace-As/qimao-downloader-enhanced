@@ -19,7 +19,9 @@
 | --- | --- |
 | [开发日志](CHANGELOG.md) | 历史记录及最近状态 |
 | [路线图](ROADMAP.md) | 历史阶段规划 |
-| [RC10 / RC11](RC10_PLAN.md) | 当前评论系统开发记录 |
+| [RC15](RC15_PARAGRAPH_COVERAGE.md) | 当前增量补评、验收及限制 |
+| [RC16–RC18](RC16_RC18_PLAN.md) | 后续智能采集与大容量计划 |
+| [RC10 / RC11](RC10_PLAN.md) | 历史评论系统开发记录 |
 | [RC9](RC9_HOTFIX.md) | 下载路径热修复、TXT 日志 |
 | [RC8 验收](RC8_ACCEPTANCE.md) | 专项验收与发行条件 |
 | [RC8 日志](RC8_REVIEW_DIAGNOSTICS.md) | 诊断与脱敏 |

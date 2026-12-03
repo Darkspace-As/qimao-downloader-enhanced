@@ -7,6 +7,22 @@ import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 
 void main() {
+  test('startup cleanup removes only abandoned staging and keeps committed files', () async {
+    final dir = await Directory.systemTemp.createTemp('snapshot-staging-test-');
+    EpubSourceSnapshot.configureDirectory(dir.path);
+    addTearDown(() async { await dir.delete(recursive:true); });
+    final root = await Directory('${dir.path}/epub-source-v1').create();
+    final abandoned = await root.createTemp('.snapshot-');
+    final committed = await Directory('${root.path}/${'a' * 64}.parts').create();
+    final unrelated = await File('${dir.path}/keep.epub').writeAsString('original');
+    await EpubSourceSnapshot.purgeAbandonedStaging(now: DateTime.now());
+    expect(await abandoned.exists(), isTrue);
+    await EpubSourceSnapshot.purgeAbandonedStaging(now: DateTime.now().add(const Duration(hours:25)));
+    expect(await abandoned.exists(), isFalse);
+    expect(await committed.exists(), isTrue);
+    expect(await unrelated.readAsString(), 'original');
+  });
+
   test('snapshot keeps original paragraph whitespace and rejects changed file', () async {
     final dir = await Directory.systemTemp.createTemp('epub-source-test-');
     EpubSourceSnapshot.configureDirectory(dir.path);
@@ -20,6 +36,7 @@ void main() {
     await path.writeAsBytes(output.bytes);
     await EpubSourceSnapshot.save(output.bytes, EpubSourceSnapshot(book, chapters, options, null));
     final digest = sha256.convert(output.bytes).toString();
+    await EpubSourceSnapshot.save(output.bytes, EpubSourceSnapshot(book, chapters, options, null));
     final entries = await EpubSourceSnapshot.inventory();
     expect(entries.single.digest, digest);
     expect(entries.single.title, book.title);

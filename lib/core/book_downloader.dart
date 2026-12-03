@@ -365,10 +365,10 @@ class BookDownloader {
       source: reviewSource, contextSource: contextReviewSource, cover: snapshot.cover, onStatus: status,
       evaluationFields: evaluationSource?.call(snapshot.book) ?? const {}, preservedReviews: preservedReviews,
       collectionRange: collectionRange);
-    if (preservedReviews.isNotEmpty) {
-      final recovered = EpubReviewRecovery.read(result.bytes, snapshot.book);
-      EpubReviewRecovery.verifyPreserved(recovered, preservedReviews);
-    }
+    // Even a zero-row baseline must not produce a silently unrecoverable
+    // supplement. Validate before committing a new output file.
+    final recovered = EpubReviewRecovery.read(result.bytes, snapshot.book);
+    EpubReviewRecovery.verifyPreserved(recovered, preservedReviews);
     final previous = preservedReviews.where((r) => r.type == ReviewType.paragraph).length;
     await _writeEpub(path, result.bytes);
     onMetrics?.call({'outputEpubSha256': sha256.convert(result.bytes).toString()});
@@ -404,6 +404,11 @@ class BookDownloader {
       if (await pending.length() != bytes.length ||
           (await sha256.bind(pending.openRead()).first).toString() != sha256.convert(bytes).toString()) {
         throw StateError('EPUB 文件写入校验失败');
+      }
+      // Supplement paths are allocated as unused paths. Reject an existing
+      // target rather than allowing rename to overwrite an older EPUB.
+      if (await FileSystemEntity.type(target.path,followLinks:false) != FileSystemEntityType.notFound) {
+        throw StateError('目标文件已存在，请使用新的文件名');
       }
       await pending.rename(target.path);
     } finally {

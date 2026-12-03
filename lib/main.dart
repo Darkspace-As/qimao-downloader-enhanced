@@ -23,6 +23,7 @@ Future<void> main() async {
       ReviewDiagnostics.configureDirectory(path);
       ReviewCheckpoint.configureDirectory(path);
       EpubSourceSnapshot.configureDirectory(path);
+      await EpubSourceSnapshot.purgeAbandonedStaging();
     }
     catch (_) { /* Fall back to in-memory diagnostics if storage is unavailable. */ }
   }

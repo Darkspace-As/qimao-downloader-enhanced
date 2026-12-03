@@ -45,6 +45,8 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze
       - run: flutter test
+      - name: RC15 4000-chapter supplement regression
+        run: flutter test test/rc15_supplement_scale_test.dart --dart-define=RC15_CHAPTERS=4000
       - name: Validate 10000 synthetic reviews through actual Dart archive and EPUB pipeline
         run: flutter test test/long_review_scale_test.dart --dart-define=LONG_REVIEW_SCALE=10000
       - run: |
@@ -288,12 +290,12 @@ jobs:
         with:
           name: linux-build-arm64
           path: build/linux/arm64/release/bundle/ # Arm64 的输出路径
-  # Explicitly requested RC14 push or manual release on main; ordinary commits never publish.
+  # Explicitly requested RC15 push or manual release on main; ordinary commits never publish.
   publish_prerelease:
     name: Publish requested unsigned iOS prerelease
     needs: [validation, build_ios]
     if: >-
-      ${{ github.ref == 'refs/heads/main' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' && ((github.event_name == 'workflow_dispatch' && inputs.prerelease_tag != '') || (github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.14')) }}
+      ${{ github.ref == 'refs/heads/main' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' && ((github.event_name == 'workflow_dispatch' && inputs.prerelease_tag != '') || (github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.15')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -308,7 +310,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.sha }}
-          RELEASE_TAG: ${{ github.event_name == 'push' && 'v3.0.0-rc.14' || inputs.prerelease_tag }}
+          RELEASE_TAG: ${{ github.event_name == 'push' && 'v3.0.0-rc.15' || inputs.prerelease_tag }}
         run: |
           set -eu
           tag="$RELEASE_TAG"
@@ -342,11 +344,11 @@ jobs:
 
           本候选从 main 的确切提交构建，已通过静态分析、Flutter 测试、EPUBCheck 和 IPA 文件完整性校验。详见项目开发日志与附件 manifest.json。
 
-          RC14：统一书籍设置五项入口为一张卡片，使用细分隔线；七猫搜索与批量导入统一尺寸及圆角。番茄初始页面仅保留标题和在线搜索框，移除静态说明及空状态卡片，保留动态错误、进度提示，下载服务连接入口移至书籍详情。
+          RC15：章节级来源核验与历史覆盖报告、公平调度、范围建议、已有文字评论恢复去重、跨轮保留及全书增量补评。新增正文快照管理、过期临时目录清理、文件身份验证及安全容量检查。
 
-          猫番图标保留用户指定的红底番茄猫捧书图案，延展红橙背景至画布边缘，去除原图预置白边。全平台资源同步更新，当前仍基于 192px、24 色传输副本，存在细节损失。原 Bundle ID、应用包名、设置键及存储目录不变。
+          单次采集仍限制100请求、3分钟及访问间隔；来源拒绝即停止。普通 EPUB 恢复仍限制10000条、16 MiB评论恢复元数据、128 MiB压缩文件及256 MiB声明解压容量；正文快照单次读取64 MiB。旧版评论无可靠身份或含图片时不保证无损合并。4000章测试为合成数据，不代表真实来源完整率或iPhone性能。
 
-          保留 RC13 气泡数量模式、段评采集优先级优化、折叠书评修复、SQLite 临时工作区及流式分卷导出；全书段评完整性仍待改善。番茄在线元数据可用性待验证，正文与书评下载仍需自有可用只读服务，不内置下载服务。
+          RC16智能采集与RC17流式大容量合并另行开发。番茄服务可用性、真实七猫覆盖率、iOS签名安装与设备兼容性仍需实际验收。
 
           若下载 IPA 后签名工具报告 missingEndOfCentralDirectoryRecord，请核对附件 SHA256SUMS、manifest.json 中的文件大小及 SHA-256，也可使用同次 Actions 构建的 ZIP artifact 解压取得原 IPA。
 
