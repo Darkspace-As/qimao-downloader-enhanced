@@ -88,6 +88,10 @@ void main(){
       await expectLater(IncrementalReviewEpub.merge(store,reader,second,cancelled,cancelled:()=>true),throwsStateError);
       expect(await cancelled.exists(),isFalse);
       expect(await store.count(book.bookId),requested);
+      final changed=Review(type:ReviewType.paragraph,source:'synthetic',bookId:book.bookId,chapterId:catalog.first.id,id:'r0',body:'与原评论内容冲突',anchor:ReviewAnchor(index:0,text:texts[catalog.first.id]!));
+      await store.add([changed]);
+      final conflict=await IncrementalReviewEpub.merge(store,reader,second,File(dir.path+'/conflict.epub'));
+      expect(conflict.conflicts,1);expect(conflict.allCovered,isFalse);expect(conflict.added,0);
     }
     // ignore: avoid_print
     print(jsonEncode({'rows':requested,'elapsedMs':watch.elapsedMilliseconds,'bytes':report.bytes,'peakRssBytes':ProcessInfo.maxRss}));

@@ -12,15 +12,28 @@ import 'review.dart';
 import 'streaming_epub_zip.dart';
 
 class IncrementalEpubReport {
-  const IncrementalEpubReport(this.original,this.added,this.duplicates,this.unlocated,this.outside,this.bytes);
+  const IncrementalEpubReport(this.original,this.added,this.duplicates,this.unlocated,this.outside,this.bytes,{this.conflicts=0});
   final int original,added,duplicates,unlocated,outside,bytes;
-  bool get allCovered=>unlocated==0&&outside==0;
+  final int conflicts;
+  bool get allCovered=>unlocated==0&&outside==0&&conflicts==0;
 }
 
 class IncrementalReviewEpub {
   static const maxChapterXml=32*1024*1024;
   static const maxChapterRows=50000;
   static const _lineage='META-INF/maofan-rc17.json';
+  static Future<void> purgeStaging(Directory parent,{DateTime? now}) async {
+    if(!await parent.exists())return;
+    final cutoff=(now??DateTime.now()).subtract(const Duration(hours:24));
+    await for(final entry in parent.list(followLinks:false)){
+      if(entry is! Directory)continue;
+      final name=entry.uri.pathSegments.where((v)=>v.isNotEmpty).last;
+      if((name.startsWith('.rc17-merge-')||name.startsWith('.rc17-online-'))&&
+        (await entry.stat()).modified.isBefore(cutoff)){
+        await entry.delete(recursive:true);
+      }
+    }
+  }
   static XmlElement _el(String name,[Map<String,String> attrs=const {},List<XmlNode> nodes=const []])=>
     XmlElement(XmlName.fromString(name),[for(final e in attrs.entries)XmlAttribute(XmlName.fromString(e.key),e.value)],nodes);
   static bool _css(XmlElement e,String value)=>(e.getAttribute('class')??'').split(' ').contains(value);
@@ -113,7 +126,7 @@ class IncrementalReviewEpub {
     }
     final pending=await target.parent.createTemp('.rc17-merge-');
     final output=File(pending.path+'/book.epub');
-    var original=0,added=0,duplicates=0,unlocated=0,processed=0,all=0;
+    var original=0,added=0,duplicates=0,unlocated=0,processed=0,all=0,conflicts=0;
     final changed=<String>{_lineage};
     final expectedXmlHashes=<String,String>{};
     try{
@@ -124,7 +137,7 @@ class IncrementalReviewEpub {
           final writer=StreamingEpubZip(out);
           XmlDocument? newBookDoc,nav;
           Future<bool> append(XmlDocument doc,String chapterId,{List<XmlElement>? paragraphs}) async {
-            final old=<String>{},ids=<String>{};
+            final old=<String,String>{},ids=<String>{};
             var legacy=false,oldCount=0;
             for(final e in doc.descendants.whereType<XmlElement>()){
               final id=e.getAttribute('id');
@@ -137,7 +150,8 @@ class IncrementalReviewEpub {
               final r=Review.fromJson(jsonDecode(utf8.decode(base64Decode(encoded))) as Map<String,dynamic>);
               if(r.bookId!=book.bookId||(r.chapterId??'')!=chapterId||
                 (chapterId.isEmpty?r.type!=ReviewType.book:r.type!=ReviewType.paragraph||r.anchor==null)||
-                !old.add(_identity(r)))throw StateError('原评论身份异常或重复');
+                old.containsKey(_identity(r)))throw StateError('原评论身份异常或重复');
+              old[_identity(r)]=sha256.convert(utf8.encode(jsonEncode(r.toJson()))).toString();
             }
             if(oldCount>maxChapterRows)throw StateError('单章原评论数量超限');
             var serial=0;
@@ -162,7 +176,11 @@ class IncrementalReviewEpub {
               if(legacy){unlocated++;continue;}
               if(![row.body,row.nickname].whereType<String>().every(_validXml)){unlocated++;continue;}
               final key=_identity(row);
-              if(old.contains(key)){duplicates++;continue;}
+              final payload=sha256.convert(utf8.encode(jsonEncode(row.toJson()))).toString();
+              if(old.containsKey(key)){
+                if(old[key]==payload){duplicates++;}else{conflicts++;}
+                continue;
+              }
               if(chapterId.isEmpty){
                 if(row.type!=ReviewType.book){unlocated++;continue;}
                 _first(doc,'body').children.add(_article(row,fresh('note')));
@@ -202,7 +220,7 @@ class IncrementalReviewEpub {
                 group.children.add(_article(row,fresh('note')));
                 touched[group]=ref;
               }
-              old.add(key);added++;oldCount++;modified=true;
+              old[key]=payload;added++;oldCount++;modified=true;
               if(oldCount>maxChapterRows)throw StateError('单章评论超过50000条，请分卷处理');
             }
             for(final e in touched.entries){
@@ -287,7 +305,7 @@ class IncrementalReviewEpub {
       if(await FileSystemEntity.type(target.path,followLinks:false)!=FileSystemEntityType.notFound)throw StateError('输出文件已存在');
       final bytes=await output.length();
       await output.rename(target.path);
-      return IncrementalEpubReport(original,added,duplicates,unlocated,all-processed,bytes);
+      return IncrementalEpubReport(original,added,duplicates,unlocated,all-processed,bytes,conflicts:conflicts);
     }finally{if(await pending.exists())await pending.delete(recursive:true);}
   }
 }

@@ -17,6 +17,7 @@ import '../../enhanced/download/download_paths.dart';
 import '../../enhanced/download/paragraph_coverage.dart';
 import '../../enhanced/download/paragraph_collection_plan.dart';
 import 'paragraph_management_screen.dart';
+import 'long_review_archive_screen_stub.dart' if (dart.library.io) 'long_review_archive_screen.dart';
 
 class DownloadCenterScreen extends ConsumerStatefulWidget {
   const DownloadCenterScreen({super.key});
@@ -410,6 +411,15 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     ));
   }
 
+  Future<void> _openLargeReview(Map<String,dynamic> record) async {
+    final id=record['recordId'],book=record['bookId'];
+    if(id is! String||book is! String||ref.read(downloadProvider).isDownloading)return;
+    final path=await DownloadHistory.existingPath(id);
+    if(!mounted||path==null)return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>LongReviewArchiveScreen(initialBookId:book,initialSourcePath:path)));
+    if(mounted)_refresh();
+  }
+
   Widget _historyCard(Map<String, dynamic> record, bool active) {
     final id = record['recordId'];
     final exists = record['existingPath'] != null;
@@ -417,6 +427,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     final manageable = id is String && !active && !_busy;
     final fileKind = ['epub', 'singleTxt'].contains(record['format']);
     final finalized = record['reviewFinalized'] == true;
+    final large=record['rc17Incremental']==true;
     final bookId = record['bookId'];
     final metrics = record['metrics'];
     final requested = record['requestedChapters'];
@@ -449,8 +460,10 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         if (record['collectionFirst'] != null)
           Text('全书副本 · 本轮补评第 ${record['collectionFirst']}–${record['collectionLast']} 章'),
         if (record['independentReviewCopy'] == true) const Text('独立评论新版 · 原文件评论未合并'),
+        if (large && metrics is Map) Text('大容量增量：原评论 ${metrics['rc17OriginalRows'] ?? '—'} · 新增 ${metrics['rc17AddedRows'] ?? '—'}（含各类评论）'),
+        if (large) const Text('通过大容量处理区续采；保留最初的正文快照'),
         if (finalized) const Text('评论临时数据已清理'),
-        if (id is String && exists && record['format'] == 'epub' && status == '部分完成' && !finalized && !_selecting)
+        if (id is String && exists && record['format'] == 'epub' && status == '部分完成' && !finalized && !_selecting && !large)
           TextButton.icon(onPressed: manageable ? () => _supplement(id) : null,
             icon: const Icon(Icons.play_arrow), label: const Text('继续采集评论')),
       ]),
@@ -459,6 +472,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         enabled: !_busy, onSelected: (action) async {
           if (action == 'open') { await _open(id); }
           if (action == 'export') { await _export(id); }
+          if (action == 'largeReview') { await _openLargeReview(record); }
           if (action == 'paragraphManagement') { await _manageParagraphs(record); }
           if (action == 'supplement') { await _supplement(id); }
           if (action == 'supplementRange') { await _supplement(id, range: true); }
@@ -472,11 +486,12 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         itemBuilder: (_) => [
           PopupMenuItem(value: 'open', enabled: exists, child: const Text('打开文件')),
           PopupMenuItem(value: 'export', enabled: exists, child: const Text('另存 / 再次导出文件')),
-          if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'paragraphManagement', enabled: manageable && exists, child: const Text('段评管理中心')),
-          if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'supplement', enabled: manageable && exists, child: const Text('补充评论 / 继续采集')),
-          if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'supplementWhole', enabled: manageable && exists, child: const Text('指定章节补评 · 全书副本')),
-          if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'supplementRange', enabled: manageable && exists, child: const Text('按章节范围补评并另存')),
-          if (record['format'] == 'epub' && !finalized && bookId is String) PopupMenuItem(value: 'finishReview', enabled: manageable && exists, child: const Text('结束补评并清理临时数据')),
+          if (record['format'] == 'epub' && !kIsWeb) PopupMenuItem(value:'largeReview',enabled:manageable&&exists,child:const Text('大容量评论处理')),
+          if (record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'paragraphManagement', enabled: manageable && exists, child: const Text('段评管理中心')),
+          if (record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'supplement', enabled: manageable && exists, child: const Text('补充评论 / 继续采集')),
+          if (record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'supplementWhole', enabled: manageable && exists, child: const Text('指定章节补评 · 全书副本')),
+          if (record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'supplementRange', enabled: manageable && exists, child: const Text('按章节范围补评并另存')),
+          if (record['format'] == 'epub' && !finalized && !large && bookId is String) PopupMenuItem(value: 'finishReview', enabled: manageable && exists, child: const Text('结束补评并清理临时数据')),
           const PopupMenuItem(value: 'check', child: Text('检查文件是否存在')),
           const PopupMenuDivider(),
           PopupMenuItem(value: 'record', enabled: manageable, child: const Text('仅删除历史记录')),

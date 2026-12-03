@@ -20,7 +20,8 @@ import '../../enhanced/download/epub_source_snapshot.dart';
 import '../../enhanced/download/download_paths.dart';
 
 class LongReviewArchiveScreen extends ConsumerStatefulWidget {
-  const LongReviewArchiveScreen({super.key});
+  const LongReviewArchiveScreen({super.key,this.initialBookId,this.initialSourcePath});
+  final String? initialBookId,initialSourcePath;
   @override
   ConsumerState<LongReviewArchiveScreen> createState()=>_LongReviewArchiveScreenState();
 }
@@ -28,13 +29,20 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
   final _book=TextEditingController(),_chapter=TextEditingController();
   List<Review> _rows=[];
   List<String> _books=[];
-  String? _loadedBook,_loadedChapter;
+  String? _loadedBook,_loadedChapter,_sourcePath,_baselinePath;
   int? _next;
   int _count=0;
   bool _busy=false, _cancelMerge=false, _merging=false;
   String _message='临时处理区：导出成功后清理对应数据；不会长期收藏评论。';
   @override
-  void initState(){super.initState(); _run((s) async { _books=await s.books(); });}
+  void initState(){super.initState();_book.text=widget.initialBookId??'';_sourcePath=widget.initialSourcePath;
+    _run((s) async { _books=await s.books();
+      if(!mounted||ref.read(downloadProvider).isDownloading)return;
+      await IncrementalReviewEpub.purgeStaging(await _output());
+      await IncrementalReviewEpub.purgeStaging(await bookDownloadDirectory(epub:true));
+      await IncrementalReviewEpub.purgeStaging(await getApplicationSupportDirectory());
+    });
+  }
   @override
   void dispose(){_book.dispose();_chapter.dispose();super.dispose();}
   Future<void> _run(Future<void> Function(LongReviewStore) action) async {
@@ -118,22 +126,29 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
     try { await EpubSourceSnapshot.discardForFile(path); }
     catch (_) { _message+='；原文快照清理未完成'; }
   }
+  Future<String?> _pickSource() async {
+    final current=_sourcePath;
+    if(current!=null&&await FileSystemEntity.type(current,followLinks:false)==FileSystemEntityType.file)return current;
+    final selected=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['epub'],withData:false);
+    return selected?.files.single.path;
+  }
   Future<void> _incremental(LongReviewStore s) async {
     final book=_id();
     if(!await _confirm('大容量 EPUB 增量合并','仅处理有权使用的本地评论。选择原 EPUB 或 RC17 增量副本；如无对应快照，再选择最初带有效快照的原 EPUB。保留图片及其他资源，修改段落的气泡显示实际文字计数。不联网、不覆盖、不自动删除原快照。'))return;
-    final selected=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['epub'],withData:false);
-    final path=selected?.files.single.path;
+    final path=await _pickSource();
     if(path==null || !mounted)return;
     EpubSnapshotReader reader;
-    try { reader=await EpubSourceSnapshot.open(path); }
+    try { reader=await EpubSourceSnapshot.open(_baselinePath??path); }
     catch (_) {
       if(!mounted || !await _confirm('选择原始快照文件','请选择这本书最初带有效正文快照的 EPUB。不会猜测其他书籍的正文。'))return;
       final original=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['epub'],withData:false);
       final originalPath=original?.files.single.path;
       if(originalPath==null)return;
       reader=await EpubSourceSnapshot.open(originalPath);
+      _baselinePath=originalPath;
     }
     if(reader.book.bookId!=book)throw StateError('书籍 ID 不一致');
+    _baselinePath??=path;
     final dir=await _output(),name=safeBookFileName(reader.book.title,book);
     final target=await unusedBookPath(p.join(dir.path,'$name-增量合并.epub'));
     if(!mounted)return;
@@ -142,9 +157,10 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
       final report=await ref.read(downloadProvider.notifier).runIncrementalTask(reader.book,reader.options,(status)=>
         IncrementalReviewEpub.merge(s,reader,File(path),File(target),
           onProgress:(v){status(v);_progress(v);},cancelled:()=>_cancelMerge));
+      _sourcePath=target;
       final saved='已保存 ${p.basename(target)}；保留 ${report.original} 条，新增 ${report.added} 条，重复 ${report.duplicates} 条';
       if(!report.allCovered){
-        _message='$saved；未定位 ${report.unlocated} 条，目录外 ${report.outside} 条，保留临时评论';
+        _message='$saved；未定位 ${report.unlocated} 条，目录外 ${report.outside} 条，同身份内容冲突 ${report.conflicts} 条，保留临时评论';
       }else if(mounted && await _confirm('清理本书临时评论？','$saved。是否清理临时评论工作区？原 EPUB 和快照不删除。')){
         await _finishBook(s,book,saved);
       }else{_message='$saved；临时数据保留';}
@@ -158,19 +174,20 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
     if(!await _confirm('在线大容量段评补评','仅对有权使用的七猫书籍进行本轮补评。每轮最多100章、100次网络请求、3分钟；保留现有评论及图片，只生成全书新副本。'))return;
     if(!mounted)return;
     if(!await ref.read(reviewConsentProvider.future))throw StateError('请先在设置开启评论访问授权');
-    final selected=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['epub'],withData:false);
-    final path=selected?.files.single.path;
+    final path=await _pickSource();
     if(path==null || !mounted)return;
     EpubSnapshotReader reader;
-    try{reader=await EpubSourceSnapshot.open(path);}
+    try{reader=await EpubSourceSnapshot.open(_baselinePath??path);}
     catch(_){
       if(!mounted||!await _confirm('选择原始正文快照','选择最初带有效正文快照的原 EPUB，不需要重复下载正文。'))return;
       final result=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['epub'],withData:false);
       final original=result?.files.single.path;
       if(original==null)return;
       reader=await EpubSourceSnapshot.open(original);
+      _baselinePath=original;
     }
     if(reader.book.bookId!=bookId)throw StateError('书籍 ID 不一致');
+    _baselinePath??=path;
     final total=reader.book.catalog.length;
     var first=1,last=total<20?total:20;
     if(!mounted)return;
@@ -204,8 +221,10 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
     final record=<String,dynamic>{'title':reader.book.title,'author':reader.book.author,'bookId':bookId,'format':'epub',
       'path':target,'requestedChapters':total,'startedAt':DateTime.now().toUtc().toIso8601String(),'status':'进行中','progress':0.0,
       'rc17Incremental':true,'collectionFirst':start,'collectionLast':end};
-    final recordId=await DownloadHistory.begin(record);
+    String? recordId;
     try{
+      final id=await DownloadHistory.begin(record);
+      recordId=id;
       await notifier.runIncrementalTask(reader.book,options,(status) async{
         final temp=await (await getApplicationSupportDirectory()).createTemp('.rc17-online-');
         LongReviewStore? local;
@@ -217,21 +236,22 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
           final report=await IncrementalReviewEpub.merge(local,reader,File(path),File(target),
             onProgress:(v){status(v);_progress(v);},cancelled:()=>_cancelMerge);
           final metrics=<String,Object?>{...?notifier.readMetrics?.call(),'rc17OriginalRows':report.original,'rc17AddedRows':report.added,
-            'rc17Duplicates':report.duplicates,'rc17Unlocated':report.unlocated,'rc17Outside':report.outside};
+            'rc17Duplicates':report.duplicates,'rc17Unlocated':report.unlocated,'rc17Outside':report.outside,'rc17Conflicts':report.conflicts};
           // Collector chapter metrics refer only to the requested range.
           metrics.remove('paragraphCoverageV1');
           metrics['rc17ScopeCoverage']=notifier.readMetrics?.call()?['paragraphCoverageV1'];
-          await DownloadHistory.update(recordId,{...record,'metrics':metrics,'status':'部分完成','completedChapters':total,
+          await DownloadHistory.update(id,{...record,'metrics':metrics,'status':'部分完成','completedChapters':total,
             'progress':1.0,'bytes':report.bytes,'outputModified':await DownloadHistory.outputModified(target),
             'finishedAt':DateTime.now().toUtc().toIso8601String(),'reviewFinalized':false});
-          _progress('全书新副本已保存：新增 ${report.added} 条，未定位 ${report.unlocated} 条；原 EPUB 保留。');
+          _sourcePath=target;
+          _progress('全书新副本已保存：新增 ${report.added} 条，未定位 ${report.unlocated} 条，冲突 ${report.conflicts} 条；原 EPUB 保留。');
         }finally{
           try{await local?.close();}
           finally{await temp.delete(recursive:true);}
         }
       });
     }catch(_){
-      await DownloadHistory.update(recordId,{...record,'status':'失败','message':'原 EPUB 未覆盖；如已产生副本请在文件 App 核查'});
+      if(recordId!=null)await DownloadHistory.update(recordId,{...record,'status':'失败','message':'原 EPUB 未覆盖；如已产生副本请在文件 App 核查'});
       rethrow;
     }finally{if(mounted)setState(()=>_merging=false);}
   }
@@ -254,11 +274,13 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
   Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('评论临时处理区')),
     body:Column(children:[
       Flexible(flex: 2,child:SingleChildScrollView(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        TextField(controller:_book,enabled:!_busy,decoration:const InputDecoration(labelText:'书籍 ID')),
+        TextField(controller:_book,enabled:!_busy,decoration:const InputDecoration(labelText:'书籍 ID'),onChanged:(_){_sourcePath=null;_baselinePath=null;}),
+        if(_sourcePath!=null) ListTile(contentPadding:EdgeInsets.zero,title:Text('当前增量源：${p.basename(_sourcePath!)}'),
+          trailing:TextButton(onPressed:_busy?null:()=>setState((){_sourcePath=null;_baselinePath=null;}),child:const Text('重新选择'))),
         const SizedBox(height:8),
         TextField(controller:_chapter,enabled:!_busy,decoration:const InputDecoration(labelText:'章节 ID（留空查看全书）')),
         if(_books.isNotEmpty) SizedBox(height:44,child:ListView(scrollDirection:Axis.horizontal,children:[
-          for(final book in _books) Padding(padding:const EdgeInsets.only(right:6),child:ActionChip(label:Text(book),onPressed:_busy?null:(){_book.text=book;_run((s)=>_load(s));})),
+          for(final book in _books) Padding(padding:const EdgeInsets.only(right:6),child:ActionChip(label:Text(book),onPressed:_busy?null:(){_book.text=book;_sourcePath=null;_baselinePath=null;_run((s)=>_load(s));})),
         ])),
         Wrap(spacing:8,runSpacing:6,children:[
           FilledButton(onPressed:_busy?null:()=>_run((s)=>_load(s)),child:const Text('查询')),
