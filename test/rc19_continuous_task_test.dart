@@ -23,6 +23,9 @@ void main(){
     ReviewCheckpoint.configureDirectory(dir.path,useFfi:true);
     addTearDown(() async {
       ContinuousReviewWorkspace.minimumDebitInterval=const Duration(milliseconds:500);
+      // The checkpoint store retains a shared SQLite connection. Close it
+      // before deleting its directory or configuring another fixture.
+      await ReviewCheckpoint.clearAll();
       await dir.delete(recursive:true);
     });
     final catalog=List.generate(120,(i)=>BookChapter(id:'c$i',title:'章$i',sort:i+1,
@@ -86,6 +89,9 @@ void main(){
     ReviewCheckpoint.configureDirectory(dir.path,useFfi:true);
     addTearDown(() async {
       ContinuousReviewWorkspace.minimumDebitInterval=const Duration(milliseconds:500);
+      // The checkpoint store retains a shared SQLite connection. Close it
+      // before deleting its directory or configuring another fixture.
+      await ReviewCheckpoint.clearAll();
       await dir.delete(recursive:true);
     });
     final catalog=List.generate(215,(i)=>BookChapter(id:'c$i',title:'原创章$i',sort:i+1,
@@ -132,7 +138,9 @@ void main(){
     expect(workspace.used,requests);
     expect(requests,lessThanOrEqualTo(1000));
     expect((await workspace.rows()).length,215);
-    expect(workspace.paragraphComplete,isTrue);
+    expect(metrics['checkpointFailed'],isFalse,reason:'checkpoint writes must survive both fixtures');
+    expect(workspace.paragraphComplete,isTrue,reason:'all 215 chapter scopes must be verified');
+    expect(requests,430,reason:'215 bubble pages and 215 detail pages; replay costs no new request');
     expect(await target.exists(),isFalse);
     final downloader=BookDownloader(ApiClient(),onMetrics:(values)=>metrics={...metrics,...values});
     await downloader.resumeContinuous(id,target.path,(_){},null,exportOnly:true);
