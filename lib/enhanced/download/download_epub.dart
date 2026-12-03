@@ -6,6 +6,7 @@ import '../../models/book.dart';
 import '../reviews/review.dart';
 import 'review_diagnostics.dart';
 import 'review_epub_audit.dart';
+import 'epub_review_recovery.dart';
 import '../reviews/review_exporter.dart';
 import '../reviews/review_epub_exporter.dart';
 export '../epub_title_page.dart';
@@ -202,6 +203,7 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   required DownloadEpubOptions options, DownloadReviewData reviews = const DownloadReviewData(),
   List<int>? cover, DateTime? modified,
   Map<String, List<EpubIllustration>> chapterImages = const {},
+  List<Review> preservedReviews = const [],
 }) {
   options.validate();
   final missing = book.catalog.where((c) => chapters[c.id]?.trim().isNotEmpty != true).toList();
@@ -216,16 +218,21 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   }
   final ids = book.catalog.map((c) => c.id).toSet();
   final rows = ReviewExporter.select(reviews.reviews, bookId: book.bookId, sort: options.sort);
-  final selected = <Review>[];
+  final selected = <Review>[...preservedReviews];
+  final identities = preservedReviews.map(EpubReviewRecovery.identity).toSet();
+  bool isNew(Review row) => !identities.contains(EpubReviewRecovery.identity(row));
   if (options.bookReviews) {
-    final bookRows = rows.where((r) => r.type == ReviewType.book);
-    selected.addAll([...bookRows.where((r) => !r.isRatingOnly),
-      ...bookRows.where((r) => r.isRatingOnly)].take(options.bookReviewLimit));
+    final bookRows = rows.where((r) => r.type == ReviewType.book && isNew(r));
+    final remaining = options.bookReviewLimit - preservedReviews.where((r) => r.type == ReviewType.book).length;
+    if (remaining > 0) selected.addAll([...bookRows.where((r) => !r.isRatingOnly),
+      ...bookRows.where((r) => r.isRatingOnly)].take(remaining));
   }
   if (options.paragraphReviews) {
     final paragraphs = <String, List<String>>{};
     final counts = <(String, int), int>{};
-    for (final r in rows.where((r) => r.type == ReviewType.paragraph)) {
+    for (final r in [...preservedReviews.where((r) => r.type == ReviewType.paragraph),
+        ...rows.where((r) => r.type == ReviewType.paragraph && isNew(r))]) {
+      final preserved = !isNew(r);
       final id = r.chapterId;
       if (id == null || !ids.contains(id)) {
         warnings.add('有段评缺少有效章节，未收录');
@@ -235,19 +242,22 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
         .replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n'));
       final match = r.anchor?.locate(text);
       if (match == null || match.index == null) {
-        selected.add(r); // exporter reports unresolved notes instead of guessing a position
+        if (!preserved) selected.add(r); // exporter reports unresolved notes instead of guessing a position
         continue;
       }
       final key = (id, match.index!);
       final count = counts[key] ?? 0;
-      if (count < options.paragraphReviewLimit) {
-        selected.add(r);
+      if (preserved || count < options.paragraphReviewLimit) {
+        if (!preserved) selected.add(r);
         counts[key] = count + 1;
       }
     }
   }
   if (warnings.isNotEmpty && !options.allowWithoutReviews) {
     throw StateError(warnings.join('；'));
+  }
+  if (preservedReviews.isNotEmpty && selected.length > EpubReviewRecovery.maxRows) {
+    throw StateError('合并评论超过普通 EPUB 容量，请保留原文件并缩小范围');
   }
   final config = options.typography;
   final titleMetadata = downloadTitleMetadata(book, options.titlePage);
@@ -318,6 +328,7 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
   List<int>? cover, void Function(String)? onStatus,
   Map<String, String> evaluationFields = const {},
   DownloadContextReviewSource? contextSource,
+  List<Review> preservedReviews = const [],
 }) async {
   options.validate();
   if (book.catalog.isEmpty || book.catalog.any((c) => chapters[c.id]?.trim().isNotEmpty != true)) {
@@ -344,7 +355,8 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
     throw StateError(data.sourceWarnings.join('；'));
   }
   onStatus?.call('正在生成 EPUB3...');
-  final result = buildDownloadEpub(book, chapters, options: options, reviews: data, cover: cover);
+  final result = buildDownloadEpub(book, chapters, options: options, reviews: data, cover: cover,
+    preservedReviews: preservedReviews);
   ReviewDiagnostics.record('epub.result', {'bookId': book.bookId, 'bookRows': result.bookReviewCount, 'paragraphRows': result.paragraphReviewCount, 'bytes': result.bytes.length, 'warningCount': result.warnings.length});
   return DownloadEpubResult(result.bytes, List.unmodifiable({...result.warnings, ...data.sourceWarnings}),
     result.bookReviewCount, result.paragraphReviewCount);

@@ -7,6 +7,7 @@ import '../models/book.dart';
 import '../core/book_downloader.dart';
 import '../core/ios_book_transfer.dart';
 import '../enhanced/download/download_epub.dart';
+import '../enhanced/reviews/review.dart';
 import '../enhanced/download/download_history.dart';
 import '../enhanced/download/download_settings.dart';
 import '../enhanced/download/qimao_review_data.dart';
@@ -110,7 +111,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     'bookTarget': options.bookReviewLimit, 'paragraphLimit': options.paragraphReviewLimit});
 
   Future<void> supplement(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
-      {String? originalPath, bool finalize = true}) async {
+      {String? originalPath, bool finalize = true, List<Review> preservedReviews = const []}) async {
     if (state.isDownloading) return;
     state = DownloadState(isDownloading: true, status: '正在补充评论（不重新下载正文）');
     final book = snapshot.book;
@@ -123,7 +124,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     try {
       id = await DownloadHistory.begin(record);
       await IosBookTransfer.begin();
-      final result = await _downloader.supplementEpub(snapshot, path, options, (s) => state = state.copyWith(status: s), finalize: finalize);
+      final result = await _downloader.supplementEpub(snapshot, path, options, (s) => state = state.copyWith(status: s), finalize: finalize, preservedReviews: preservedReviews);
       if (finalize && result.warnings.isEmpty && originalPath != null) {
         try { await EpubSourceSnapshot.discardForFile(originalPath); }
         catch (_) { /* Saved output remains valid; manual snapshot cleanup remains available. */ }

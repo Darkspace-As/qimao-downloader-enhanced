@@ -96,7 +96,9 @@ class ReviewEpubExporter {
         final number = ++serial;
         final noteId = 'review-note-$number';
         final refId = 'review-ref-$number';
-        final note = _el('article', {'id': noteId, 'class': 'review'}, [
+        final note = _el('article', {'id': noteId, 'class': 'review',
+          if (downloadMarker != null) 'data-maofan-review': base64Encode(utf8.encode(jsonEncode(review.toJson()))),
+        }, [
           if (review.nickname != null || review.likes != null)
             _el('p', {'class': 'review-meta no-indent'}, [
               if (review.nickname != null)

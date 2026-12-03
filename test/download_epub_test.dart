@@ -4,6 +4,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
+import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
 import 'package:swiftcat_downloader/enhanced/download/chapter_selection.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
@@ -22,6 +23,28 @@ final data = DownloadReviewData(bookComplete: true, paragraphComplete: true, rev
 String read(Archive archive, String path) => utf8.decode(archive.findFile(path)!.content);
 
 void main() {
+  test('new EPUB preserves old comments after cache loss and lower limits', () {
+    final original = buildDownloadEpub(sample(), chapters, options: const DownloadEpubOptions(), reviews: data);
+    final baseline = EpubReviewRecovery.read(original.bytes, sample());
+    expect(baseline.legacy, isFalse);
+    expect(baseline.rows.length, 2);
+    final newer = Review(type: ReviewType.paragraph, bookId: 'sample', chapterId: 'one',
+      id: 'new', body: '新取得段评', anchor: data.reviews[1].anchor);
+    final merged = buildDownloadEpub(sample(), chapters,
+      options: const DownloadEpubOptions(bookReviews: false, paragraphReviewLimit: 2),
+      reviews: DownloadReviewData(paragraphComplete: true, reviews: [data.reviews[1], newer]),
+      preservedReviews: baseline.rows);
+    final recovered = EpubReviewRecovery.read(merged.bytes, sample());
+    EpubReviewRecovery.verifyPreserved(recovered, baseline.rows);
+    expect(merged.bookReviewCount, 1);
+    expect(merged.paragraphReviewCount, 2);
+    final reduced = buildDownloadEpub(sample(), chapters,
+      options: const DownloadEpubOptions(bookReviews: false, paragraphReviews: false),
+      preservedReviews: recovered.rows);
+    EpubReviewRecovery.verifyPreserved(EpubReviewRecovery.read(reduced.bytes, sample()), recovered.rows);
+    expect(reduced.paragraphReviewCount, 2);
+  });
+
   test('paragraph marker source total differs from actual exported article count', () {
     final anchor = data.reviews[1].anchor!;
     final supplied = DownloadReviewData(bookComplete: true, paragraphComplete: true,

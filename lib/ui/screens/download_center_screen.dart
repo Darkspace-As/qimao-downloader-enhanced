@@ -155,7 +155,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
 
   Future<void> _supplement(String id, {bool range = false, ParagraphCoverage? coverage}) async {
     if (_busy || ref.read(downloadProvider).isDownloading) return;
-    if (!await _confirm('补充书评与段评？', '仅处理有权使用的本地书籍。沿用原排版与当前评论数量设置，保存新的 EPUB 副本，不覆盖原文件。临时评论断点可能已过期；更换排序或收录上限后也可能重新采集。请保留原文件，副本不保证包含原有全部评论。')) return;
+    if (!await _confirm('补充书评与段评？', '仅处理有权使用的本地书籍。沿用原排版与当前评论数量设置，保存新的 EPUB 副本，不覆盖原文件。临时评论断点可能已过期；新格式原文件内的评论将优先保留，旧格式或含评论图片时会安全停止。降低收录上限不会删除已保留的评论。')) return;
     if (!mounted || _busy || ref.read(downloadProvider).isDownloading) return;
     setState(() => _busy = true);
     try {
@@ -176,6 +176,12 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         rangeLabel = '-第$first-$last章';
       }
       final snapshot = await reader.readRange(first,last);
+      final recovered = await reader.readReviews();
+      if (recovered.legacy || recovered.hasImages) {
+        throw StateError('旧版评论缺少恢复标识或含评论图片，暂不支持无损补评；请保留原 EPUB，重新下载另存。');
+      }
+      final selectedIds = snapshot.book.catalog.map((c) => c.id).toSet();
+      final preserved = recovered.rows.where((r) => r.chapterId == null || selectedIds.contains(r.chapterId)).toList();
       final defaults = await DownloadSettings.load();
       final options = DownloadEpubOptions.fromJson({...snapshot.options.toJson(),
         'bookReviews': defaults.bookReviews, 'paragraphReviews': defaults.paragraphReviews,
@@ -185,7 +191,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final dir = await bookDownloadDirectory(epub: true);
       final output = await unusedBookPath(p.join(dir.path, '${safeBookFileName(snapshot.book.title, snapshot.book.bookId)}$rangeLabel-补评.epub'));
       if (!mounted || ref.read(downloadProvider).isDownloading) return;
-      await ref.read(downloadProvider.notifier).supplement(snapshot, output, options, originalPath: path, finalize: !range);
+      await ref.read(downloadProvider.notifier).supplement(snapshot, output, options, originalPath: path, finalize: !range, preservedReviews: preserved);
       if (mounted) _refresh();
     } catch (e) { _notify('无法补评：$e'); }
     finally { if (mounted) setState(() => _busy = false); }
@@ -224,6 +230,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         Text('已匹配来源段评：${metrics['matchedSourceRows'] ?? '未知'} 条（仅已匹配段落）'),
         Text('这些段落的收录目标：${metrics['matchedTargetRows'] ?? '未知'} 条'),
         Text('实际 EPUB 写入段评：${metrics['writtenParagraph'] ?? '未知'} 条'),
+        if (metrics['preservedReviewRows'] != null) Text('本次核验保留原评论（含书评）：${metrics['preservedReviewRows']} 条'),
         const Divider(),
         for (final span in coverage.ranges.take(100))
           Text('第 ${span.first}${span.first == span.last ? '' : '–${span.last}'} 章 · ${ParagraphCoverage.labels[span.state]}'),

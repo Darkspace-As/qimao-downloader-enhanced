@@ -4,15 +4,24 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import '../../models/book.dart';
 import 'download_epub.dart';
+import 'epub_review_recovery.dart';
 
 class EpubSnapshotReader {
-  EpubSnapshotReader(this.book,this.options,this.cover,this._root,this._hashes,this._legacy);
+  EpubSnapshotReader(this.book,this.options,this.cover,this._root,this._hashes,this._legacy,this._sourcePath,this._digest);
   final Book book;
   final DownloadEpubOptions options;
   final List<int>? cover;
   final Directory? _root;
   final List<String> _hashes;
   final Map<String,String>? _legacy;
+  final String _sourcePath, _digest;
+  Future<EpubReviewRecovery> readReviews() async {
+    final file = File(_sourcePath);
+    if (await file.length() > EpubReviewRecovery.maxFileBytes) throw StateError('原 EPUB 超过补评读取上限');
+    final bytes = await file.readAsBytes();
+    if (sha256.convert(bytes).toString() != _digest) throw StateError('原 EPUB 已变化');
+    return EpubReviewRecovery.read(bytes, book);
+  }
   Future<EpubSourceSnapshot> readRange(int first,int last) async {
     if (first<1 || last<first || last>book.catalog.length) throw RangeError('Invalid chapter range');
     final catalog = book.catalog.sublist(first-1,last);
@@ -129,7 +138,7 @@ class EpubSourceSnapshot {
     if(modern && (hashes.length!=book.catalog.length || hashes.any((h)=>!RegExp(r'^[a-f0-9]{64}$').hasMatch(h)))) throw StateError('章节校验清单无效');
     final legacy=modern?null:Map<String,String>.from(data['chapters'] as Map);
     return EpubSnapshotReader(book,DownloadEpubOptions.fromJson(data['options'] as Map<String,dynamic>),
-      data['cover']==null?null:base64Decode(data['cover'] as String),modern?parts:null,hashes,legacy);
+      data['cover']==null?null:base64Decode(data['cover'] as String),modern?parts:null,hashes,legacy,epubPath,digest);
   }
   static Future<EpubSourceSnapshot> load(String epubPath) async {
     final reader=await open(epubPath);

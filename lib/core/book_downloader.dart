@@ -18,6 +18,8 @@ import 'ios_book_transfer.dart';
 import '../models/book.dart';
 import '../enhanced/download/download_epub.dart';
 import '../enhanced/download/epub_source_snapshot.dart';
+import '../enhanced/download/epub_review_recovery.dart';
+import '../enhanced/reviews/review.dart';
 
 enum DownloadFormat { singleTxt, chapterTxt, epub }
 
@@ -352,11 +354,17 @@ class BookDownloader {
   }
 
   Future<DownloadEpubResult> supplementEpub(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
-      void Function(String) status, {bool finalize = true}) async {
+      void Function(String) status, {bool finalize = true, List<Review> preservedReviews = const []}) async {
     onMetrics?.call({'bodyPhase': 'verified', 'bodyChapters': snapshot.book.catalog.length, 'transferMode': 'local'});
     final result = await prepareDownloadEpub(snapshot.book, snapshot.chapters, options: options,
       source: reviewSource, contextSource: contextReviewSource, cover: snapshot.cover, onStatus: status,
-      evaluationFields: evaluationSource?.call(snapshot.book) ?? const {});
+      evaluationFields: evaluationSource?.call(snapshot.book) ?? const {}, preservedReviews: preservedReviews);
+    if (preservedReviews.isNotEmpty) {
+      final recovered = EpubReviewRecovery.read(result.bytes, snapshot.book);
+      EpubReviewRecovery.verifyPreserved(recovered, preservedReviews);
+      onMetrics?.call({'preservedReviewRows': preservedReviews.length,
+        'mergedReviewRows': recovered.rows.length});
+    }
     await _writeEpub(path, result.bytes);
     onMetrics?.call({'writtenBook': result.bookReviewCount, 'writtenParagraph': result.paragraphReviewCount});
     if (result.warnings.isEmpty) {
