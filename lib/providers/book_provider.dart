@@ -111,6 +111,26 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     'bookEnabled': epub && options.bookReviews, 'paragraphEnabled': epub && options.paragraphReviews,
     'bookTarget': options.bookReviewLimit, 'paragraphLimit': options.paragraphReviewLimit});
 
+  /// Native local and online incremental work shares the normal task lock.
+  Future<T> runIncrementalTask<T>(Book book,DownloadEpubOptions options,
+      Future<T> Function(void Function(String)) action) async {
+    if(state.isDownloading)throw StateError('已有下载任务');
+    state=DownloadState(isDownloading:true,status:'正在准备增量合并');
+    _reset(book,options,true);
+    try {
+      await IosBookTransfer.begin();
+      final value=await action((s)=>state=state.copyWith(status:s));
+      state=state.copyWith(progress:1,status:'增量合并文件已保存');
+      return value;
+    } catch (_) {
+      state=state.copyWith(status:'增量合并未完成，原文件保留');
+      rethrow;
+    } finally {
+      try {await IosBookTransfer.end();}
+      finally {state=state.copyWith(isDownloading:false);}
+    }
+  }
+
   /// User-confirmed scan uses the same task lock as a download.
   Future<Map<String,Object?>> scanParagraphs(EpubSourceSnapshot snapshot, DownloadEpubOptions options,
       QimaoReviewCollector collector) async {

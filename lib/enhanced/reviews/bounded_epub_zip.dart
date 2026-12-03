@@ -94,7 +94,9 @@ class BoundedEpubZip {
       }
       final n=_u16(h,26),extra=_u16(h,28);
       if(e.offset+30+n+extra>_centralOffset) throw const FormatException('ZIP local name bounds');
+      if(e.name=='mimetype'&&extra!=0)throw const FormatException('EPUB mimetype extra field');
       if(utf8.decode(await _read(f,e.offset+30,n))!=e.name) throw const FormatException('ZIP name mismatch');
+      if((e.flags&8)==0&&(_u32(h,14)!=e.crc||_u32(h,18)!=e.packed||_u32(h,22)!=e.size))throw const FormatException('ZIP local sizes or CRC mismatch');
       start=e.offset+30+n+extra;
       if(start+e.packed>_centralOffset) throw const FormatException('ZIP entry bounds');
     } finally {await f.close();}

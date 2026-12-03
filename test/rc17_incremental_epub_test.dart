@@ -10,8 +10,43 @@ import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_source_snapshot.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/models/book.dart';
+import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
 
 void main(){
+  test('RC17 retains original review pictures, chapter illustrations and old comment nodes',() async {
+    sqfliteFfiInit();
+    final dir=await Directory.systemTemp.createTemp('rc17-images-');
+    final store=await LongReviewStore.open(databaseFactoryFfi,dir.path+'/temp.sqlite');
+    EpubSourceSnapshot.configureDirectory(dir.path);
+    addTearDown(()async{await store.close();await dir.delete(recursive:true);});
+    final book=Book(bookId:'pictures',title:'原创图书',author:'原创',intro:'',wordsNum:0,tags:'',imgUrl:'',
+      catalog:[BookChapter(id:'c',title:'章',sort:1)]);
+    const texts={'c':'原创正文'};
+    final png=base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/eWQAAAAASUVORK5CYII=');
+    final old=Review(type:ReviewType.paragraph,bookId:'pictures',chapterId:'c',id:'old',
+      body:'旧图片评论',anchor:ReviewAnchor(index:0,text:'原创正文'));
+    const settings=DownloadEpubOptions(bookReviews:false,paragraphReviewLimit:2);
+    final initial=buildDownloadEpub(book,texts,options:settings,cover:png,
+      chapterImages:{'c':[EpubIllustration(bytes:png)]},
+      reviews:DownloadReviewData(paragraphComplete:true,reviews:[old],images:{old:[EpubIllustration(bytes:png)]}));
+    final source=File(dir.path+'/old.epub');await source.writeAsBytes(initial.bytes);
+    await EpubSourceSnapshot.save(initial.bytes,EpubSourceSnapshot(book,texts,settings,png));
+    final reader=await EpubSourceSnapshot.open(source.path);
+    final fresh=Review(type:ReviewType.paragraph,bookId:'pictures',chapterId:'c',id:'new',
+      body:'新增文字评论',anchor:ReviewAnchor(index:0,text:'原创正文'));
+    await store.add([old,fresh]);
+    final output=File(dir.path+'/new.epub');
+    final report=await IncrementalReviewEpub.merge(store,reader,source,output);
+    expect(report.original,1);expect(report.added,1);expect(report.duplicates,1);
+    final a=await BoundedEpubZip.open(source),b=await BoundedEpubZip.open(output);
+    for(final e in a.entries.where((e)=>e.name.startsWith('EPUB/images/'))){
+      expect(await a.bytes(e),await b.bytes(b.require(e.name)));
+    }
+    final html=utf8.decode(await b.bytes(b.require('EPUB/text/chapter-1.xhtml')));
+    expect(html,contains('旧图片评论'));expect(html,contains('新增文字评论'));
+    expect(html,contains('review-image'));expect(html,contains('illustration'));
+  });
+
   const requested=int.fromEnvironment('RC17_ROWS',defaultValue:20);
   test('RC17 incremental merge preserves source, untouched XHTML and deduplicates across rounds',() async {
     if(!const [20,50000,100000,500000,1000000].contains(requested))throw ArgumentError('Unsupported scale');

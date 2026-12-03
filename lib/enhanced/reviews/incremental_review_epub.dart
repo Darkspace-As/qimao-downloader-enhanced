@@ -54,6 +54,46 @@ class IncrementalReviewEpub {
   static String _plain(XmlElement p)=>p.children.where((n)=>n is! XmlElement||!_css(n,'review-reference'))
     .map((n)=>n is XmlText?n.value:n is XmlElement?n.innerText:'').join();
 
+  static Future<BoundedEpubZip> validateSource(EpubSnapshotReader baseline,File source) async {
+    final zip=await BoundedEpubZip.open(source);
+    final digest=await _digest(source);
+    if(digest!=baseline.epubDigest){
+      final lineage=jsonDecode(utf8.decode(await zip.bytes(zip.require(_lineage),limit:4096))) as Map;
+      if(lineage['version']!=1||lineage['baseline']!=baseline.epubDigest||lineage['book']!=baseline.book.bookId){
+        throw StateError('增量副本与原正文快照不对应');
+      }
+    }
+    final opf=XmlDocument.parse(utf8.decode(await zip.bytes(zip.require('EPUB/package.opf'),limit:4*1024*1024)));
+    if(opf.rootElement.getAttribute('unique-identifier')!='book-id' ||
+      !opf.descendants.whereType<XmlElement>().any((e)=>e.name.local=='identifier'&&e.getAttribute('id')=='book-id'&&e.innerText==baseline.book.bookId)){
+      throw StateError('EPUB 书籍身份不一致');
+    }
+    return zip;
+  }
+
+  /// A bounded optimization only: an oversized scope falls back to no skip
+  /// hints; the actual merge still checks existing identities chapter by chapter.
+  static Future<List<Review>> existingScope(EpubSnapshotReader baseline,File source,int first,int last) async {
+    if(first<1||last<first||last>baseline.book.catalog.length||last-first+1>100)throw RangeError('Invalid range');
+    final zip=await validateSource(baseline,source);
+    final rows=<Review>[];
+    var units=0;
+    for(var i=first;i<=last;i++){
+      final chapter=baseline.book.catalog[i-1];
+      final doc=XmlDocument.parse(utf8.decode(await zip.bytes(zip.require('EPUB/text/chapter-$i.xhtml'),limit:maxChapterXml)));
+      for(final e in doc.descendants.whereType<XmlElement>().where((e)=>e.name.local=='article'&&_css(e,'review'))){
+        final encoded=e.getAttribute('data-maofan-review');
+        if(encoded==null)return const [];
+        units+=encoded.length;
+        if(units>16*1024*1024||rows.length>=10000)return const [];
+        final row=Review.fromJson(jsonDecode(utf8.decode(base64Decode(encoded))) as Map<String,dynamic>);
+        if(row.bookId!=baseline.book.bookId||row.chapterId!=chapter.id||row.type!=ReviewType.paragraph||row.anchor==null)throw StateError('原评论身份异常');
+        rows.add(row);
+      }
+    }
+    return List.unmodifiable(rows);
+  }
+
   /// Keep the original snapshot for all subsequent copies, without duplicating body files.
   static Future<IncrementalEpubReport> merge(LongReviewStore store,EpubSnapshotReader baseline,
       File source,File target,{void Function(String)? onProgress,bool Function()? cancelled}) async {
@@ -62,21 +102,10 @@ class IncrementalReviewEpub {
       throw StateError('输出文件已存在');
     }
     final digest=await _digest(source);
-    final zip=await BoundedEpubZip.open(source);
+    final zip=await validateSource(baseline,source);
     final names=zip.entries.map((e)=>e.name).toSet();
-    if(digest!=baseline.epubDigest){
-      if(!names.contains(_lineage))throw StateError('源 EPUB 与正文快照不对应');
-      final lineage=jsonDecode(utf8.decode(await zip.bytes(zip.require(_lineage),limit:4096))) as Map;
-      if(lineage['version']!=1||lineage['baseline']!=baseline.epubDigest||lineage['book']!=baseline.book.bookId){
-        throw StateError('增量副本与原正文快照不对应');
-      }
-    }
     final book=baseline.book;
     final opf=XmlDocument.parse(utf8.decode(await zip.bytes(zip.require('EPUB/package.opf'),limit:4*1024*1024)));
-    if(opf.rootElement.getAttribute('unique-identifier')!='book-id' ||
-      !opf.descendants.whereType<XmlElement>().any((e)=>e.name.local=='identifier'&&e.getAttribute('id')=='book-id'&&e.innerText==book.bookId)){
-      throw StateError('EPUB 书籍身份不一致');
-    }
     final chapterPaths={for(var i=0;i<book.catalog.length;i++)'EPUB/text/chapter-'+(i+1).toString()+'.xhtml':i};
     if(!names.containsAll(chapterPaths.keys)||
         names.where((n)=>RegExp(r'^EPUB/text/chapter-\d+\.xhtml$').hasMatch(n)).length!=chapterPaths.length){
@@ -86,6 +115,7 @@ class IncrementalReviewEpub {
     final output=File(pending.path+'/book.epub');
     var original=0,added=0,duplicates=0,unlocated=0,processed=0,all=0;
     final changed=<String>{_lineage};
+    final expectedXmlHashes=<String,String>{};
     try{
       await store.readSnapshot((db) async {
         all=(await db.rawQuery('SELECT COUNT(*) AS n FROM records WHERE book=?',[book.bookId])).single['n'] as int;
@@ -121,6 +151,9 @@ class IncrementalReviewEpub {
             final elements={for(final e in doc.descendants.whereType<XmlElement>())
               if(e.getAttribute('id')!=null)e.getAttribute('id')!:e};
             final touched=<XmlElement,XmlElement>{};
+            final locations=<String,int?>{};
+            final originalArticles=doc.descendants.whereType<XmlElement>().where((e)=>e.name.local=='article'&&_css(e,'review')).toList();
+            final originalHashes=originalArticles.map((e)=>sha256.convert(utf8.encode(e.toXmlString())).toString()).toList();
             final section=paragraphs==null?null:ps.isEmpty?_first(doc,'section'):ps.first.parent as XmlElement;
             XmlElement? appendix=section?.childElements.where((e)=>_css(e,'chapter-reviews')).firstOrNull;
             var modified=false;
@@ -135,11 +168,13 @@ class IncrementalReviewEpub {
                 _first(doc,'body').children.add(_article(row,fresh('note')));
               }else{
                 if(row.type!=ReviewType.paragraph||row.anchor==null){unlocated++;continue;}
-                final match=row.anchor!.locate(texts);
-                if(match.index==null||match.status==AnchorStatus.ambiguous||match.status==AnchorStatus.unmatched){
+                final anchor=row.anchor!;
+                final key=sha256.convert(utf8.encode(jsonEncode(anchor.toJson()))).toString();
+                final index=locations.putIfAbsent(key,()=>anchor.locate(texts).index);
+                if(index==null){
                   unlocated++;continue;
                 }
-                final para=ps[match.index!];
+                final para=ps[index];
                 var ref=para.childElements.where((e)=>_css(e,'review-reference')).firstOrNull;
                 XmlElement? group;
                 if(ref!=null){
@@ -177,6 +212,10 @@ class IncrementalReviewEpub {
               final h=e.key.childElements.where((n)=>n.name.local=='h3').firstOrNull;
               if(h!=null){h.children.clear();h.children.add(XmlText('本段评论（$count 条）'));}
             }
+            for(var i=0;i<originalArticles.length;i++){
+              if(originalHashes[i]!=sha256.convert(utf8.encode(originalArticles[i].toXmlString())).toString())throw StateError('原评论节点被改动');
+            }
+            if(doc.descendants.whereType<XmlElement>().where((e)=>e.name.local=='article'&&_css(e,'review')).length!=oldCount)throw StateError('实际评论节点计数异常');
             return modified;
           }
           if(!names.contains('EPUB/reviews.xhtml')){
@@ -196,6 +235,7 @@ class IncrementalReviewEpub {
           Future<void> xml(String name,XmlDocument doc) async {
             final bytes=utf8.encode(doc.toXmlString());
             if(bytes.length>maxChapterXml)throw StateError('修改后 XHTML 超过32 MiB，请分卷处理');
+            expectedXmlHashes[name]=sha256.convert(bytes).toString();
             await writer.entry(name,Stream.value(bytes));
           }
           for(final entry in zip.entries){
@@ -234,6 +274,9 @@ class IncrementalReviewEpub {
       final verified=await BoundedEpubZip.open(output);
       await verified.verify();
       final after={for(final e in verified.entries)e.name:e};
+      for(final e in expectedXmlHashes.entries){
+        if((await sha256.bind(verified.read(verified.require(e.key))).first).toString()!=e.value)throw StateError('修改后 XHTML 校验失败');
+      }
       for(final entry in zip.entries){
         if(changed.contains(entry.name))continue;
         final copied=after[entry.name];

@@ -1,6 +1,12 @@
 import 'dart:io';
 import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../providers/book_provider.dart';
+import '../../enhanced/download/download_epub.dart';
+import '../../enhanced/download/download_settings.dart';
+import '../../enhanced/download/paragraph_collection_plan.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -9,16 +15,16 @@ import '../../enhanced/reviews/long_review_store.dart';
 import '../../enhanced/reviews/review.dart';
 import '../../enhanced/reviews/long_review_epub.dart';
 import '../../enhanced/reviews/incremental_review_epub.dart';
-import '../../core/ios_book_transfer.dart';
+import '../../enhanced/download/download_history.dart';
 import '../../enhanced/download/epub_source_snapshot.dart';
 import '../../enhanced/download/download_paths.dart';
 
-class LongReviewArchiveScreen extends StatefulWidget {
+class LongReviewArchiveScreen extends ConsumerStatefulWidget {
   const LongReviewArchiveScreen({super.key});
   @override
-  State<LongReviewArchiveScreen> createState()=>_LongReviewArchiveScreenState();
+  ConsumerState<LongReviewArchiveScreen> createState()=>_LongReviewArchiveScreenState();
 }
-class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
+class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScreen> {
   final _book=TextEditingController(),_chapter=TextEditingController();
   List<Review> _rows=[];
   List<String> _books=[];
@@ -133,9 +139,9 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
     if(!mounted)return;
     setState((){_merging=true;_cancelMerge=false;});
     try {
-      await IosBookTransfer.begin();
-      final report=await IncrementalReviewEpub.merge(s,reader,File(path),File(target),
-        onProgress:_progress,cancelled:()=>_cancelMerge);
+      final report=await ref.read(downloadProvider.notifier).runIncrementalTask(reader.book,reader.options,(status)=>
+        IncrementalReviewEpub.merge(s,reader,File(path),File(target),
+          onProgress:(v){status(v);_progress(v);},cancelled:()=>_cancelMerge));
       final saved='已保存 ${p.basename(target)}；保留 ${report.original} 条，新增 ${report.added} 条，重复 ${report.duplicates} 条';
       if(!report.allCovered){
         _message='$saved；未定位 ${report.unlocated} 条，目录外 ${report.outside} 条，保留临时评论';
@@ -143,10 +149,93 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
         await _finishBook(s,book,saved);
       }else{_message='$saved；临时数据保留';}
     }finally{
-      try{await IosBookTransfer.end();}
-      finally{if(mounted)setState(()=>_merging=false);}
+      if(mounted)setState(()=>_merging=false);
     }
   }
+  Future<void> _onlineIncremental(LongReviewStore unused) async {
+    final bookId=_id();
+    if(ref.read(downloadProvider).isDownloading)throw StateError('已有下载任务');
+    if(!await _confirm('在线大容量段评补评','仅对有权使用的七猫书籍进行本轮补评。每轮最多100章、100次网络请求、3分钟；保留现有评论及图片，只生成全书新副本。'))return;
+    if(!mounted)return;
+    if(!await ref.read(reviewConsentProvider.future))throw StateError('请先在设置开启评论访问授权');
+    final selected=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['epub'],withData:false);
+    final path=selected?.files.single.path;
+    if(path==null || !mounted)return;
+    EpubSnapshotReader reader;
+    try{reader=await EpubSourceSnapshot.open(path);}
+    catch(_){
+      if(!mounted||!await _confirm('选择原始正文快照','选择最初带有效正文快照的原 EPUB，不需要重复下载正文。'))return;
+      final result=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['epub'],withData:false);
+      final original=result?.files.single.path;
+      if(original==null)return;
+      reader=await EpubSourceSnapshot.open(original);
+    }
+    if(reader.book.bookId!=bookId)throw StateError('书籍 ID 不一致');
+    final total=reader.book.catalog.length;
+    var first=1,last=total<20?total:20;
+    if(!mounted)return;
+    final range=await showDialog<(int,int)>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('本轮在线补评范围'),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text('全书 $total 章，最多选择连续100章'),
+        TextFormField(initialValue:'$first',keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'起始章'),onChanged:(v)=>first=int.tryParse(v)??0),
+        TextFormField(initialValue:'$last',keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'结束章'),onChanged:(v)=>last=int.tryParse(v)??0),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('取消')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,(first,last)),child:const Text('开始本轮'))]));
+    if(range==null || !mounted)return;
+    final (start,end)=range;
+    if(start<1||end<start||end>total||end-start+1>100)throw StateError('章节范围无效');
+    final snapshot=await reader.readRange(start,end);
+    final defaults=await DownloadSettings.load();
+    final old=await IncrementalReviewEpub.existingScope(reader,File(path),start,end);
+    final options=DownloadEpubOptions.fromJson({...reader.options.toJson(),
+      'bookReviews':false,'paragraphReviews':true,'paragraphReviewLimit':defaults.paragraphReviewLimit,'sort':defaults.sort.name},
+      allowWithoutReviews:true,authorizedOnlineReviews:true,collectionPlan:ParagraphCollectionPlan(
+        // For an offline merged copy the provenance of sorting is unknown.
+        preserved: reader.options.sort==defaults.sort &&
+          (await sha256.bind(File(path).openRead()).first).toString()==reader.epubDigest ? old : const []));
+    final dir=await bookDownloadDirectory(epub:true);
+    final target=await unusedBookPath(p.join(dir.path,'${safeBookFileName(reader.book.title,bookId)}-大容量补评.epub'));
+    if(!mounted)return;
+    final collector=ref.read(qimaoCollectorProvider);
+    final notifier=ref.read(downloadProvider.notifier);
+    setState((){_merging=true;_cancelMerge=false;});
+    final record=<String,dynamic>{'title':reader.book.title,'author':reader.book.author,'bookId':bookId,'format':'epub',
+      'path':target,'requestedChapters':total,'startedAt':DateTime.now().toUtc().toIso8601String(),'status':'进行中','progress':0.0,
+      'rc17Incremental':true,'collectionFirst':start,'collectionLast':end};
+    final recordId=await DownloadHistory.begin(record);
+    try{
+      await notifier.runIncrementalTask(reader.book,options,(status) async{
+        final temp=await (await getApplicationSupportDirectory()).createTemp('.rc17-online-');
+        LongReviewStore? local;
+        try{
+          local=await openTemporaryReviewStore(p.join(temp.path,'round.sqlite'));
+          final collected=await collector.collect(snapshot.book,snapshot.chapters,options,(v){status(v);_progress(v);});
+          if(_cancelMerge)throw StateError('已取消本轮');
+          await local.add(collected.reviews.where((r)=>r.type==ReviewType.paragraph));
+          final report=await IncrementalReviewEpub.merge(local,reader,File(path),File(target),
+            onProgress:(v){status(v);_progress(v);},cancelled:()=>_cancelMerge);
+          final metrics=<String,Object?>{...?notifier.readMetrics?.call(),'rc17OriginalRows':report.original,'rc17AddedRows':report.added,
+            'rc17Duplicates':report.duplicates,'rc17Unlocated':report.unlocated,'rc17Outside':report.outside};
+          // Collector chapter metrics refer only to the requested range.
+          metrics.remove('paragraphCoverageV1');
+          metrics['rc17ScopeCoverage']=notifier.readMetrics?.call()?['paragraphCoverageV1'];
+          await DownloadHistory.update(recordId,{...record,'metrics':metrics,'status':'部分完成','completedChapters':total,
+            'progress':1.0,'bytes':report.bytes,'outputModified':await DownloadHistory.outputModified(target),
+            'finishedAt':DateTime.now().toUtc().toIso8601String(),'reviewFinalized':false});
+          _progress('全书新副本已保存：新增 ${report.added} 条，未定位 ${report.unlocated} 条；原 EPUB 保留。');
+        }finally{
+          try{await local?.close();}
+          finally{await temp.delete(recursive:true);}
+        }
+      });
+    }catch(_){
+      await DownloadHistory.update(recordId,{...record,'status':'失败','message':'原 EPUB 未覆盖；如已产生副本请在文件 App 核查'});
+      rethrow;
+    }finally{if(mounted)setState(()=>_merging=false);}
+  }
+
   Future<void> _finishBook(LongReviewStore s,String book,String saved) async {
     _rows=[];_next=null;_count=0;
     try {
@@ -179,7 +268,8 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
           OutlinedButton(onPressed:_busy?null:()=>_run(_backup),child:const Text('导出 SQLite')),
           OutlinedButton(onPressed:_busy?null:()=>_run(_epub),child:const Text('完整评论分卷 EPUB')),
           OutlinedButton(onPressed:_busy?null:()=>_run(_incremental),child:const Text('大容量 EPUB 增量合并')),
-          if(_merging) TextButton(onPressed:_cancelMerge?null:()=>setState(()=>_cancelMerge=true),child:const Text('取消合并')),
+          OutlinedButton(onPressed:_busy?null:()=>_run(_onlineIncremental),child:const Text('在线大容量补评')),
+          if(_merging) TextButton(onPressed:_cancelMerge?null:(){setState(()=>_cancelMerge=true);ref.read(qimaoCollectorProvider).pause();},child:const Text('取消合并')),
           TextButton(onPressed:_busy?null:()=>_run(_delete),child:const Text('清理本书临时数据')),
         ]),
         if(_busy)const LinearProgressIndicator(),

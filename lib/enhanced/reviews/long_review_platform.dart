@@ -5,6 +5,14 @@ import 'package:sqflite/sqflite.dart' as mobile;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as desktop;
 import 'long_review_store.dart';
 
+Future<LongReviewStore> openTemporaryReviewStore(String path) async {
+  if (Platform.isLinux || Platform.isWindows) {
+    desktop.sqfliteFfiInit();
+    return LongReviewStore.open(desktop.databaseFactoryFfi,path);
+  }
+  return LongReviewStore.open(mobile.databaseFactory,path);
+}
+
 Future<LongReviewStore>? _store;
 Future<LongReviewStore> openLongReviewStore() => _store ??= _open();
 Future<LongReviewStore> _open() async {
