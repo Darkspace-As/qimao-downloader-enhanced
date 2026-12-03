@@ -8,8 +8,9 @@ import 'review_epub_audit.dart';
 /// Recover only metadata attached to actually rendered comments in a verified
 /// app-generated EPUB. Never infer missing legacy IDs or merge by text alone.
 class EpubReviewRecovery {
-  const EpubReviewRecovery(this.rows, this.legacy, this.hasImages, {this.legacyRows = 0, this.hasBodyIllustrations = false});
+  const EpubReviewRecovery(this.rows, this.legacy, this.hasImages, {this.legacyRows = 0, this.hasBodyIllustrations = false, this.evaluationFields = const {}});
   final List<Review> rows;
+  final Map<String,String> evaluationFields;
   final bool legacy, hasImages;
   final int legacyRows;
   final bool hasBodyIllustrations;
@@ -79,7 +80,24 @@ class EpubReviewRecovery {
         throw StateError('评论节点或双向链接不完整，无法安全合并');
       }
     }
-    return EpubReviewRecovery(List.unmodifiable(rows), legacy, hasImages, legacyRows: legacyRows, hasBodyIllustrations: hasBodyIllustrations);
+    // Retain only the known evaluation fields from the verified app-generated info page.
+    final evaluation=<String,String>{};
+    final info=archive.findFile('EPUB/info.xhtml');
+    if(info!=null&&info.size<=maxMetadataBytes){
+      final doc=XmlDocument.parse(utf8.decode(info.content));
+      for(final element in doc.descendants.whereType<XmlElement>()){
+        if(element.name.local=='h2'){break;}
+        if(element.name.local!='p'){continue;}
+        final line=element.innerText;
+        for(final key in ['评分','评价人数','评价记录数（含无文字评分）','好评率（来源值）','中评率（来源值）','差评率（来源值）']){
+          if(line.startsWith('$key：')){
+            evaluation[key=='评价记录数（含无文字评分）'?'评价评论数':key]=line.substring(key.length+1);
+          }
+        }
+      }
+    }
+    return EpubReviewRecovery(List.unmodifiable(rows), legacy, hasImages, legacyRows: legacyRows,
+      hasBodyIllustrations: hasBodyIllustrations,evaluationFields:Map.unmodifiable(evaluation));
   }
 
   static void verifyPreserved(EpubReviewRecovery output, Iterable<Review> expected) {

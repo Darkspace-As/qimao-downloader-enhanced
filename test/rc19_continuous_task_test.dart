@@ -11,8 +11,73 @@ import 'package:swiftcat_downloader/enhanced/download/epub_source_snapshot.dart'
 import 'package:swiftcat_downloader/enhanced/download/qimao_review_collector.dart';
 import 'package:swiftcat_downloader/enhanced/download/review_checkpoint.dart';
 import 'package:swiftcat_downloader/models/book.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
+import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
 
 void main(){
+  test('RC20 history supplement uses the selected total budget and preserves existing reviews',() async {
+    final dir=await Directory.systemTemp.createTemp('rc20-history-');
+    ContinuousReviewWorkspace.configureDirectory(dir.path);
+    ContinuousReviewWorkspace.minimumDebitInterval=Duration.zero;
+    EpubSourceSnapshot.configureDirectory(dir.path);
+    ReviewCheckpoint.configureDirectory(dir.path,useFfi:true);
+    addTearDown(() async {
+      ContinuousReviewWorkspace.minimumDebitInterval=const Duration(milliseconds:500);
+      await dir.delete(recursive:true);
+    });
+    final catalog=List.generate(120,(i)=>BookChapter(id:'c$i',title:'章$i',sort:i+1,
+      contentMd5:'0123456789abcdef0123456789abcdef'));
+    final book=Book(bookId:'rc20-history',title:'原创小说',author:'原创',intro:'',wordsNum:120,tags:'',imgUrl:'',catalog:catalog);
+    final chapters={for(final c in catalog)c.id:'原创正文'};
+    const options=DownloadEpubOptions(bookReviewLimit:1,paragraphReviewLimit:1,continuousRequests:1000,allowWithoutReviews:true);
+    final preserved=[
+      Review(type:ReviewType.book,source:'qimao-response',bookId:book.bookId,id:'old-book',body:'原书评'),
+      Review(type:ReviewType.paragraph,source:'qimao-response',bookId:book.bookId,chapterId:'c0',id:'r-c0',
+        body:'原段评',anchor:ReviewAnchor(index:0,text:'原创正文')),
+    ];
+    final original=buildDownloadEpub(book,chapters,options:options,
+      reviews:DownloadReviewData(bookComplete:true,paragraphComplete:false,reviews:preserved,evaluationFields:{'评分':'8.9'}));
+    final source=File('${dir.path}/original.epub');
+    await source.writeAsBytes(original.bytes);
+    final initial=EpubReviewRecovery.read(original.bytes,book);
+    expect(initial.evaluationFields['评分'],'8.9');
+    final target=File('${dir.path}/final.epub');
+    var requests=0,bookRequests=0;
+    var metrics=<String,Object?>{};
+    final pid=md5.convert(utf8.encode('原创正文')).toString().substring(0,8);
+    final collector=QimaoReviewCollector(useCheckpoints:true,minimumInterval:Duration.zero,
+      onMetrics:(values)=>metrics={...metrics,...values},
+      bookPage:(_,_,_) async {bookRequests++;throw StateError('existing book review already meets target');},
+      bubbles:(_,chapter,_) async {
+        requests++;
+        expect(await target.exists(),isFalse);
+        return {'data':{'chapters':[{'chapter_id':chapter,'bubbles':[{'p':pid,'c':1}]}]}};
+      },
+      paragraphPage:(_,chapter,_,_,_) async {
+        requests++;
+        expect(await target.exists(),isFalse);
+        return {'data':{'time_zone':{'comment_list':[{'comment_id':'r-$chapter','content':'原创评论'}]}}};
+      });
+    final downloader=BookDownloader(ApiClient(),onMetrics:(values)=>metrics={...metrics,...values},
+      continuousSource:(workspace,snapshot,status)=>ContinuousReviewScheduler.run(workspace,snapshot,collector,
+        bookDone:workspace.bookComplete,evaluation:workspace.evaluation,status:status,
+        readMetrics:()=>Map.of(metrics),publish:(values)=>metrics={...metrics,...values}));
+    const id='task-rc20-history';
+    await downloader.beginContinuousSupplement(id,EpubSourceSnapshot(book,chapters,options,null),
+      target.path,(_){},null,preservedReviews:initial.rows,evaluationFields:initial.evaluationFields);
+    expect(requests,greaterThan(100));
+    expect(requests,lessThanOrEqualTo(1000));
+    expect(bookRequests,0);
+    final output=EpubReviewRecovery.read(await target.readAsBytes(),book);
+    EpubReviewRecovery.verifyPreserved(output,initial.rows);
+    expect(output.rows.where((r)=>r.type==ReviewType.paragraph).length,120);
+    expect(output.evaluationFields['评分'],'8.9');
+    expect(await source.readAsBytes(),original.bytes);
+    expect(metrics['rc19Limit'],1000);
+    expect(metrics['rc19Used'],requests);
+    await downloader.finalizeContinuous(id);
+  },timeout:const Timeout(Duration(minutes:5)));
+
   test('RC19 215 chapters: one budget, pause, reopen, single final file and cleanup',() async {
     final dir=await Directory.systemTemp.createTemp('rc19-task-');
     ContinuousReviewWorkspace.configureDirectory(dir.path);

@@ -12,7 +12,9 @@ class ContinuousReviewWorkspace {
   static Duration minimumDebitInterval=const Duration(milliseconds:500);
   static Future<void> purgeExpired() async {}
   static Future<ContinuousReviewWorkspace> open(String id) async=>_unsupported();
-  static Future<ContinuousReviewWorkspace> create(String id,EpubSourceSnapshot snapshot) async=>_unsupported();
+  static Future<ContinuousReviewWorkspace> create(String id,EpubSourceSnapshot snapshot,{
+    List<Review> preservedReviews=const [],String? priorCoverage,Map<String,String> evaluationFields=const {},
+  }) async=>_unsupported();
   static Future<void> discard(String id) async=>_unsupported();
   String get id=>_unsupported();
   int get used=>_unsupported();
@@ -32,6 +34,7 @@ class ContinuousReviewWorkspace {
   Future<EpubSourceSnapshot> snapshot() async=>_unsupported();
   Future<void> reserve() async=>_unsupported();
   Future<List<Review>> rows() async=>_unsupported();
+  Future<List<Review>> preservedRows() async=>_unsupported();
   Future<void> persist(List<Review> rows) async=>_unsupported();
   Future<void> saveReport(DownloadReviewData data,Map<String,Object?> metrics,{required bool bookDone,required bool stopped}) async=>_unsupported();
   Future<DownloadReviewData> data() async=>_unsupported();

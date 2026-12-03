@@ -162,7 +162,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
   Future<void> _supplement(String id, {bool range = false, bool mergeWhole = false,
       ParagraphCollectionStrategy strategy = ParagraphCollectionStrategy.coverage}) async {
     if (_busy || ref.read(downloadProvider).isDownloading) return;
-    if (!await _confirm('补充书评与段评？', '仅处理有权使用的本地书籍。沿用原排版与当前评论数量设置，保存新的 EPUB 副本，不覆盖原文件。临时评论断点可能已过期；新格式原文件内的评论将优先保留，旧格式、含评论图片或正文插图时只能在明确确认后独立另存，不能无损合并。降低收录上限不会删除已保留的评论。')) return;
+    if (!await _confirm('补充书评与段评？', '仅处理有权使用的本地书籍。沿用原排版与当前评论数量设置，保存新的 EPUB 副本，不覆盖原文件。启用连续采集时，全书补评会使用当前任务总额度，批次间不输出 EPUB。临时评论断点可能已过期；新格式原文件内的评论将优先保留，旧格式、含评论图片或正文插图时只能在明确确认后独立另存，不能无损合并。降低收录上限不会删除已保留的评论。')) return;
     if (!mounted || _busy || ref.read(downloadProvider).isDownloading) return;
     setState(() => _busy = true);
     try {
@@ -216,10 +216,19 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final selectedIds = snapshot.book.catalog.map((c) => c.id).toSet();
       final preserved = recovered.rows.where((r) => !independent &&
         (r.chapterId == null || selectedIds.contains(r.chapterId))).toList();
+      final continuous=!range&&!mergeWhole&&!independent&&defaults.paragraphReviews&&defaults.continuousRequests>0;
+      if(continuous && reader.options.sort!=defaults.sort){throw StateError('连续补评请保持原 EPUB 评论排序，避免不同排序混合计算缺口');}
+      if(defaults.continuousRequests>0&&!continuous&&defaults.paragraphReviews){
+        if(!mounted||!await _confirm('当前入口仅支持单轮补评','指定范围、独立副本等入口仍为100次单轮。要使用连续总额度，请选择可可靠恢复的全书继续采集。仍执行本次单轮？'))return;
+      }
+      if(continuous){
+        if(!mounted||!await _confirm('开始连续补评？','本任务最多 ${defaults.continuousRequests} 次新增网络请求，保留原评论与原 EPUB，最终只生成一个新副本。'))return;
+      }
       final options = DownloadEpubOptions.fromJson({...snapshot.options.toJson(),
         'bookReviews': defaults.bookReviews, 'paragraphReviews': defaults.paragraphReviews,
         'bookReviewLimit': defaults.bookReviewLimit, 'paragraphReviewLimit': defaults.paragraphReviewLimit,
-        'sort': defaults.sort.name}, allowWithoutReviews: true, authorizedOnlineReviews: true,
+        'sort': defaults.sort.name,'continuousRequests':continuous?defaults.continuousRequests:0,
+        'continuousStrategy':defaults.continuousStrategy.name,'continuousExportPartial':defaults.continuousExportPartial}, allowWithoutReviews: true, authorizedOnlineReviews: true,
         collectionPlan: independent ? null : ParagraphCollectionPlan(strategy:strategy,
           prior: prior?.slice(first,last), scanned:scanned?.slice(first,last),
           preserved: reader.options.sort == defaults.sort ? preserved : const []));
@@ -231,7 +240,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       await ref.read(downloadProvider.notifier).supplement(snapshot, output, options, originalPath: path, finalize: !range && !mergeWhole && !independent, preservedReviews: preserved, independent: independent,
         priorCoverage: mergeWhole ? prior : prior?.slice(first,last),
         scannedCoverage: mergeWhole ? scanned : scanned?.slice(first,last),
-        collectionRange: mergeWhole ? (first,last) : null);
+        collectionRange: mergeWhole ? (first,last) : null,evaluationFields:recovered.evaluationFields);
       if (mounted) _refresh();
     } catch (e) { _notify('无法补评：$e'); }
     finally { if (mounted) setState(() => _busy = false); }
@@ -639,7 +648,7 @@ class _TaskMetrics extends StatelessWidget {
       const Text('本次请求预算已用尽，可在下载历史中继续补评。'),
     if (metrics['requests'] != null) ...[
       const Divider(),
-      row('网络请求 / 上限', '${value('requests')} / ${value('requestLimit')}'),
+      row(metrics['rc19Continuous']==true?'本批网络请求 / 上限':'网络请求 / 上限', '${value('requests')} / ${value('requestLimit')}'),
       if (metrics['bookRequests'] != null) row('书评 / 气泡 / 段评请求', '${value('bookRequests')} / ${value('bubbleRequests')} / ${value('paragraphRequests')}'),
       row('复用缓存页面', value('reusedPages')),
       row('段落未匹配 / 解析异常', '${value('unresolved')} / ${value('malformed')}'),

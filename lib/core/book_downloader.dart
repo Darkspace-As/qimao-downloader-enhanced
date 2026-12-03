@@ -341,7 +341,8 @@ class BookDownloader {
       String path, DownloadEpubOptions options, void Function(String) status,
       void Function(List<String>)? onWarnings, {String? continuousTaskId}) async {
     final cover = options.needsCover && book.imgUrl.isNotEmpty ? await _downloadImageForWeb(book.imgUrl) : null;
-    if (continuousTaskId != null && options.continuousRequests > 0 && options.authorizedOnlineReviews && options.paragraphReviews && continuousSource != null) {
+    if (options.continuousRequests > 0 && options.authorizedOnlineReviews && options.paragraphReviews) {
+      if(continuousTaskId==null||continuousSource==null){throw StateError('连续采集任务未初始化，未退回100次旧模式');}
       final workspace = await ContinuousReviewWorkspace.create(continuousTaskId,EpubSourceSnapshot(book,chapters,options,cover));
       await _runContinuous(workspace,path,status,onWarnings,exportOnly:false);
       return;
@@ -362,6 +363,16 @@ class BookDownloader {
         await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(book, chapters, options, cover));
       } catch (_) { onWarnings?.call(['正文已保存，但补评快照不可用']); }
     }
+  }
+
+  Future<void> beginContinuousSupplement(String id,EpubSourceSnapshot snapshot,String path,void Function(String) status,
+    void Function(List<String>)? warnings,{required List<Review> preservedReviews,String? priorCoverage,
+    Map<String,String> evaluationFields=const {}}) async {
+    if(continuousSource==null){throw StateError('连续补评来源不可用');}
+    final workspace=await ContinuousReviewWorkspace.create(id,snapshot,preservedReviews:preservedReviews,
+      priorCoverage:priorCoverage,evaluationFields:evaluationFields);
+    onMetrics?.call({'transferMode':'local','rc19OriginalRows':preservedReviews.length});
+    await _runContinuous(workspace,path,status,warnings,exportOnly:false);
   }
 
   Future<void> resumeContinuous(String id,String path,void Function(String) status,void Function(List<String>)? warnings,{required bool exportOnly}) async {
@@ -396,14 +407,20 @@ class BookDownloader {
     }
     status('正在统一生成最终 EPUB...');
     final options=DownloadEpubOptions.fromJson(snapshot.options.toJson(),allowWithoutReviews:exportOnly || autoPartial || workspace.allowPartial);
-    final result=buildDownloadEpub(snapshot.book,snapshot.chapters,options:options,reviews:data,cover:snapshot.cover);
+    final preserved=await workspace.preservedRows();
+    final result=buildDownloadEpub(snapshot.book,snapshot.chapters,options:options,reviews:data,cover:snapshot.cover,preservedReviews:preserved);
     final audit=EpubReviewRecovery.read(result.bytes,snapshot.book);
     if(audit.rows.length!=result.bookReviewCount+result.paragraphReviewCount){throw StateError('最终 EPUB 评论核验不一致');}
+    EpubReviewRecovery.verifyPreserved(audit,preserved);
     final digest=sha256.convert(result.bytes).toString();
     final outputMetrics=<String,Object?>{'writtenBook':result.bookReviewCount,'writtenParagraph':result.paragraphReviewCount,
       'writtenParagraphChapters':result.paragraphChapterCount,'outputEpubSha256':digest,
       'rc19Used':workspace.used,'rc19Limit':workspace.limit,'rc19Exported':true};
     final finalWarnings=List<String>.unmodifiable({...result.warnings,...data.sourceWarnings});
+    if(finalWarnings.isNotEmpty){
+      // A partial final copy remains eligible for later explicit supplementation.
+      await EpubSourceSnapshot.save(result.bytes,EpubSourceSnapshot(snapshot.book,snapshot.chapters,options,snapshot.cover));
+    }
     await workspace.recordOutput(digest,outputMetrics,finalWarnings);
     await _writeEpub(path,result.bytes);
     onMetrics?.call(outputMetrics);
@@ -413,8 +430,11 @@ class BookDownloader {
   Future<void> finalizeContinuous(String id) async {
     final workspace=await ContinuousReviewWorkspace.open(id);
     final snapshot=await workspace.snapshot();
-    final cleanup=await _finishReviewExport(snapshot.book,DownloadEpubOptions.fromJson(snapshot.options.toJson(),authorizedOnlineReviews:true));
-    if(cleanup!=null){throw StateError(cleanup);}
+    if(workspace.outputDigest==null){throw StateError('任务尚未导出');}
+    if(workspace.outputWarnings.isEmpty){
+      final cleanup=await _finishReviewExport(snapshot.book,DownloadEpubOptions.fromJson(snapshot.options.toJson(),authorizedOnlineReviews:true));
+      if(cleanup!=null){throw StateError(cleanup);}
+    }
     await ContinuousReviewWorkspace.discard(id);
   }
 

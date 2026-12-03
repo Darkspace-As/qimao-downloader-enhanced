@@ -65,7 +65,9 @@ class ContinuousReviewWorkspace {
     await temp.writeAsBytes(bytes,flush:true);
     await temp.rename(p.join(directory.path,'state.json'));
   }
-  static Future<ContinuousReviewWorkspace> create(String id,EpubSourceSnapshot snapshot) async {
+  static Future<ContinuousReviewWorkspace> create(String id,EpubSourceSnapshot snapshot,{
+    List<Review> preservedReviews=const [],String? priorCoverage,Map<String,String> evaluationFields=const {},
+  }) async {
     _checkId(id);
     final limit=snapshot.options.continuousRequests;
     if(!const [100,500,1000].contains(limit)){throw ArgumentError('任务额度无效');}
@@ -78,11 +80,16 @@ class ContinuousReviewWorkspace {
       'version':1,'id':id,'bookId':snapshot.book.bookId,'limit':limit,'used':0,
       'created':DateTime.now().toUtc().toIso8601String(),
       'allowPartial':snapshot.options.allowWithoutReviews,
-      'bookComplete':!snapshot.options.bookReviews,
+      'bookComplete':!snapshot.options.bookReviews || preservedReviews.where((r)=>r.type==ReviewType.book).length>=snapshot.options.bookReviewLimit,
+      'coverage':priorCoverage,'evaluation':evaluationFields,
+      'preserved':[for(final row in preservedReviews) _key(row)],
       'paragraphComplete':!snapshot.options.paragraphReviews,
     });
     try {
       await EpubSourceSnapshot.save(utf8.encode('rc19:$id'),snapshot);
+      if(preservedReviews.any((r)=>r.bookId!=snapshot.book.bookId)){throw StateError('原评论书籍身份不一致');}
+      await workspace.persist(preservedReviews);
+      if((await workspace.preservedRows()).length!=preservedReviews.length){throw StateError('原评论无法完整保存');}
       await workspace._write();
       return workspace;
     }catch(_){
@@ -174,6 +181,13 @@ class ContinuousReviewWorkspace {
       _rowBytes=bytes;
       return List.unmodifiable(result);
     }finally{await store.close();}
+  }
+  static String _key(Review row)=>sha256.convert(utf8.encode(EpubReviewRecovery.identity(row))).toString();
+  Future<List<Review>> preservedRows() async {
+    final keys=Set<String>.from(_state['preserved'] as List? ?? const []);
+    final result=(await rows()).where((r)=>keys.contains(_key(r))).toList();
+    if(result.length!=keys.length){throw StateError('原评论恢复资料不完整');}
+    return result;
   }
   Future<void> persist(List<Review> incoming) async {
     if(incoming.isEmpty){return;}

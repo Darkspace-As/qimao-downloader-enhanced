@@ -4,6 +4,7 @@ import 'epub_source_snapshot.dart';
 import 'paragraph_collection_plan.dart';
 import 'paragraph_coverage.dart';
 import 'qimao_review_collector.dart';
+import 'review_diagnostics.dart';
 
 /// Sequential batches use one durable total budget, not fresh allowances.
 class ContinuousReviewScheduler {
@@ -15,6 +16,7 @@ class ContinuousReviewScheduler {
       final clock=Stopwatch()..start();
       final duration=Duration(minutes:workspace.limit==100?3:workspace.limit==500?15:30);
       var batch=0;
+      ReviewDiagnostics.record('continuous.start',{'bookId':book.bookId,'limit':workspace.limit,'used':workspace.used,'storedRows':(await workspace.rows()).length});
       while(workspace.remaining>0&&clock.elapsed<duration&&!workspace.sourceStopped){
         final old=await workspace.rows();
         final prior=ParagraphCoverage.parse(workspace.coverage,expectedChapters:book.catalog.length);
@@ -46,9 +48,13 @@ class ContinuousReviewScheduler {
         publish({...metrics,'rc19Continuous':true,'rc19Used':workspace.used,'rc19Limit':workspace.limit,
           'rc19Batch':batch,'bookCollected':all.where((r)=>r.chapterId==null).length,
           'paragraphCollected':all.where((r)=>r.chapterId!=null).length,'bookComplete':bookDone,'rc19StoredRows':all.length});
+        ReviewDiagnostics.record('continuous.batchEnd',{'bookId':book.bookId,'batch':batch,'used':workspace.used,'limit':workspace.limit,
+          'storedRows':all.length,'paused':workspace.paused,'hardStop':workspace.sourceStopped,'paragraphComplete':result.paragraphComplete});
         if(workspace.paused||workspace.sourceStopped||(bookDone&&result.paragraphComplete)){break;}
         // Do not spin indefinitely when replay or an ambiguous source produces no useful progress.
         if(workspace.used==before||(all.length==old.length&&workspace.coverage==prior?.states)){break;}
       }
+      ReviewDiagnostics.record('continuous.end',{'bookId':book.bookId,'batches':batch,'used':workspace.used,'limit':workspace.limit,
+        'storedRows':workspace.storedRows,'paused':workspace.paused,'hardStop':workspace.sourceStopped,'paragraphComplete':workspace.paragraphComplete});
   }
 }
