@@ -374,6 +374,14 @@ class BookDownloader {
     final snapshot=await workspace.snapshot();
     onMetrics?.call({'rc19Continuous':true,'bodyPhase':'verified','bodyChapters':snapshot.book.catalog.length,
       'totalChapters':snapshot.book.catalog.length,'rc19Used':workspace.used,'rc19Limit':workspace.limit});
+    final existing=File(path);
+    if(await FileSystemEntity.type(path,followLinks:false)!=FileSystemEntityType.notFound){
+      if(workspace.outputDigest==null||await FileSystemEntity.type(path,followLinks:false)!=FileSystemEntityType.file||
+        (await sha256.bind(existing.openRead()).first).toString()!=workspace.outputDigest){throw StateError('目标文件已存在且无法确认归属，未覆盖');}
+      onMetrics?.call(workspace.outputMetrics);
+      warnings?.call(workspace.outputWarnings);
+      return;
+    }
     if (!exportOnly && !(workspace.bookComplete && workspace.paragraphComplete)) {
       if(workspace.sourceStopped || workspace.remaining<=0 || continuousSource==null) {
         throw const ContinuousReviewPending('连续任务已停止或额度用尽，可直接导出已收集内容');
@@ -381,21 +389,30 @@ class BookDownloader {
       await continuousSource!(workspace,snapshot,status);
     }
     final data=await workspace.data();
-    if (!exportOnly && !(data.bookComplete && data.paragraphComplete)) {
+    final complete=data.bookComplete&&data.paragraphComplete;
+    final autoPartial=snapshot.options.continuousExportPartial&&!workspace.paused&&!workspace.sourceStopped;
+    if (!exportOnly && !complete && !autoPartial) {
       throw const ContinuousReviewPending('已保存采集进度；可在同一任务继续或立即导出，未生成中间 EPUB');
     }
     status('正在统一生成最终 EPUB...');
-    final options=DownloadEpubOptions.fromJson(snapshot.options.toJson(),allowWithoutReviews:exportOnly || workspace.allowPartial);
+    final options=DownloadEpubOptions.fromJson(snapshot.options.toJson(),allowWithoutReviews:exportOnly || autoPartial || workspace.allowPartial);
     final result=buildDownloadEpub(snapshot.book,snapshot.chapters,options:options,reviews:data,cover:snapshot.cover);
+    final digest=sha256.convert(result.bytes).toString();
+    final outputMetrics=<String,Object?>{'writtenBook':result.bookReviewCount,'writtenParagraph':result.paragraphReviewCount,
+      'writtenParagraphChapters':result.paragraphChapterCount,'outputEpubSha256':digest,
+      'rc19Used':workspace.used,'rc19Limit':workspace.limit,'rc19Exported':true};
+    await workspace.recordOutput(digest,outputMetrics,result.warnings);
     await _writeEpub(path,result.bytes);
-    onMetrics?.call({'writtenBook':result.bookReviewCount,'writtenParagraph':result.paragraphReviewCount,
-      'writtenParagraphChapters':result.paragraphChapterCount,'outputEpubSha256':sha256.convert(result.bytes).toString(),
-      'rc19Used':workspace.used,'rc19Limit':workspace.limit,'rc19Exported':true});
+    onMetrics?.call(outputMetrics);
     warnings?.call(result.warnings);
-    try {
-      await _finishReviewExport(snapshot.book,DownloadEpubOptions.fromJson(options.toJson(),authorizedOnlineReviews:true));
-      await ContinuousReviewWorkspace.discard(workspace.id);
-    } catch (_) {warnings?.call(['最终文件已保存，临时任务清理未完成']);}
+  }
+
+  Future<void> finalizeContinuous(String id) async {
+    final workspace=await ContinuousReviewWorkspace.open(id);
+    final snapshot=await workspace.snapshot();
+    final cleanup=await _finishReviewExport(snapshot.book,DownloadEpubOptions.fromJson(snapshot.options.toJson(),authorizedOnlineReviews:true));
+    if(cleanup!=null){throw StateError(cleanup);}
+    await ContinuousReviewWorkspace.discard(id);
   }
 
   Future<DownloadEpubResult> supplementEpub(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,

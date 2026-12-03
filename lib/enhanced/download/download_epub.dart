@@ -32,6 +32,8 @@ class DownloadEpubOptions {
     this.sort = ReviewSort.hot,
     this.collectionPlan,
     this.continuousRequests = 0,
+    this.continuousStrategy = ParagraphCollectionStrategy.coverage,
+    this.continuousExportPartial = true,
     this.customTypography = const EpubConfiguration(paragraphSpacing: .6),
     this.markerColor = '#9a9a9a', this.markerScale = 1,
     this.customMarkerBase64, this.illustrations = true,
@@ -50,6 +52,8 @@ class DownloadEpubOptions {
   final ParagraphCollectionPlan? collectionPlan;
   /// Explicit total task budget, not a per-batch reset. Zero keeps legacy mode.
   final int continuousRequests;
+  final ParagraphCollectionStrategy continuousStrategy;
+  final bool continuousExportPartial;
   final EpubConfiguration customTypography;
   final String markerColor;
   final double markerScale;
@@ -120,6 +124,7 @@ class DownloadEpubOptions {
     'unvolumedMode': unvolumedMode.name, 'chaptersPerVolume': chaptersPerVolume, 'charactersPerVolume': charactersPerVolume,
     'bookReviewLimit': bookReviewLimit, 'paragraphReviewLimit': paragraphReviewLimit,
     'continuousRequests': continuousRequests,
+    'continuousStrategy':continuousStrategy.name,'continuousExportPartial':continuousExportPartial,
     'sort': sort.name, 'customTypography': customTypography.toJson(),
     'markerColor': markerColor, 'markerScale': markerScale,
     'customMarkerBase64': customMarkerBase64, 'titlePage': titlePage.toJson(),
@@ -147,7 +152,9 @@ class DownloadEpubOptions {
       customMarkerBase64: read<String?>('customMarkerBase64'),
       titlePage: EpubTitlePageOptions.fromJson(read<Map<String, dynamic>>('titlePage')),
       allowWithoutReviews: allowWithoutReviews, authorizedOnlineReviews: authorizedOnlineReviews,
-      collectionPlan: collectionPlan, continuousRequests: read<int>('continuousRequests'));
+      collectionPlan: collectionPlan, continuousRequests: read<int>('continuousRequests'),
+      continuousStrategy:ParagraphCollectionStrategy.values.byName(read<String>('continuousStrategy')),
+      continuousExportPartial:read<bool>('continuousExportPartial'));
     value.validate();
     return value;
   }

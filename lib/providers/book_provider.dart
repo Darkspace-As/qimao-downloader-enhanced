@@ -249,7 +249,9 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
           if(done) 'bytes':await DownloadHistory.outputBytes(path),
           if(done) 'outputModified':await DownloadHistory.outputModified(path),
           if(done) 'finishedAt':DateTime.now().toUtc().toIso8601String(),});
-      } finally {try{await IosBookTransfer.end();}finally{state=state.copyWith(isDownloading:false);}}
+        if(done){await _downloader.finalizeContinuous(id);}
+      } catch(e){state=state.copyWith(status:'$message；历史或临时数据清理未完成：$e');}
+      finally {try{await IosBookTransfer.end();}finally{state=state.copyWith(isDownloading:false);}}
     }
   }
 
@@ -354,11 +356,12 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
             'message': state.status, 'progress': state.progress, 'metrics': readMetrics?.call(),
             'finishedAt': DateTime.now().toUtc().toIso8601String(),
             if (done && format == DownloadFormat.epub) 'completedChapters': book.catalog.length,
-            if (done && format == DownloadFormat.epub && warnings.isEmpty) 'reviewFinalized': true,
+            if (done && format == DownloadFormat.epub && (warnings.isEmpty || continuous)) 'reviewFinalized': true,
             if (done && format != DownloadFormat.chapterTxt) 'bytes': await DownloadHistory.outputBytes(savePath),
             if (done && format != DownloadFormat.chapterTxt) 'outputModified': await DownloadHistory.outputModified(savePath),
           });
           await DownloadHistory.update(historyId, record);
+          if(done&&continuous){await _downloader.finalizeContinuous(historyId);}
           if (checkpointFailed) {
             state = state.copyWith(status: '${state.status}；部分中间进度未保存');
           }
@@ -457,7 +460,7 @@ final qimaoCollectorProvider = Provider<QimaoReviewCollector>((ref) {
   return QimaoReviewCollector(
     useCheckpoints: true,
     onMetrics: (values) { final n = ref.read(downloadMetricsProvider.notifier); n.state = {...n.state, ...values}; },
-    isAuthorized: () => ref.read(reviewConsentProvider.future),
+    isAuthorized: DownloadSettings.loadReviewConsent,
     bookPage: (id, cursor, sort) => client.fetchBook(id, nextId: cursor,
       sort: sort == ReviewSort.hot ? '0' : '1'),
     bubbles: client.fetchBubbles,
@@ -507,26 +510,46 @@ final downloadProvider =
         evaluation={...evaluation,...preview.$3.evaluation.fields};
         bookDone=true;
       }
-      final old=await workspace.rows();
-      final prior=ParagraphCoverage.parse(workspace.coverage,expectedChapters:book.catalog.length);
-      final options=DownloadEpubOptions.fromJson({...original.toJson(),'bookReviews':original.bookReviews&&!bookDone},
-        authorizedOnlineReviews:true,allowWithoutReviews:true,
-        collectionPlan:ParagraphCollectionPlan(prior:prior,preserved:old));
       final collector=ref.read(qimaoCollectorProvider);
-      final result=await collector.collect(book,snapshot.chapters,options,status,
-        taskRequestLimit:workspace.remaining,taskTimeBudget:Duration(minutes:workspace.limit==100?3:workspace.limit==500?15:30),
-        beforeNetwork:workspace.reserve,persistRows:workspace.persist);
-      await workspace.persist(result.reviews);
-      final metrics=Map<String,Object?>.of(ref.read(downloadMetricsProvider));
-      final merged=DownloadReviewData(reviews:result.reviews,bookComplete:bookDone||result.bookComplete,
-        paragraphComplete:result.paragraphComplete,paragraphSourceCounts:result.paragraphSourceCounts,
-        evaluationFields:{...evaluation,...result.evaluationFields},sourceWarnings:result.sourceWarnings);
-      await workspace.saveReport(merged,metrics,bookDone:merged.bookComplete,stopped:metrics['rc19HardStop']==true&&metrics['paused']!=true);
-      final all=await workspace.rows();
-      final m=ref.read(downloadMetricsProvider.notifier);
-      m.state={...m.state,'rc19Continuous':true,'rc19Used':workspace.used,'rc19Limit':workspace.limit,
-        'bookCollected':all.where((r)=>r.chapterId==null).length,'paragraphCollected':all.where((r)=>r.chapterId!=null).length,
-        'bookComplete':merged.bookComplete,'rc19StoredRows':all.length};
+      final clock=Stopwatch()..start();
+      final duration=Duration(minutes:workspace.limit==100?3:workspace.limit==500?15:30);
+      var batch=0;
+      while(workspace.remaining>0&&clock.elapsed<duration&&!workspace.sourceStopped){
+        final old=await workspace.rows();
+        final prior=ParagraphCoverage.parse(workspace.coverage,expectedChapters:book.catalog.length);
+        final before=workspace.used;
+        batch++;
+        final cap=workspace.remaining<100?workspace.remaining:100;
+        final options=DownloadEpubOptions.fromJson({...original.toJson(),'bookReviews':original.bookReviews&&!bookDone},
+          authorizedOnlineReviews:true,allowWithoutReviews:true,
+          collectionPlan:ParagraphCollectionPlan(strategy:original.continuousStrategy,prior:prior,preserved:old));
+        final notifier=ref.read(downloadMetricsProvider.notifier);
+        void report(){notifier.state={...notifier.state,'rc19Continuous':true,'rc19Used':workspace.used,
+          'rc19Limit':workspace.limit,'rc19Batch':batch,'rc19StoredRows':workspace.storedRows};}
+        report();
+        final result=await collector.collect(book,snapshot.chapters,options,
+          (message)=>status('第 $batch 批 · $message'),taskRequestLimit:cap,
+          taskTimeBudget:duration-clock.elapsed,
+          beforeNetwork:() async {await workspace.reserve();report();},
+          persistRows:(rows) async {await workspace.persist(rows);report();});
+        await workspace.persist(result.reviews);
+        final metrics=Map<String,Object?>.of(ref.read(downloadMetricsProvider));
+        final observed=ParagraphCoverage.parse(metrics['paragraphCoverageV1'],expectedChapters:book.catalog.length);
+        if(observed!=null&&prior!=null){metrics['paragraphCoverageV1']=prior.updatedBy(observed).states;}
+        bookDone=bookDone||result.bookComplete;
+        evaluation={...evaluation,...result.evaluationFields};
+        final merged=DownloadReviewData(reviews:result.reviews,bookComplete:bookDone,
+          paragraphComplete:result.paragraphComplete,paragraphSourceCounts:result.paragraphSourceCounts,
+          evaluationFields:evaluation,sourceWarnings:result.sourceWarnings);
+        await workspace.saveReport(merged,metrics,bookDone:bookDone,stopped:metrics['rc19HardStop']==true&&metrics['paused']!=true);
+        final all=await workspace.rows();
+        notifier.state={...notifier.state,...metrics,'rc19Continuous':true,'rc19Used':workspace.used,'rc19Limit':workspace.limit,
+          'rc19Batch':batch,'bookCollected':all.where((r)=>r.chapterId==null).length,
+          'paragraphCollected':all.where((r)=>r.chapterId!=null).length,'bookComplete':bookDone,'rc19StoredRows':all.length};
+        if(workspace.paused||workspace.sourceStopped||(bookDone&&result.paragraphComplete)){break;}
+        // Do not spin indefinitely when replay or an ambiguous source produces no useful progress.
+        if(workspace.used==before||(all.length==old.length&&workspace.coverage==prior?.states)){break;}
+      }
     },
     contextReviewSource: (book, chapters, options, status) async {
       final source = ref.read(downloadReviewSourceProvider);

@@ -625,6 +625,7 @@ class _TaskMetrics extends StatelessWidget {
     ],
     if(metrics['rc19Continuous']==true) ...[
       row('连续任务总额度','${value('rc19Used')} / ${value('rc19Limit')} 次'),
+      row('当前采集批次',value('rc19Batch')),
       row('已持久化评论', '${value('rc19StoredRows')} 条'),
       if(metrics['rc19Exported']!=true) const Text('最终导出前不生成 EPUB；暂停后从原任务恢复。'),
     ],
@@ -634,7 +635,7 @@ class _TaskMetrics extends StatelessWidget {
     if (metrics['bookRatingsCollected'] != null) row('收录文字 / 纯评分', '${value('bookTextCollected')} / ${value('bookRatingsCollected')} 条'),
     if (metrics['bookComplete'] == false && metrics['bookStopReason'] != null) Text(value('bookStopReason')),
     if (metrics['paragraphEnabled'] == true && metrics['paragraphComplete'] != null) row('段评完整性', metrics['paragraphComplete'] == true ? '本次范围完成' : '部分收录'),
-    if (metrics['paragraphComplete'] == false && metrics['requests'] != null && metrics['requests'] == metrics['requestLimit'])
+    if (metrics['rc19Continuous']!=true && metrics['paragraphComplete'] == false && metrics['requests'] != null && metrics['requests'] == metrics['requestLimit'])
       const Text('本次请求预算已用尽，可在下载历史中继续补评。'),
     if (metrics['requests'] != null) ...[
       const Divider(),

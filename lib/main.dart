@@ -24,6 +24,7 @@ Future<void> main() async {
       ReviewDiagnostics.configureDirectory(path);
       ReviewCheckpoint.configureDirectory(path);
       EpubSourceSnapshot.configureDirectory(path);
+      ContinuousReviewWorkspace.configureDirectory(path);
       await EpubSourceSnapshot.purgeAbandonedStaging();
       await ContinuousReviewWorkspace.purgeExpired();
     }

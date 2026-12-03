@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:file_picker/file_picker.dart';
 import '../../enhanced/download/download_epub.dart';
+import '../../enhanced/download/paragraph_collection_plan.dart';
 import '../../enhanced/epub_configuration.dart';
 import '../../models/book.dart';
 
@@ -31,6 +32,8 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     var bookReviewLimit = initial.bookReviewLimit;
     var paragraphReviewLimit = initial.paragraphReviewLimit;
     var continuousRequests = initial.continuousRequests;
+    var continuousStrategy=initial.continuousStrategy;
+    var continuousExportPartial=initial.continuousExportPartial;
     var sort = initial.sort;
     var fontSize = initial.customTypography.fontSize;
     var lineHeight = initial.customTypography.lineHeight;
@@ -257,7 +260,13 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
                 Wrap(spacing: 8, children: [for (final n in [100, 500, 1000])
                   ChoiceChip(label: Text('$n 次'), selected: continuousRequests == n,
                     onSelected: (_) => update(() => continuousRequests = n))]),
-                const Text('顺序访问，不并发；达到额度、暂停、来源拒绝时保存进度，不自动刷新额度。'),
+                const Text('顺序访问，不并发；每批最多100次，使用同一个总额度，不自动刷新。'),
+                Wrap(spacing:8,children:[for(final item in ParagraphCollectionStrategy.values)
+                  ChoiceChip(label:Text(switch(item){ParagraphCollectionStrategy.coverage=>'全书覆盖',ParagraphCollectionStrategy.popular=>'热门优先',ParagraphCollectionStrategy.complete=>'完整优先',ParagraphCollectionStrategy.custom=>'章节顺序'}),
+                    selected:continuousStrategy==item,onSelected:(_)=>update(()=>continuousStrategy=item))]),
+                SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('正常结束时自动导出部分收录版'),
+                  subtitle:const Text('预算耗尽或无更多有效内容时只导出一次；主动暂停、来源拒绝不导出'),
+                  value:continuousExportPartial,onChanged:(v)=>update(()=>continuousExportPartial=v)),
               ],
             ],
             const Text('每段最大评论数'),
@@ -345,7 +354,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               bookReviews: bookReviews, paragraphReviews: paragraphReviews,
               cover: cover, commentImages: commentImages, allowWithoutReviews: allowWithoutReviews,
               bookReviewLimit: bookReviewLimit, paragraphReviewLimit: paragraphReviewLimit, sort: sort,
-              continuousRequests: continuousRequests,
+              continuousRequests: continuousRequests,continuousStrategy:continuousStrategy,continuousExportPartial:continuousExportPartial,
               markerColor: markerColor, markerScale: markerScale, customMarkerBase64: customMarker,
               illustrations: illustrations, preserveVolumes: preserveVolumes,
               unvolumedMode: unvolumedMode, chaptersPerVolume: chaptersPerVolume, charactersPerVolume: charactersPerVolume, titlePage: titleOptions(), customTypography: customConfig())),
