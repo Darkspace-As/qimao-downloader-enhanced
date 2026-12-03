@@ -16,7 +16,7 @@ void main(){
   test('RC17 retains original review pictures, chapter illustrations and old comment nodes',() async {
     sqfliteFfiInit();
     final dir=await Directory.systemTemp.createTemp('rc17-images-');
-    final store=await LongReviewStore.open(databaseFactoryFfi,dir.path+'/temp.sqlite');
+    final store=await LongReviewStore.open(databaseFactoryFfi,'${dir.path}/temp.sqlite');
     EpubSourceSnapshot.configureDirectory(dir.path);
     addTearDown(()async{await store.close();await dir.delete(recursive:true);});
     final book=Book(bookId:'pictures',title:'原创图书',author:'原创',intro:'',wordsNum:0,tags:'',imgUrl:'',
@@ -29,13 +29,13 @@ void main(){
     final initial=buildDownloadEpub(book,texts,options:settings,cover:png,
       chapterImages:{'c':[EpubIllustration(bytes:png)]},
       reviews:DownloadReviewData(paragraphComplete:true,reviews:[old],images:{old:[EpubIllustration(bytes:png)]}));
-    final source=File(dir.path+'/old.epub');await source.writeAsBytes(initial.bytes);
+    final source=File('${dir.path}/old.epub');await source.writeAsBytes(initial.bytes);
     await EpubSourceSnapshot.save(initial.bytes,EpubSourceSnapshot(book,texts,settings,png));
     final reader=await EpubSourceSnapshot.open(source.path);
     final fresh=Review(type:ReviewType.paragraph,bookId:'pictures',chapterId:'c',id:'new',
       body:'新增文字评论',anchor:ReviewAnchor(index:0,text:'原创正文'));
     await store.add([old,fresh]);
-    final output=File(dir.path+'/new.epub');
+    final output=File('${dir.path}/new.epub');
     final report=await IncrementalReviewEpub.merge(store,reader,source,output,
       imageAttachments:{IncrementalReviewEpub.imageIdentity(fresh):[png]});
     expect(report.original,1);expect(report.added,1);expect(report.duplicates,1);
@@ -58,16 +58,16 @@ void main(){
     if(!const [20,50000,100000,500000,1000000].contains(requested))throw ArgumentError('Unsupported scale');
     sqfliteFfiInit();
     final dir=await Directory.systemTemp.createTemp('rc17-test-');
-    final store=await LongReviewStore.open(databaseFactoryFfi,dir.path+'/temp.sqlite');
+    final store=await LongReviewStore.open(databaseFactoryFfi,'${dir.path}/temp.sqlite');
     EpubSourceSnapshot.configureDirectory(dir.path);
     addTearDown(()async{await store.close();await dir.delete(recursive:true);});
     final n=(requested+499)~/500;
     final catalog=[for(var i=0;i<=n;i++)BookChapter(id:'c$i',title:'章$i',sort:i+1)];
     final book=Book(bookId:'rc17',title:'原创长篇',author:'原创',intro:'',wordsNum:0,tags:'',imgUrl:'',catalog:catalog);
-    final texts={for(final c in catalog)c.id:'正文 '+c.id};
+    final texts={for(final c in catalog)c.id:'正文 ${c.id}'};
     const settings=DownloadEpubOptions(bookReviews:false,paragraphReviews:false);
     final original=buildDownloadEpub(book,texts,options:settings);
-    final source=File(dir.path+'/original.epub');await source.writeAsBytes(original.bytes);
+    final source=File('${dir.path}/original.epub');await source.writeAsBytes(original.bytes);
     await EpubSourceSnapshot.save(original.bytes,EpubSourceSnapshot(book,texts,settings,null));
     final reader=await EpubSourceSnapshot.open(source.path);
     final before=(await sha256.bind(source.openRead()).first).toString();
@@ -78,25 +78,25 @@ void main(){
     }
     final watch=Stopwatch()..start();
     expect(await store.add(Iterable.generate(requested,row)),requested);
-    final out=File(dir.path+'/merged.epub');
+    final out=File('${dir.path}/merged.epub');
     final report=await IncrementalReviewEpub.merge(store,reader,source,out);
     expect(report.added,requested);expect(report.allCovered,isTrue);
     final zip=await BoundedEpubZip.open(out);
     final initial=await BoundedEpubZip.open(source);
-    final untouched='EPUB/text/chapter-'+(n+1).toString()+'.xhtml';
+    final untouched='EPUB/text/chapter-${n+1}.xhtml';
     expect(await zip.bytes(zip.require(untouched)),await initial.bytes(initial.require(untouched)));
     expect((await sha256.bind(source.openRead()).first).toString(),before);
     if(requested==20){
-      final second=File(dir.path+'/second.epub');
+      final second=File('${dir.path}/second.epub');
       final again=await IncrementalReviewEpub.merge(store,reader,out,second);
       expect(again.original,requested);expect(again.duplicates,requested);expect(again.added,0);
-      final cancelled=File(dir.path+'/cancelled.epub');
+      final cancelled=File('${dir.path}/cancelled.epub');
       await expectLater(IncrementalReviewEpub.merge(store,reader,second,cancelled,cancelled:()=>true),throwsStateError);
       expect(await cancelled.exists(),isFalse);
       expect(await store.count(book.bookId),requested);
       final changed=Review(type:ReviewType.paragraph,source:'synthetic',bookId:book.bookId,chapterId:catalog.first.id,id:'r0',body:'与原评论内容冲突',anchor:ReviewAnchor(index:0,text:texts[catalog.first.id]!));
       await store.add([changed]);
-      final conflict=await IncrementalReviewEpub.merge(store,reader,second,File(dir.path+'/conflict.epub'));
+      final conflict=await IncrementalReviewEpub.merge(store,reader,second,File('${dir.path}/conflict.epub'));
       expect(conflict.conflicts,1);expect(conflict.allCovered,isFalse);expect(conflict.added,0);
     }
     // ignore: avoid_print

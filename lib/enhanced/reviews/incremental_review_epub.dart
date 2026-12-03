@@ -59,12 +59,12 @@ class IncrementalReviewEpub {
   }
   static XmlElement _article(Review r,String id)=>_el('article',{'id':id,'class':'review',
     'data-maofan-review':base64Encode(utf8.encode(jsonEncode(r.toJson())))},[
-      if(r.nickname!=null)_el('p',{'class':'review-meta no-indent'},[XmlText('昵称：'+r.nickname!)]),
-      if(r.likes!=null)_el('p',{'class':'review-meta no-indent'},[XmlText('点赞：'+r.likes.toString())]),
+      if(r.nickname!=null)_el('p',{'class':'review-meta no-indent'},[XmlText('昵称：${r.nickname}')]),
+      if(r.likes!=null)_el('p',{'class':'review-meta no-indent'},[XmlText('点赞：${r.likes}')]),
       if(r.body!=null)_el('p',{},[XmlText(r.body!)]),
-      if(r.isRatingOnly)_el('p',{'class':'no-indent'},[XmlText('仅评分 · '+r.evaluationLabel+'（无文字正文）')])
-      else if(r.rating!=null)_el('p',{},[XmlText('评分：'+r.rating.toString())]),
-      if(r.time!=null)_el('p',{},[XmlText('时间：'+r.time.toString())]),
+      if(r.isRatingOnly)_el('p',{'class':'no-indent'},[XmlText('仅评分 · ${r.evaluationLabel}（无文字正文）')])
+      else if(r.rating!=null)_el('p',{},[XmlText('评分：${r.rating}')]),
+      if(r.time!=null)_el('p',{},[XmlText('时间：${r.time}')]),
     ]);
   static String _plain(XmlElement p)=>p.children.where((n)=>n is! XmlElement||!_css(n,'review-reference'))
     .map((n)=>n is XmlText?n.value:n is XmlElement?n.innerText:'').join();
@@ -122,7 +122,7 @@ class IncrementalReviewEpub {
     final names=zip.entries.map((e)=>e.name).toSet();
     final book=baseline.book;
     final opf=XmlDocument.parse(utf8.decode(await zip.bytes(zip.require('EPUB/package.opf'),limit:4*1024*1024)));
-    final chapterPaths={for(var i=0;i<book.catalog.length;i++)'EPUB/text/chapter-'+(i+1).toString()+'.xhtml':i};
+    final chapterPaths={for(var i=0;i<book.catalog.length;i++)'EPUB/text/chapter-${i+1}.xhtml':i};
     if(!names.containsAll(chapterPaths.keys)||
         names.where((n)=>RegExp(r'^EPUB/text/chapter-\d+\.xhtml$').hasMatch(n)).length!=chapterPaths.length){
       throw StateError('EPUB 章节目录不一致');
@@ -148,13 +148,15 @@ class IncrementalReviewEpub {
           final path='EPUB/images/rc18-$hash.$ext';
           if(!names.contains(path))continue;
           if((await sha256.bind(zip.read(zip.require(path))).first).toString()!=hash||
-            !manifest.childElements.any((e)=>e.getAttribute('href')=='images/rc18-$hash.$ext'))throw StateError('已有图片资源校验失败');
+            !manifest.childElements.any((e)=>e.getAttribute('href')=='images/rc18-$hash.$ext')) {
+            throw StateError('已有图片资源校验失败');
+          }
           reusedImages.add(path);
         }
       }
     }
     final pending=await target.parent.createTemp('.rc17-merge-');
-    final output=File(pending.path+'/book.epub');
+    final output=File('${pending.path}/book.epub');
     try{
       await store.readSnapshot((db) async {
         all=(await db.rawQuery('SELECT COUNT(*) AS n FROM records WHERE book=?',[book.bookId])).single['n'] as int;
@@ -173,7 +175,7 @@ class IncrementalReviewEpub {
               final jpeg=bytes.length>=4&&bytes[0]==255&&bytes[1]==216&&bytes[2]==255&&bytes[bytes.length-2]==255&&bytes.last==217;
               if((!png&&!jpeg)||bytes.length>5*1024*1024)throw StateError('评论图片格式或容量不支持');
               final digest=sha256.convert(bytes).toString();
-              final name='rc18-'+digest+(png?'.png':'.jpg'),path='EPUB/images/$name';
+              final name='rc18-$digest${png?'.png':'.jpg'}',path='EPUB/images/$name';
               if(!addedAssets.containsKey(path)&&!reusedImages.contains(path)){
                 if(names.contains(path))throw StateError('图片资源名称与原文件冲突');
                 assetBytes+=bytes.length;
@@ -203,14 +205,16 @@ class IncrementalReviewEpub {
               final r=Review.fromJson(jsonDecode(utf8.decode(base64Decode(encoded))) as Map<String,dynamic>);
               if(r.bookId!=book.bookId||(r.chapterId??'')!=chapterId||
                 (chapterId.isEmpty?r.type!=ReviewType.book:r.type!=ReviewType.paragraph||r.anchor==null)||
-                old.containsKey(_identity(r)))throw StateError('原评论身份异常或重复');
+                old.containsKey(_identity(r))) {
+                throw StateError('原评论身份异常或重复');
+              }
               old[_identity(r)]=sha256.convert(utf8.encode(jsonEncode(r.toJson()))).toString();
             }
             if(oldCount>maxChapterRows)throw StateError('单章原评论数量超限');
             var serial=0;
             String fresh(String prefix){
               String id;
-              do{id='rc17-$prefix-'+(++serial).toString();}while(!ids.add(id));
+              do{id='rc17-$prefix-${++serial}';}while(!ids.add(id));
               return id;
             }
             final ps=paragraphs??const <XmlElement>[];
@@ -319,7 +323,7 @@ class IncrementalReviewEpub {
             check();
             final index=chapterPaths[entry.name];
             if(index!=null){
-              onProgress?.call('校验及合并第 '+(index+1).toString()+'/'+book.catalog.length.toString()+' 章');
+              onProgress?.call('校验及合并第 ${index+1}/${book.catalog.length} 章');
               final bytes=await zip.bytes(entry,limit:maxChapterXml);
               final doc=XmlDocument.parse(utf8.decode(bytes));
               final section=doc.descendants.whereType<XmlElement>().firstWhere((e)=>e.name.local=='section'&&_css(e,'chapter'));

@@ -267,7 +267,7 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
             'rc17Duplicates':report.duplicates,'rc17Unlocated':report.unlocated,'rc17Outside':report.outside,'rc17Conflicts':report.conflicts};
           // Collector chapter metrics refer only to the requested range.
           metrics.remove('paragraphCoverageV1');
-          metrics['rc17ScopeCoverage']=notifier.readMetrics?.call()?['paragraphCoverageV1'];
+          metrics['rc17ScopeCoverage']=notifier.readMetrics?.call()['paragraphCoverageV1'];
           await DownloadHistory.update(id,{...record,'metrics':metrics,'status':'部分完成','completedChapters':total,
             'progress':1.0,'bytes':report.bytes,'outputModified':await DownloadHistory.outputModified(target),
             'finishedAt':DateTime.now().toUtc().toIso8601String(),'reviewFinalized':false});

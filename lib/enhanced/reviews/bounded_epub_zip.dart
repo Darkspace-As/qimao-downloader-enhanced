@@ -50,7 +50,9 @@ class BoundedEpubZip {
         if(_u32(tail,i)==0x06054b50 && i+22+_u16(tail,i+20)==tailSize){end=i;break;}
       }
       if(end<0 || _u16(tail,end+4)!=0 || _u16(tail,end+6)!=0 ||
-          _u16(tail,end+8)!=_u16(tail,end+10)) throw const FormatException('Unsupported ZIP directory');
+          _u16(tail,end+8)!=_u16(tail,end+10)) {
+        throw const FormatException('Unsupported ZIP directory');
+      }
       final count=_u16(tail,end+10),size=_u32(tail,end+12),offset=_u32(tail,end+16);
       if(count==0 || count==65535 || size>maxDirectoryBytes || offset+size!=length-tailSize+end) {
         throw const FormatException('ZIP64, oversized or malformed directory');
@@ -76,7 +78,9 @@ class BoundedEpubZip {
         pos+=46+n+extra+comment;
       }
       if(pos!=size || entries.first.name!='mimetype' || entries.first.method!=0 ||
-          entries.first.offset!=0 || entries.first.size!=20) throw const FormatException('EPUB mimetype or directory');
+          entries.first.offset!=0 || entries.first.size!=20) {
+        throw const FormatException('EPUB mimetype or directory');
+      }
       return BoundedEpubZip._(file,List.unmodifiable(entries),offset);
     } finally {await f.close();}
   }
@@ -119,7 +123,7 @@ class BoundedEpubZip {
   }
   Future<void> verify() async {
     for(final e in entries){await read(e).drain<void>();}
-    if(utf8.decode(await bytes(require('mimetype'))!='application/epub+zip') {
+    if(utf8.decode(await bytes(require('mimetype')))!='application/epub+zip') {
       throw const FormatException('Invalid EPUB mimetype');
     }
   }
