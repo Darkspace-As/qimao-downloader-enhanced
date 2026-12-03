@@ -6,6 +6,7 @@ import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/enhanced/download/qimao_review_collector.dart';
 import 'package:swiftcat_downloader/enhanced/download/qimao_review_data.dart';
 import 'package:swiftcat_downloader/enhanced/download/review_checkpoint.dart';
+import 'package:swiftcat_downloader/enhanced/download/paragraph_coverage.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 
 const hash = '0123456789abcdef0123456789abcdef';
@@ -39,6 +40,47 @@ Map<String, dynamic> paragraphPage(String? cursor) => {
 const options = DownloadEpubOptions(authorizedOnlineReviews: true,
   bookReviewLimit: 2, paragraphReviewLimit: 2, allowWithoutReviews: true);
 void main() {
+  test('coverage report distinguishes unknown, failed, ambiguous, empty and target-met chapters', () {
+    final report = ParagraphCoverage.parse('NCPPUUEA', expectedChapters: 8)!;
+    expect(report.count('N'), 1);
+    expect(report.count('U'), 2);
+    expect(report.suggestedRange(max: 3), (3, 5));
+    expect(report.ranges.length, 6);
+    expect(report.complete, isFalse);
+    expect(ParagraphCoverage.parse('NC')!.complete, isTrue);
+    expect(ParagraphCoverage.parse('EA')!.suggestedRange(), isNull);
+    expect(ParagraphCoverage.parse('N?', expectedChapters: 2), isNull);
+    expect(ParagraphCoverage.parse('NC', expectedChapters: 3), isNull);
+  });
+
+  test('scarce budget reserves a request for the next chapter and reports incomplete scope', () async {
+    final many = book.copyWith(catalog: [
+      BookChapter(id: 'c1', title: '第一章', sort: 1, contentMd5: hash),
+      BookChapter(id: 'c2', title: '第二章', sort: 2, contentMd5: hash),
+    ]);
+    final events = <Map<String, Object?>>[];
+    final calls = <String>[];
+    final collector = QimaoReviewCollector(maxRequests: 5, minimumInterval: Duration.zero,
+      onMetrics: events.add,
+      bookPage: (_, _, _) async => {'data': {'list': [{'comment_id': 'b', 'content': '原创书评'}],
+        'evaluates_info': {'eval_comment_count': 1}}},
+      bubbles: (_, chapter, _) async => {'data': {'chapters': [{'chapter_id': chapter,
+        'bubbles': [{'p': pid('原创正文'), 'c': chapter == 'c1' ? 2 : 1}]}]}},
+      paragraphPage: (_, chapter, _, cursor, _) async {
+        calls.add(chapter);
+        return {'data': {'comment_list': [{'comment_id': '$chapter-1', 'content': '原创评论'}],
+          if (chapter == 'c1') 'next_id': 'more'}};
+      });
+    final result = await collector.collect(many, {'c1': '原创正文', 'c2': '原创正文'},
+      const DownloadEpubOptions(authorizedOnlineReviews: true, bookReviewLimit: 1, paragraphReviewLimit: 2), null);
+    expect(calls, ['c1', 'c2']);
+    expect(result.paragraphComplete, isFalse);
+    expect(events.last['paragraphCoverageV1'], 'PC');
+    expect(events.last['matchedSourceRows'], 3);
+    expect(events.last['matchedTargetRows'], 3);
+    expect(events.last['matchedCollectedRows'], 2);
+  });
+
   test('within one chapter prioritize the paragraph with more obtainable reviews', () async {
     final calls = <String>[];
     final collector = QimaoReviewCollector(maxRequests: 3, minimumInterval: Duration.zero,

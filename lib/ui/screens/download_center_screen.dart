@@ -14,6 +14,7 @@ import '../../enhanced/download/epub_source_snapshot.dart';
 import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/download/download_paths.dart';
+import '../../enhanced/download/paragraph_coverage.dart';
 
 class DownloadCenterScreen extends ConsumerStatefulWidget {
   const DownloadCenterScreen({super.key});
@@ -122,14 +123,15 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     } catch (e) { _notify('打开失败：$e'); }
   }
 
-  Future<(int, int)?> _chooseSupplementRange(int total) async {
-    var first = 1, last = total < 100 ? total : 100;
+  Future<(int, int)?> _chooseSupplementRange(int total, {(int, int)? suggested}) async {
+    var first = suggested?.$1 ?? 1, last = suggested?.$2 ?? (total < 100 ? total : 100);
     String? error;
     return showDialog<(int, int)>(context: context, builder: (dialogContext) =>
       StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
         title: const Text('按章节范围补评并另存'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('共 $total 章。选择连续范围，建议每次 20–100 章；不覆盖原 EPUB。'),
+          Text('共 $total 章。选择连续范围，每个副本最多 100 章；不覆盖原 EPUB。'),
+          if (suggested != null) const Text('已根据该次报告预填未完成范围；这是单独章节副本，不会合并进原 EPUB。'),
           TextFormField(initialValue: '$first', keyboardType: TextInputType.number,
             decoration: const InputDecoration(labelText: '起始章节（序号）'),
             onChanged: (v) => first = int.tryParse(v) ?? 0),
@@ -151,9 +153,9 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       )));
   }
 
-  Future<void> _supplement(String id, {bool range = false}) async {
+  Future<void> _supplement(String id, {bool range = false, ParagraphCoverage? coverage}) async {
     if (_busy || ref.read(downloadProvider).isDownloading) return;
-    if (!await _confirm('补充书评与段评？', '仅处理有权使用的本地书籍。沿用原排版与当前评论数量设置，保存新的 EPUB 副本，不覆盖原文件。')) return;
+    if (!await _confirm('补充书评与段评？', '仅处理有权使用的本地书籍。沿用原排版与当前评论数量设置，保存新的 EPUB 副本，不覆盖原文件。临时评论断点可能已过期；更换排序或收录上限后也可能重新采集。请保留原文件，副本不保证包含原有全部评论。')) return;
     if (!mounted || _busy || ref.read(downloadProvider).isDownloading) return;
     setState(() => _busy = true);
     try {
@@ -165,7 +167,9 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       var rangeLabel = '';
       if (range) {
         if (!mounted) return;
-        final selection = await _chooseSupplementRange(reader.book.catalog.length);
+        final total = reader.book.catalog.length;
+        final suggested = coverage?.states.length == total ? coverage!.suggestedRange() : null;
+        final selection = await _chooseSupplementRange(total, suggested: suggested);
         if (selection == null || !mounted) return;
         first = selection.$1;
         last = selection.$2;
@@ -208,6 +212,27 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     finally { if(mounted)setState(()=>_busy=false); }
   }
 
+  Future<void> _showCoverage(ParagraphCoverage coverage, Map<dynamic, dynamic> metrics) async {
+    await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('段评收录报告'),
+      content: SizedBox(width: 440, child: ListView(shrinkWrap: true, children: [
+        const Text('以本次任务的章节顺序为准，达到目标不等于收录来源所有评论。'),
+        const SizedBox(height: 8),
+        for (final entry in ParagraphCoverage.labels.entries)
+          Text('${entry.value}：${coverage.count(entry.key)} 章'),
+        const Divider(),
+        Text('已匹配来源段评：${metrics['matchedSourceRows'] ?? '未知'} 条（仅已匹配段落）'),
+        Text('这些段落的收录目标：${metrics['matchedTargetRows'] ?? '未知'} 条'),
+        Text('实际 EPUB 写入段评：${metrics['writtenParagraph'] ?? '未知'} 条'),
+        const Divider(),
+        for (final span in coverage.ranges.take(100))
+          Text('第 ${span.first}${span.first == span.last ? '' : '–${span.last}'} 章 · ${ParagraphCoverage.labels[span.state]}'),
+        if (coverage.ranges.length > 100) const Text('仅显示前 100 个连续范围；上方统计包含全部章节。'),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('关闭'))],
+    ));
+  }
+
   Widget _historyCard(Map<String, dynamic> record, bool active) {
     final id = record['recordId'];
     final exists = record['existingPath'] != null;
@@ -216,6 +241,10 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     final fileKind = ['epub', 'singleTxt'].contains(record['format']);
     final finalized = record['reviewFinalized'] == true;
     final bookId = record['bookId'];
+    final metrics = record['metrics'];
+    final requested = record['requestedChapters'];
+    final coverage = metrics is Map && requested is int
+      ? ParagraphCoverage.parse(metrics['paragraphCoverageV1'], expectedChapters: requested) : null;
     final details = [
       record['format']?.toString().toUpperCase() ?? '',
       if (record['requestedChapters'] != null) '${record['completedChapters'] ?? '?'} / ${record['requestedChapters']} 章',
@@ -234,6 +263,10 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         Text('$status · ${fileKind ? exists ? "文件存在" : "文件缺失或未校验" : "不支持目录文件操作"}'),
         if (details.isNotEmpty) Text(details, style: Theme.of(context).textTheme.bodySmall),
         if (record['metrics'] case final Map values) Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
+        if (coverage != null && metrics is Map) ...[
+          Text('段评目标完成 ${coverage.count('C') + coverage.count('N')} / ${coverage.states.length} 章'),
+          TextButton(onPressed: () => _showCoverage(coverage, metrics), child: const Text('查看段评收录报告')),
+        ],
         if (finalized) const Text('评论临时数据已清理'),
         if (id is String && exists && record['format'] == 'epub' && status == '部分完成' && !finalized && !_selecting)
           TextButton.icon(onPressed: manageable ? () => _supplement(id) : null,
@@ -245,7 +278,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           if (action == 'open') { await _open(id); }
           if (action == 'export') { await _export(id); }
           if (action == 'supplement') { await _supplement(id); }
-          if (action == 'supplementRange') { await _supplement(id, range: true); }
+          if (action == 'supplementRange') { await _supplement(id, range: true, coverage: coverage); }
           if (action == 'finishReview' && bookId is String) { await _finishPartial(id, bookId); }
           if (action == 'record') { await _remove([id], fileOnly: false); }
           if (action == 'file') { await _remove([id], fileOnly: true); }
@@ -256,7 +289,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           PopupMenuItem(value: 'open', enabled: exists, child: const Text('打开文件')),
           PopupMenuItem(value: 'export', enabled: exists, child: const Text('另存 / 再次导出文件')),
           if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'supplement', enabled: manageable && exists, child: const Text('补充评论 / 继续采集')),
-          if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'supplementRange', enabled: manageable && exists, child: const Text('按章节范围补评并另存')),
+          if (record['format'] == 'epub' && !finalized) PopupMenuItem(value: 'supplementRange', enabled: manageable && exists, child: Text(coverage?.suggestedRange() != null ? '按未完成范围补评并另存' : '按章节范围补评并另存')),
           if (record['format'] == 'epub' && !finalized && bookId is String) PopupMenuItem(value: 'finishReview', enabled: manageable && exists, child: const Text('结束补评并清理临时数据')),
           const PopupMenuItem(value: 'check', child: Text('检查文件是否存在')),
           const PopupMenuDivider(),
@@ -365,6 +398,7 @@ class _TaskMetrics extends StatelessWidget {
       row('已采集有效段评的章节', '${value('coveredChapters')} / ${value('totalChapters')} 章'),
       row('完成本次段评范围的章节', '${value('fullyCoveredChapters')} / ${value('totalChapters')} 章'),
       row('已完成段落 / 已发现', '${value('completedParagraphScopes')} / ${value('discoveredParagraphScopes')}'),
+      if (metrics['matchedSourceRows'] != null) row('已匹配段评来源数 / 本次目标', '${value('matchedSourceRows')} / ${value('matchedTargetRows')} 条'),
     ],
     row('实际 EPUB 写入', '书评 ${value('writtenBook')} · 段评 ${value('writtenParagraph')}'),
     if (metrics['bookEnabled'] == true && metrics['bookComplete'] != null) row('书评完整性', metrics['bookCompletion'] == 'target' ? '达到收录上限' : metrics['bookCompletion'] == 'source' ? '来源可用范围已收录' : metrics['bookComplete'] == true ? '达到来源可用范围' : '部分收录'),
