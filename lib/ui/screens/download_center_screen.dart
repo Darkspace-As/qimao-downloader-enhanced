@@ -16,6 +16,7 @@ import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/download/download_paths.dart';
 import '../../enhanced/download/paragraph_coverage.dart';
 import '../../enhanced/download/paragraph_collection_plan.dart';
+import '../../enhanced/download/continuous_review_workspace.dart';
 import 'paragraph_management_screen.dart';
 import 'long_review_archive_screen_stub.dart' if (dart.library.io) 'long_review_archive_screen.dart';
 
@@ -78,6 +79,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     final errors = <String>[];
     for (final id in ids) {
       try {
+        if (!fileOnly) await ContinuousReviewWorkspace.discard(id);
         if (both) { await DownloadHistory.deleteOutputAndRecord(id); }
         else if (fileOnly) { await DownloadHistory.deleteOutput(id); }
         else { await DownloadHistory.removeRecord(id); }
@@ -420,6 +422,16 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     if(mounted)_refresh();
   }
 
+  Future<void> _resumeContinuous(Map<String,dynamic> record,bool exportOnly) async {
+    if(_busy||ref.read(downloadProvider).isDownloading)return;
+    if(!await _confirm(exportOnly?'结束采集并导出？':'继续原任务？',exportOnly?'仅使用已保存的评论与正文，导出一个最终 EPUB 并清理临时资料。未取得的评论不会被标记完整。':'在原任务剩余授权额度内顺序采集，不新建文件或任务。'))return;
+    if(!mounted||ref.read(downloadProvider).isDownloading)return;
+    setState(()=>_busy=true);
+    try{await ref.read(downloadProvider.notifier).resumeContinuous(record,exportOnly:exportOnly);}
+    catch(e){_notify('操作失败：$e');}
+    finally{if(mounted){setState(()=>_busy=false);_refresh();}}
+  }
+
   Widget _historyCard(Map<String, dynamic> record, bool active) {
     final id = record['recordId'];
     final exists = record['existingPath'] != null;
@@ -427,6 +439,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     final manageable = id is String && !active && !_busy;
     final fileKind = ['epub', 'singleTxt'].contains(record['format']);
     final finalized = record['reviewFinalized'] == true;
+    final pendingContinuous=record['rc19Continuous']==true&&!exists&&!finalized;
     final large=record['rc17Incremental']==true;
     final bookId = record['bookId'];
     final metrics = record['metrics'];
@@ -448,7 +461,12 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         : Icon(exists ? Icons.description_outlined : Icons.history, color: Theme.of(context).colorScheme.primary),
       title: Text(record['title']?.toString() ?? '未命名', maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('$status · ${fileKind ? exists ? "文件存在" : "文件缺失或未校验" : "不支持目录文件操作"}'),
+        Text(pendingContinuous ? '$status · 尚未导出最终 EPUB' : '$status · ${fileKind ? exists ? "文件存在" : "文件缺失或未校验" : "不支持目录文件操作"}'),
+        if(pendingContinuous && !_selecting) ...[
+          TextButton.icon(onPressed:manageable?()=>_resumeContinuous(record,false):null,icon:const Icon(Icons.play_arrow),label:const Text('继续同一采集任务')),
+          TextButton.icon(onPressed:manageable?()=>_resumeContinuous(record,true):null,icon:const Icon(Icons.file_download_outlined),label:const Text('立即导出最终 EPUB')),
+          const Text('不生成中间文件；中断资料保留24小时。'),
+        ],
         if (details.isNotEmpty) Text(details, style: Theme.of(context).textTheme.bodySmall),
         if (record['metrics'] case final Map values) Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
         if (coverage == null && metrics is Map && metrics['writtenParagraphChapters'] is int)
@@ -604,6 +622,11 @@ class _TaskMetrics extends StatelessWidget {
       row('完成本次段评范围的章节', '${value('fullyCoveredChapters')} / ${value('totalChapters')} 章'),
       row('已完成段落 / 已发现', '${value('completedParagraphScopes')} / ${value('discoveredParagraphScopes')}'),
       if (metrics['matchedSourceRows'] != null) row('已匹配段评来源数 / 本次目标', '${value('matchedSourceRows')} / ${value('matchedTargetRows')} 条'),
+    ],
+    if(metrics['rc19Continuous']==true) ...[
+      row('连续任务总额度','${value('rc19Used')} / ${value('rc19Limit')} 次'),
+      row('已持久化评论', '${value('rc19StoredRows')} 条'),
+      if(metrics['rc19Exported']!=true) const Text('最终导出前不生成 EPUB；暂停后从原任务恢复。'),
     ],
     row('实际 EPUB 写入', '书评 ${value('writtenBook')} · 段评 ${value('writtenParagraph')}'),
     if (metrics['bookEnabled'] == true && metrics['bookComplete'] != null) row('书评完整性', metrics['bookCompletion'] == 'target' ? '达到收录上限' : metrics['bookCompletion'] == 'source' ? '来源可用范围已收录' : metrics['bookComplete'] == true ? '达到来源可用范围' : '部分收录'),

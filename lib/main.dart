@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'enhanced/download/review_diagnostics.dart';
 import 'enhanced/download/review_checkpoint.dart';
 import 'enhanced/download/epub_source_snapshot.dart';
+import 'enhanced/download/continuous_review_workspace.dart';
 
 import 'ui/screens/home_screen.dart';
 import 'providers/theme_provider.dart';
@@ -24,6 +25,7 @@ Future<void> main() async {
       ReviewCheckpoint.configureDirectory(path);
       EpubSourceSnapshot.configureDirectory(path);
       await EpubSourceSnapshot.purgeAbandonedStaging();
+      await ContinuousReviewWorkspace.purgeExpired();
     }
     catch (_) { /* Fall back to in-memory diagnostics if storage is unavailable. */ }
   }

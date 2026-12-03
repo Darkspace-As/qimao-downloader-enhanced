@@ -15,6 +15,8 @@ import '../enhanced/download/qimao_review_client.dart';
 import '../enhanced/download/qimao_review_collector.dart';
 import '../enhanced/download/epub_source_snapshot.dart';
 import '../enhanced/download/paragraph_coverage.dart';
+import '../enhanced/download/paragraph_collection_plan.dart';
+import '../enhanced/download/continuous_review_workspace.dart';
 
 // API Client 的单例 Provider
 final apiClientProvider = Provider((ref) => ApiClient());
@@ -218,6 +220,39 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     }
   }
 
+  Future<void> resumeContinuous(Map<String,dynamic> record,{required bool exportOnly}) async {
+    if (state.isDownloading) return;
+    final id=record['recordId'],path=record['path'];
+    if(id is! String || path is! String || record['rc19Continuous']!=true) throw StateError('任务记录无效');
+    state=DownloadState(isDownloading:true,status:'正在恢复原任务');
+    final warnings=<String>[];
+    var done=false;
+    var message='暂停待导出';
+    try {
+      final workspace=await ContinuousReviewWorkspace.open(id);
+      final snapshot=await workspace.snapshot();
+      if(snapshot.book.bookId!=record['bookId']) throw StateError('任务书籍身份不一致');
+      _reset(snapshot.book,snapshot.options,true);
+      await IosBookTransfer.begin();
+      await _downloader.resumeContinuous(id,path,(s)=>state=state.copyWith(status:s),warnings.addAll,exportOnly:exportOnly);
+      done=true;
+      message=warnings.isEmpty?'下载成功！':'已生成部分收录版：${warnings.join('；')}';
+      state=state.copyWith(progress:1,status:message);
+    } on ContinuousReviewPending catch(e){message=e.reason;state=state.copyWith(status:message);}
+    catch(e){message='恢复未完成：$e';state=state.copyWith(status:message);}
+    finally{
+      try {
+        await DownloadHistory.update(id,{...record,'status':done?(warnings.isEmpty?'完成':'部分完成'):'暂停待导出',
+          'message':message,'progress':done?1.0:state.progress,'metrics':readMetrics?.call(),
+          if(done) 'completedChapters':record['requestedChapters'],
+          if(done) 'reviewFinalized':true,
+          if(done) 'bytes':await DownloadHistory.outputBytes(path),
+          if(done) 'outputModified':await DownloadHistory.outputModified(path),
+          if(done) 'finishedAt':DateTime.now().toUtc().toIso8601String(),});
+      } finally {try{await IosBookTransfer.end();}finally{state=state.copyWith(isDownloading:false);}}
+    }
+  }
+
   Future<void> startDownload({
     required Book book,
     required DownloadFormat format,
@@ -231,7 +266,11 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     _reset(book, epubOptions, format == DownloadFormat.epub);
 
     final warnings = <String>[];
+    final continuous = !kIsWeb && format == DownloadFormat.epub && epubOptions.paragraphReviews &&
+      epubOptions.authorizedOnlineReviews && epubOptions.continuousRequests > 0;
+    var pending = false;
     final record = <String, dynamic>{
+      if (continuous) 'rc19Continuous':true,
       'title': book.title, 'author': book.author, 'bookId': book.bookId, 'format': format.name,
       'requestedChapters': book.catalog.length, 'path': savePath,
       'startedAt': DateTime.now().toUtc().toIso8601String(),
@@ -294,11 +333,15 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
           epubOptions: epubOptions,
           onEpubWarnings: warnings.addAll,
           savePath: savePath,
+          continuousTaskId: continuous ? historyId : null,
           onStatusUpdate: (status) => state = state.copyWith(status: status),
           onProgressUpdate: progressChanged,
         );
         state = state.copyWith(status: warnings.isEmpty ? '下载成功！' : '已生成（部分内容不可用）：${warnings.join('；')}');
       }
+    } on ContinuousReviewPending catch (e) {
+      pending = true;
+      state = state.copyWith(status:e.reason);
     } catch (e) {
       state = state.copyWith(status: '错误: ${e.toString()}');
     } finally {
@@ -307,7 +350,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
         try {
           final done = state.progress >= 1 && !state.status.startsWith('错误:');
           record.addAll({
-            'status': done ? (warnings.isEmpty ? '完成' : '部分完成') : '失败',
+            'status': pending ? '暂停待导出' : done ? (warnings.isEmpty ? '完成' : '部分完成') : '失败',
             'message': state.status, 'progress': state.progress, 'metrics': readMetrics?.call(),
             'finishedAt': DateTime.now().toUtc().toIso8601String(),
             if (done && format == DownloadFormat.epub) 'completedChapters': book.catalog.length,
@@ -340,6 +383,7 @@ final qimaoReviewSessionsProvider = StateProvider<Map<String, QimaoReviewSession
 // Native consent is stored separately from EPUB defaults, and can be revoked.
 final reviewConsentProvider = FutureProvider<bool>((ref) => DownloadSettings.loadReviewConsent());
 final autoReviewStatusProvider = StateProvider<Map<String, String>>((ref) => const {});
+final verifiedPreviewProvider=StateProvider<Map<String,(DateTime,ReviewSort,QimaoBookReviews)>>((ref)=>const {});
 final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provider<Future<void> Function(Book)>((ref) {
   final fetched = <String, DateTime>{};
   Future<void>? active;
@@ -390,6 +434,11 @@ final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provi
       final entries = Map<String, QimaoReviewSession>.of(provider.state);
       entries[id] = (entries[id] ?? const QimaoReviewSession()).withBook(data);
       provider.state = entries;
+      final preview=ref.read(verifiedPreviewProvider.notifier);
+      final verified=Map<String,(DateTime,ReviewSort,QimaoBookReviews)>.of(preview.state)..remove(id);
+      if(warning==null) verified[id]=(DateTime.now(),defaults.sort,data);
+      if(verified.length>32) verified.remove(verified.keys.first);
+      preview.state=verified;
       fetched.remove(id);
       fetched[id] = DateTime.now();
       if (fetched.length > 32) fetched.remove(fetched.keys.first);
@@ -426,6 +475,8 @@ final finishReviewExportProvider = Provider<Future<void> Function(String)>((ref)
   return (id) async {
     try { await ref.read(qimaoCollectorProvider).finishBook(id); }
     finally {
+    final previews=ref.read(verifiedPreviewProvider.notifier);
+    previews.state=Map.of(previews.state)..remove(id);
     final sessions=ref.read(qimaoReviewSessionsProvider.notifier);
     sessions.state=Map.of(sessions.state)..remove(id);
     final tasks=ref.read(qimaoTaskReviewsProvider.notifier);
@@ -444,6 +495,39 @@ final downloadProvider =
   return DownloadNotifier(BookDownloader(apiClient,
     onFinalReviewExport: ref.read(finishReviewExportProvider),
     onMetrics: (values) { final n = ref.read(downloadMetricsProvider.notifier); n.state = {...n.state, ...values}; },
+    continuousSource: (workspace,snapshot,status) async {
+      if(!await DownloadSettings.loadReviewConsent()) throw const ContinuousReviewPending('评论授权未开启，任务已保留');
+      final book=snapshot.book, original=snapshot.options;
+      var bookDone=workspace.bookComplete;
+      var evaluation=workspace.evaluation;
+      final preview=ref.read(verifiedPreviewProvider)[book.bookId];
+      if(!bookDone && preview!=null && preview.$2==original.sort && DateTime.now().difference(preview.$1)<const Duration(minutes:10) &&
+          (preview.$3.reviews.length>=original.bookReviewLimit || preview.$3.sourceExhausted)) {
+        await workspace.persist(QimaoReviewImport.selectBookEvaluations(preview.$3.reviews,limit:original.bookReviewLimit));
+        evaluation={...evaluation,...preview.$3.evaluation.fields};
+        bookDone=true;
+      }
+      final old=await workspace.rows();
+      final prior=ParagraphCoverage.parse(workspace.coverage,expectedChapters:book.catalog.length);
+      final options=DownloadEpubOptions.fromJson({...original.toJson(),'bookReviews':original.bookReviews&&!bookDone},
+        authorizedOnlineReviews:true,allowWithoutReviews:true,
+        collectionPlan:ParagraphCollectionPlan(prior:prior,preserved:old));
+      final collector=ref.read(qimaoCollectorProvider);
+      final result=await collector.collect(book,snapshot.chapters,options,status,
+        taskRequestLimit:workspace.remaining,taskTimeBudget:Duration(minutes:workspace.limit==100?3:workspace.limit==500?15:30),
+        beforeNetwork:workspace.reserve,persistRows:workspace.persist);
+      await workspace.persist(result.reviews);
+      final metrics=Map<String,Object?>.of(ref.read(downloadMetricsProvider));
+      final merged=DownloadReviewData(reviews:result.reviews,bookComplete:bookDone||result.bookComplete,
+        paragraphComplete:result.paragraphComplete,paragraphSourceCounts:result.paragraphSourceCounts,
+        evaluationFields:{...evaluation,...result.evaluationFields},sourceWarnings:result.sourceWarnings);
+      await workspace.saveReport(merged,metrics,bookDone:merged.bookComplete,stopped:metrics['rc19HardStop']==true&&metrics['paused']!=true);
+      final all=await workspace.rows();
+      final m=ref.read(downloadMetricsProvider.notifier);
+      m.state={...m.state,'rc19Continuous':true,'rc19Used':workspace.used,'rc19Limit':workspace.limit,
+        'bookCollected':all.where((r)=>r.chapterId==null).length,'paragraphCollected':all.where((r)=>r.chapterId!=null).length,
+        'bookComplete':merged.bookComplete,'rc19StoredRows':all.length};
+    },
     contextReviewSource: (book, chapters, options, status) async {
       final source = ref.read(downloadReviewSourceProvider);
       if (source != null && options.wantsReviews) return source(book, options);

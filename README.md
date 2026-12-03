@@ -308,3 +308,7 @@ RC18 发行门禁包括静态分析、全套 Flutter/Python 回归、4000章、�
 [发行版](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases) · [文档](docs/README.md) · [问题反馈](https://github.com/Darkspace-As/qimao-downloader-enhanced/issues)
 
 </div>
+
+### RC19 连续评论采集候选
+
+内容收录设置增加原生端自动连续采集选项；一次下载只建立一个任务，正文快照及临时 SQLite 在最终 EPUB 之前保存。选择本任务100/500/1000次总额度，顺序处理、500ms间隔、来源拒绝即停，不自动重置额度。暂停/预算耗尽后可在原任务恢复剩余额度或主动导出；临时任务最长24小时。普通输出仍受10,000条及64MiB正文读取边界，超长书大容量流式接入待完成。RC19 未完成真机验收，RC18 为当前发行基线。

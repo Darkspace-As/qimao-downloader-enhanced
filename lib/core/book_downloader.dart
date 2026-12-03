@@ -19,6 +19,7 @@ import '../models/book.dart';
 import '../enhanced/download/download_epub.dart';
 import '../enhanced/download/epub_source_snapshot.dart';
 import '../enhanced/download/epub_review_recovery.dart';
+import '../enhanced/download/continuous_review_workspace.dart';
 import '../enhanced/reviews/review.dart';
 
 enum DownloadFormat { singleTxt, chapterTxt, epub }
@@ -32,7 +33,8 @@ class BookDownloader {
   final Map<String, String> Function(Book book)? evaluationSource;
   final void Function(Map<String, Object?>)? onMetrics;
   final Future<void> Function(String bookId)? onFinalReviewExport;
-  BookDownloader(this._apiClient, {this.reviewSource, this.evaluationSource, this.contextReviewSource, this.onMetrics, this.onFinalReviewExport});
+  final Future<void> Function(ContinuousReviewWorkspace,EpubSourceSnapshot,void Function(String))? continuousSource;
+  BookDownloader(this._apiClient, {this.reviewSource, this.evaluationSource, this.contextReviewSource, this.onMetrics, this.onFinalReviewExport, this.continuousSource});
 
   Future<String?> _finishReviewExport(Book book, DownloadEpubOptions options) async {
     if (!options.wantsReviews && !options.authorizedOnlineReviews) return null;
@@ -134,6 +136,7 @@ class BookDownloader {
     required Function(double) onProgressUpdate,
     DownloadEpubOptions epubOptions = const DownloadEpubOptions(bookReviews: false, paragraphReviews: false),
     void Function(List<String>)? onEpubWarnings,
+    String? continuousTaskId,
   }) async {
     // --- 新增: 如果在Web环境调用了此方法，则抛出异常 ---
     if (kIsWeb) {
@@ -233,7 +236,7 @@ class BookDownloader {
           await _generateSingleTxt(book, decryptedChapters, savePath);
           break;
         case DownloadFormat.epub:
-          await _generateEpub(book, decryptedChapters, savePath, epubOptions, onStatusUpdate, onEpubWarnings);
+          await _generateEpub(book, decryptedChapters, savePath, epubOptions, onStatusUpdate, onEpubWarnings, continuousTaskId: continuousTaskId);
           break;
         case DownloadFormat.chapterTxt:
           await _generateChapterTxts(book, decryptedChapters, savePath);
@@ -336,8 +339,13 @@ class BookDownloader {
 
   Future<void> _generateEpub(Book book, Map<String, String> chapters,
       String path, DownloadEpubOptions options, void Function(String) status,
-      void Function(List<String>)? onWarnings) async {
+      void Function(List<String>)? onWarnings, {String? continuousTaskId}) async {
     final cover = options.needsCover && book.imgUrl.isNotEmpty ? await _downloadImageForWeb(book.imgUrl) : null;
+    if (continuousTaskId != null && options.continuousRequests > 0 && options.authorizedOnlineReviews && options.paragraphReviews && continuousSource != null) {
+      final workspace = await ContinuousReviewWorkspace.create(continuousTaskId,EpubSourceSnapshot(book,chapters,options,cover));
+      await _runContinuous(workspace,path,status,onWarnings,exportOnly:false);
+      return;
+    }
     final result = await prepareDownloadEpub(book, chapters, options: options,
       source: reviewSource, contextSource: contextReviewSource, cover: cover, onStatus: status,
       evaluationFields: evaluationSource?.call(book) ?? const {});
@@ -354,6 +362,40 @@ class BookDownloader {
         await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(book, chapters, options, cover));
       } catch (_) { onWarnings?.call(['正文已保存，但补评快照不可用']); }
     }
+  }
+
+  Future<void> resumeContinuous(String id,String path,void Function(String) status,void Function(List<String>)? warnings,{required bool exportOnly}) async {
+    final workspace=await ContinuousReviewWorkspace.open(id);
+    await _runContinuous(workspace,path,status,warnings,exportOnly:exportOnly);
+  }
+
+  Future<void> _runContinuous(ContinuousReviewWorkspace workspace,String path,void Function(String) status,
+      void Function(List<String>)? warnings,{required bool exportOnly}) async {
+    final snapshot=await workspace.snapshot();
+    onMetrics?.call({'rc19Continuous':true,'bodyPhase':'verified','bodyChapters':snapshot.book.catalog.length,
+      'totalChapters':snapshot.book.catalog.length,'rc19Used':workspace.used,'rc19Limit':workspace.limit});
+    if (!exportOnly && !(workspace.bookComplete && workspace.paragraphComplete)) {
+      if(workspace.sourceStopped || workspace.remaining<=0 || continuousSource==null) {
+        throw const ContinuousReviewPending('连续任务已停止或额度用尽，可直接导出已收集内容');
+      }
+      await continuousSource!(workspace,snapshot,status);
+    }
+    final data=await workspace.data();
+    if (!exportOnly && !(data.bookComplete && data.paragraphComplete)) {
+      throw const ContinuousReviewPending('已保存采集进度；可在同一任务继续或立即导出，未生成中间 EPUB');
+    }
+    status('正在统一生成最终 EPUB...');
+    final options=DownloadEpubOptions.fromJson(snapshot.options.toJson(),allowWithoutReviews:exportOnly || workspace.allowPartial);
+    final result=buildDownloadEpub(snapshot.book,snapshot.chapters,options:options,reviews:data,cover:snapshot.cover);
+    await _writeEpub(path,result.bytes);
+    onMetrics?.call({'writtenBook':result.bookReviewCount,'writtenParagraph':result.paragraphReviewCount,
+      'writtenParagraphChapters':result.paragraphChapterCount,'outputEpubSha256':sha256.convert(result.bytes).toString(),
+      'rc19Used':workspace.used,'rc19Limit':workspace.limit,'rc19Exported':true});
+    warnings?.call(result.warnings);
+    try {
+      await _finishReviewExport(snapshot.book,DownloadEpubOptions.fromJson(options.toJson(),authorizedOnlineReviews:true));
+      await ContinuousReviewWorkspace.discard(workspace.id);
+    } catch (_) {warnings?.call(['最终文件已保存，临时任务清理未完成']);}
   }
 
   Future<DownloadEpubResult> supplementEpub(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,

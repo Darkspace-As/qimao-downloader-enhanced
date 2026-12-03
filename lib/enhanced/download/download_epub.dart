@@ -31,6 +31,7 @@ class DownloadEpubOptions {
     this.bookReviewLimit = 20, this.paragraphReviewLimit = 3,
     this.sort = ReviewSort.hot,
     this.collectionPlan,
+    this.continuousRequests = 0,
     this.customTypography = const EpubConfiguration(paragraphSpacing: .6),
     this.markerColor = '#9a9a9a', this.markerScale = 1,
     this.customMarkerBase64, this.illustrations = true,
@@ -47,6 +48,8 @@ class DownloadEpubOptions {
   final int bookReviewLimit, paragraphReviewLimit;
   final ReviewSort sort;
   final ParagraphCollectionPlan? collectionPlan;
+  /// Explicit total task budget, not a per-batch reset. Zero keeps legacy mode.
+  final int continuousRequests;
   final EpubConfiguration customTypography;
   final String markerColor;
   final double markerScale;
@@ -58,6 +61,7 @@ class DownloadEpubOptions {
   bool get needsCover => cover || (titlePage.enabled && titlePage.showCover);
   List<int>? get customMarkerBytes => customMarkerBase64 == null ? null : base64Decode(customMarkerBase64!);
   void validate() {
+    if (!const [0,100,500,1000].contains(continuousRequests)) throw ArgumentError('连续采集总额度无效');
     if (chaptersPerVolume < 1 || chaptersPerVolume > 1000 ||
         charactersPerVolume < 1000 || charactersPerVolume > 5000000) {
       throw ArgumentError('自动分卷范围无效');
@@ -115,6 +119,7 @@ class DownloadEpubOptions {
     'cover': cover, 'commentImages': commentImages, 'illustrations': illustrations, 'preserveVolumes': preserveVolumes,
     'unvolumedMode': unvolumedMode.name, 'chaptersPerVolume': chaptersPerVolume, 'charactersPerVolume': charactersPerVolume,
     'bookReviewLimit': bookReviewLimit, 'paragraphReviewLimit': paragraphReviewLimit,
+    'continuousRequests': continuousRequests,
     'sort': sort.name, 'customTypography': customTypography.toJson(),
     'markerColor': markerColor, 'markerScale': markerScale,
     'customMarkerBase64': customMarkerBase64, 'titlePage': titlePage.toJson(),
@@ -142,7 +147,7 @@ class DownloadEpubOptions {
       customMarkerBase64: read<String?>('customMarkerBase64'),
       titlePage: EpubTitlePageOptions.fromJson(read<Map<String, dynamic>>('titlePage')),
       allowWithoutReviews: allowWithoutReviews, authorizedOnlineReviews: authorizedOnlineReviews,
-      collectionPlan: collectionPlan);
+      collectionPlan: collectionPlan, continuousRequests: read<int>('continuousRequests'));
     value.validate();
     return value;
   }

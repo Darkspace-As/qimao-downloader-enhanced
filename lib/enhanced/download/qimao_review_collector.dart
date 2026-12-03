@@ -142,16 +142,20 @@ class QimaoReviewCollector {
     ReviewCheckpoint.pageKey([chapter.id, chapter.contentMd5, text]);
 
   Future<DownloadReviewData> collect(Book book, Map<String, String> chapters, DownloadEpubOptions options,
-      void Function(String)? status) async {
+      void Function(String)? status, {int? taskRequestLimit, Duration? taskTimeBudget,
+        Future<void> Function()? beforeNetwork, Future<void> Function(List<Review>)? persistRows}) async {
+    if (taskRequestLimit != null && (taskRequestLimit < 1 || taskRequestLimit > 1000)) throw ArgumentError('任务额度无效');
     if (_active) throw StateError('已有评论收录任务');
     _active = true;
     _pauseRequested = false;
-    try { return await _collect(book, chapters, options, status); }
+    try { return await _collect(book, chapters, options, status, taskRequestLimit ?? maxRequests,
+      taskTimeBudget ?? timeBudget, beforeNetwork, persistRows); }
     finally { _active = false; _pauseRequested = false; }
   }
 
   Future<DownloadReviewData> _collect(Book book, Map<String, String> chapters, DownloadEpubOptions options,
-      void Function(String)? status) async {
+      void Function(String)? status, int requestLimit, Duration durationLimit,
+      Future<void> Function()? beforeNetwork, Future<void> Function(List<Review>)? persistRows) async {
     if (!options.authorizedOnlineReviews || (isAuthorized != null && !await isAuthorized!())) {
       return const DownloadReviewData();
     }
@@ -160,8 +164,8 @@ class QimaoReviewCollector {
     final scanOnly = plan?.scanOnly == true;
     final key = _key(book, chapters, options);
     final cached = _cache[key];
-    if (plan == null && cached != null && DateTime.now().difference(cached.$1) < cacheTtl) {
-      onMetrics?.call({...cached.$3, 'reviewPhase': 'cached', 'bookRequests': 0, 'bubbleRequests': 0, 'paragraphRequests': 0, 'bookCollected': cached.$2.reviews.where((r) => r.chapterId == null).length, 'paragraphCollected': cached.$2.reviews.where((r) => r.chapterId != null).length, 'requests': 0, 'requestLimit': maxRequests, 'bookComplete': cached.$2.bookComplete, 'paragraphComplete': cached.$2.paragraphComplete,
+    if (beforeNetwork == null && plan == null && cached != null && DateTime.now().difference(cached.$1) < cacheTtl) {
+      onMetrics?.call({...cached.$3, 'reviewPhase': 'cached', 'bookRequests': 0, 'bubbleRequests': 0, 'paragraphRequests': 0, 'bookCollected': cached.$2.reviews.where((r) => r.chapterId == null).length, 'paragraphCollected': cached.$2.reviews.where((r) => r.chapterId != null).length, 'requests': 0, 'requestLimit': requestLimit, 'bookComplete': cached.$2.bookComplete, 'paragraphComplete': cached.$2.paragraphComplete,
         'bookRatingsCollected': cached.$2.reviews.where((r) => r.isRatingOnly).length,
         'bookTextCollected': cached.$2.reviews.where((r) => r.chapterId == null && !r.isRatingOnly).length,
         'bookCompletion': !options.bookReviews ? 'disabled' : cached.$2.reviews.where((r) => r.chapterId == null).length >= options.bookReviewLimit ? 'target' : 'source',
@@ -193,7 +197,7 @@ class QimaoReviewCollector {
     String? scopeStopReason;
     String? stopReason;
     String? bookStopReason;
-    ReviewDiagnostics.record('collect.start', {'bookId': book.bookId, 'chapters': book.catalog.length, 'target': options.bookReviewLimit, 'paragraphLimit': options.paragraphReviewLimit, 'requestLimit': maxRequests});
+    ReviewDiagnostics.record('collect.start', {'bookId': book.bookId, 'chapters': book.catalog.length, 'target': options.bookReviewLimit, 'paragraphLimit': options.paragraphReviewLimit, 'requestLimit': requestLimit});
     var requests = 0;
     var textUnits = 0;
     var stopped = false;
@@ -216,7 +220,7 @@ class QimaoReviewCollector {
         'discoveredParagraphScopes': discoveredParagraphScopes, 'coveredChapters': coveredChapters.length,
         'fullyCoveredChapters': fullyCoveredChapters.length, 'bookRequests': bookRequests,
         'bubbleRequests': bubbleRequests, 'paragraphRequests': paragraphRequests, 'bookCompletion': bookCompletion,
-        'requests': requests, 'requestLimit': maxRequests, 'reusedPages': reusedPages,
+        'requests': requests, 'requestLimit': requestLimit, 'reusedPages': reusedPages,
         'unresolved': unresolvedCount, 'malformed': malformedCount,
         'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete,
         'bookRatingOnlyRows': bookRatingOnlyRows, 'bookRatingsCollected': bookRatingsWritten,
@@ -233,8 +237,8 @@ class QimaoReviewCollector {
       }
       if (_pauseRequested) { stopped = true; throw StateError('已暂停评论收录'); }
       if (stopped) throw StateError('评论收录已停止');
-      if (requests >= maxRequests || clock.elapsed >= timeBudget) {
-        stopReason = requests >= maxRequests ? '达到请求预算' : '达到时间预算';
+      if (requests >= requestLimit || clock.elapsed >= durationLimit) {
+        stopReason = requests >= requestLimit ? '达到请求预算' : '达到时间预算';
         throw _ReviewBudgetStop(stopReason!);
       }
       if (requests > 0) {
@@ -245,11 +249,12 @@ class QimaoReviewCollector {
         stopped = true;
         throw StateError('评论收录已暂停或授权已关闭');
       }
-      final remaining = timeBudget - clock.elapsed;
+      final remaining = durationLimit - clock.elapsed;
       if (remaining <= Duration.zero) {
         stopReason = '达到时间预算';
         throw _ReviewBudgetStop(stopReason!);
       }
+      await beforeNetwork?.call(); // durable debit before any online request
       requests++;
       publish();
       try {
@@ -330,19 +335,23 @@ class QimaoReviewCollector {
           scopeStopReason = error.reason;
           return false;
         }
+        final accepted = <Review>[];
         for (final review in result.$1) {
           if (kept >= limit || !retain) break;
           if (!identities.add(identity(review))) continue;
           final units = (review.body?.length ?? 0) + (review.nickname?.length ?? 0) + (review.anchor?.text.length ?? 0) + (review.anchor?.previousText?.length ?? 0) + (review.anchor?.nextText?.length ?? 0);
           if (rows.length >= maxRows || textUnits + units > maxTextUnits) {
             stopped = true;
+            if (accepted.isNotEmpty) await persistRows?.call(accepted);
             return false;
           }
           textUnits += units;
           rows.add(review);
+          accepted.add(review);
           kept++;
           if (review.chapterId == null) { bookRows++; } else { paragraphRows++; }
         }
+        if (accepted.isNotEmpty) await persistRows?.call(accepted);
         publish();
         final next = result.$2;
         if (next != null && !seen.add(next)) {
@@ -418,6 +427,7 @@ class QimaoReviewCollector {
         }
         rows.add(review);
       }
+      await persistRows?.call(candidates);
       bookRows = rows.length;
       bookRatingsWritten = rows.where((r) => r.isRatingOnly).length;
     }
@@ -434,8 +444,11 @@ class QimaoReviewCollector {
     publish();
     if (options.paragraphReviews) {
       paragraphComplete = true;
-      final remaining = maxRequests - requests;
-      final bubbleQuota = plan?.bubbleBudget(remaining,book.catalog.length) ?? (remaining + 1) ~/ 2;
+      final remaining = requestLimit - requests;
+      final softQuota = plan?.bubbleBudget(remaining,book.catalog.length) ?? (remaining + 1) ~/ 2;
+      // A single explicitly bounded continuous task can scan all affordable chapters.
+      final bubbleQuota = beforeNetwork == null ? softQuota :
+        book.catalog.length < softQuota ? book.catalog.length : softQuota;
       final queue = Queue<({int index, BookChapter chapter, String version, BubbleMapping mapping, int next})>();
       for (final i in plan?.chapterOrder(book.catalog.length) ?? List.generate(book.catalog.length,(i)=>i)) {
         if (stopped || _pauseRequested || rows.length >= maxRows) {
@@ -558,7 +571,7 @@ class QimaoReviewCollector {
         final paragraphCursors = <String>{};
         // Uncached scopes cannot start after budget exhaustion. Cached scopes
         // remain eligible so a supplemental EPUB never drops earlier valid pages.
-        if ((requests >= maxRequests || clock.elapsed >= timeBudget) &&
+        if ((requests >= requestLimit || clock.elapsed >= durationLimit) &&
             await checkpoint?.readStoredPage(ReviewCheckpoint.pageKey(['paragraph', work.version, match.id, null])) == null) {
           paragraphComplete = false;
           continue;
@@ -569,7 +582,7 @@ class QimaoReviewCollector {
         final beforeRows = paragraphRows;
         // Under a scarce remaining budget, leave room for the next discovered
         // scopes. Cached pages do not consume the fresh-page allowance.
-        final fairLimit = queue.isNotEmpty && maxRequests - requests <= queue.length + 1 ? 1 : maxPagesPerScope;
+        final fairLimit = queue.isNotEmpty && requestLimit - requests <= queue.length + 1 ? 1 : maxPagesPerScope;
         try {
           final complete = await collectPages(limit, (cursor, allowNetwork) async {
             final parsed = await verifiedPage(['paragraph', work.version, match.id, cursor],
@@ -620,7 +633,7 @@ class QimaoReviewCollector {
       if (checkedChapters != book.catalog.length || completedParagraphScopes != discoveredParagraphScopes || queue.isNotEmpty) {
         paragraphComplete = false;
       }
-      if (!paragraphComplete && requests >= maxRequests) {
+      if (!paragraphComplete && requests >= requestLimit) {
         stopReason ??= '达到请求预算';
         note('达到请求预算，剩余章节或段落可继续补评');
       }
@@ -654,12 +667,13 @@ class QimaoReviewCollector {
         'rc16Unmatched': unmatchedReport,
       },
     };
-    publish(phase: _pauseRequested ? 'paused' : 'finished', extra: coverageMetrics);
+    publish(phase: _pauseRequested ? 'paused' : 'finished', extra: {...coverageMetrics,
+      'rc19HardStop': stopped, 'rc19TimeExhausted': clock.elapsed >= durationLimit});
     final data = DownloadReviewData(reviews: List.unmodifiable(rows),
       evaluationFields: Map.unmodifiable(evaluation.fields), bookComplete: bookComplete,
       paragraphComplete: paragraphComplete, paragraphSourceCounts: Map.unmodifiable(sourceCounts),
       sourceWarnings: List.unmodifiable(notes));
-    if (plan == null && bookComplete && paragraphComplete && notes.isEmpty && cacheTtl > Duration.zero) {
+    if (beforeNetwork == null && plan == null && bookComplete && paragraphComplete && notes.isEmpty && cacheTtl > Duration.zero) {
       _cache.removeWhere((_, value) => DateTime.now().difference(value.$1) >= cacheTtl);
       if (_cache.length >= 4) _cache.remove(_cache.keys.first);
       _cache[key] = (DateTime.now(), data, coverageMetrics);

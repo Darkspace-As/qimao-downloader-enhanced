@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:file_picker/file_picker.dart';
 import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/epub_configuration.dart';
@@ -29,6 +30,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     var allowWithoutReviews = false;
     var bookReviewLimit = initial.bookReviewLimit;
     var paragraphReviewLimit = initial.paragraphReviewLimit;
+    var continuousRequests = initial.continuousRequests;
     var sort = initial.sort;
     var fontSize = initial.customTypography.fontSize;
     var lineHeight = initial.customTypography.lineHeight;
@@ -245,6 +247,19 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
                 onSelected: (_) => update(() => bookReviewLimit = n))]),
           ],
           if (paragraphReviews) ...[
+            if (!kIsWeb) ...[
+              const Divider(),
+              SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('自动连续采集评论'),
+                subtitle: const Text('统一任务，暂停不生成文件，最终仅导出一次'),
+                value: continuousRequests > 0, onChanged: (v) => update(() => continuousRequests = v ? 1000 : 0)),
+              if (continuousRequests > 0) ...[
+                const Text('本任务新增网络请求总额度（须符合来源授权）'),
+                Wrap(spacing: 8, children: [for (final n in [100, 500, 1000])
+                  ChoiceChip(label: Text('$n 次'), selected: continuousRequests == n,
+                    onSelected: (_) => update(() => continuousRequests = n))]),
+                const Text('顺序访问，不并发；达到额度、暂停、来源拒绝时保存进度，不自动刷新额度。'),
+              ],
+            ],
             const Text('每段最大评论数'),
             Wrap(spacing: 8, children: [for (final n in [1, 3, 5, 10, 20])
               ChoiceChip(label: Text('$n 条'), selected: paragraphReviewLimit == n,
@@ -330,6 +345,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               bookReviews: bookReviews, paragraphReviews: paragraphReviews,
               cover: cover, commentImages: commentImages, allowWithoutReviews: allowWithoutReviews,
               bookReviewLimit: bookReviewLimit, paragraphReviewLimit: paragraphReviewLimit, sort: sort,
+              continuousRequests: continuousRequests,
               markerColor: markerColor, markerScale: markerScale, customMarkerBase64: customMarker,
               illustrations: illustrations, preserveVolumes: preserveVolumes,
               unvolumedMode: unvolumedMode, chaptersPerVolume: chaptersPerVolume, charactersPerVolume: charactersPerVolume, titlePage: titleOptions(), customTypography: customConfig())),

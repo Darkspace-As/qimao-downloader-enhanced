@@ -220,6 +220,11 @@ class EpubSourceSnapshot {
       throw StateError('原 EPUB 不可用或超出 2 GiB 安全限制');
     }
     final digest=(await sha256.bind(source.openRead()).first).toString();
+    return openDigest(digest, sourcePath: epubPath);
+  }
+  /// Internal task snapshot identity, separate from exported EPUB identity.
+  static Future<EpubSnapshotReader> openDigest(String digest, {String sourcePath = ''}) async {
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(digest)) throw ArgumentError('Invalid snapshot digest');
     final root=await _root();
     if(root==null) throw StateError('本地正文快照目录不可用');
     final parts=Directory(p.join(root.path,'$digest.parts'));
@@ -235,7 +240,7 @@ class EpubSourceSnapshot {
     if(modern && (hashes.length!=book.catalog.length || hashes.any((h)=>!RegExp(r'^[a-f0-9]{64}$').hasMatch(h)))) throw StateError('章节校验清单无效');
     final legacy=modern?null:Map<String,String>.from(data['chapters'] as Map);
     return EpubSnapshotReader(book,DownloadEpubOptions.fromJson(data['options'] as Map<String,dynamic>),
-      data['cover']==null?null:base64Decode(data['cover'] as String),modern?parts:null,hashes,legacy,epubPath,digest);
+      data['cover']==null?null:base64Decode(data['cover'] as String),modern?parts:null,hashes,legacy,sourcePath,digest);
   }
   static Future<EpubSourceSnapshot> load(String epubPath) async {
     final reader=await open(epubPath);

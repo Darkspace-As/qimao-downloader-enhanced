@@ -42,6 +42,29 @@ Map<String, dynamic> paragraphPage(String? cursor) => {
 const options = DownloadEpubOptions(authorizedOnlineReviews: true,
   bookReviewLimit: 2, paragraphReviewLimit: 2, allowWithoutReviews: true);
 void main() {
+  test('RC19 one global budget across more than 100 sequential requests; persists accepted pages', () async {
+    final catalog = List.generate(215, (i) => BookChapter(id: 'c$i', title: '章$i', sort: i+1, contentMd5: hash));
+    final long = book.copyWith(catalog: catalog);
+    final text = {for (final c in catalog) c.id: '原创正文'};
+    var debits = 0, network = 0, saved = 0;
+    final events = <Map<String,Object?>>[];
+    final collector = QimaoReviewCollector(minimumInterval: Duration.zero, onMetrics: events.add,
+      bookPage: (_,_,_) async => throw StateError('not requested'),
+      bubbles: (_,chapter,_) async {
+        expect(debits, ++network);
+        return {'data': {'chapters': [{'chapter_id': chapter, 'bubbles': [{'p':pid('原创正文'),'c':1}]}]}};
+      }, paragraphPage: (_,chapter,_,_,_) async {
+        expect(debits, ++network);
+        return {'data': {'time_zone': {'comment_list': [{'comment_id':'r-$chapter','content':'原创评论'}]}}};
+      });
+    final result = await collector.collect(long,text,DownloadEpubOptions(bookReviews:false,
+      authorizedOnlineReviews:true,paragraphReviewLimit:1,collectionPlan:ParagraphCollectionPlan()),null,
+      taskRequestLimit:500,beforeNetwork:() async { debits++; },
+      persistRows:(rows) async { saved += rows.length; });
+    expect(network,430); expect(debits,network); expect(saved,215);
+    expect(result.paragraphComplete,isTrue); expect(events.last['requests'],430);
+  });
+
   test('RC16 independent scan does not request book or paragraph detail', () async {
     final events=<Map<String,Object?>>[];
     var calls=0;
