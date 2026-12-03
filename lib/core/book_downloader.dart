@@ -391,7 +391,7 @@ class BookDownloader {
     final data=await workspace.data();
     final complete=data.bookComplete&&data.paragraphComplete;
     final autoPartial=snapshot.options.continuousExportPartial&&!workspace.paused&&!workspace.sourceStopped;
-    if (!exportOnly && !complete && !autoPartial) {
+    if (!exportOnly && (workspace.paused || workspace.sourceStopped || (!complete && !autoPartial))) {
       throw const ContinuousReviewPending('已保存采集进度；可在同一任务继续或立即导出，未生成中间 EPUB');
     }
     status('正在统一生成最终 EPUB...');

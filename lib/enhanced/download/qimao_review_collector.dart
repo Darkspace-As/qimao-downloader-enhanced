@@ -157,6 +157,11 @@ class QimaoReviewCollector {
       void Function(String)? status, int requestLimit, Duration durationLimit,
       Future<void> Function()? beforeNetwork, Future<void> Function(List<Review>)? persistRows) async {
     if (!options.authorizedOnlineReviews || (isAuthorized != null && !await isAuthorized!())) {
+      if (beforeNetwork != null) {
+        onMetrics?.call({'rc19HardStop':true,'paused':false,'requests':0,
+          'stopReason':'评论授权已关闭','bookComplete':false,'paragraphComplete':false});
+        return const DownloadReviewData(sourceWarnings:['评论授权已关闭']);
+      }
       return const DownloadReviewData();
     }
     options.validate();

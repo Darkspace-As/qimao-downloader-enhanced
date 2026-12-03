@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:swiftcat_downloader/enhanced/download/continuous_review_workspace.dart';
+import 'package:swiftcat_downloader/enhanced/download/continuous_review_workspace_native.dart';
+import 'package:swiftcat_downloader/core/api_client.dart';
+import 'package:swiftcat_downloader/core/book_downloader.dart';
 import 'package:swiftcat_downloader/enhanced/download/continuous_review_scheduler.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_source_snapshot.dart';
@@ -16,7 +18,7 @@ void main(){
     ContinuousReviewWorkspace.configureDirectory(dir.path);
     ContinuousReviewWorkspace.minimumDebitInterval=Duration.zero;
     EpubSourceSnapshot.configureDirectory(dir.path);
-    ReviewCheckpoint.configureDirectory(dir.path);
+    ReviewCheckpoint.configureDirectory(dir.path,useFfi:true);
     addTearDown(() async {
       ContinuousReviewWorkspace.minimumDebitInterval=const Duration(milliseconds:500);
       await dir.delete(recursive:true);
@@ -29,7 +31,7 @@ void main(){
     final snapshot=EpubSourceSnapshot(book,chapters,options,null);
     const id='task-rc19-fixture';
     var workspace=await ContinuousReviewWorkspace.create(id,snapshot);
-    final target=File(dir.path + '/final.epub');
+    final target=File('${dir.path}/final.epub');
     var requests=0,paused=false;
     var metrics=<String,Object?>{};
     final pid=md5.convert(utf8.encode('原创正文')).toString().substring(0,8);
@@ -67,10 +69,15 @@ void main(){
     expect((await workspace.rows()).length,215);
     expect(workspace.paragraphComplete,isTrue);
     expect(await target.exists(),isFalse);
-    final result=buildDownloadEpub(book,chapters,options:options,reviews:await workspace.data());
-    expect(result.paragraphReviewCount,215);
-    await target.writeAsBytes(result.bytes);
-    await ContinuousReviewWorkspace.discard(id);
+    final downloader=BookDownloader(ApiClient(),onMetrics:(values)=>metrics={...metrics,...values});
+    await downloader.resumeContinuous(id,target.path,(_){},null,exportOnly:true);
+    expect(metrics['writtenParagraph'],215);
+    final digest=sha256.convert(await target.readAsBytes()).toString();
+    // Replay the actual export path after a simulated crash before history commit.
+    await downloader.resumeContinuous(id,target.path,(_){},null,exportOnly:true);
+    expect(sha256.convert(await target.readAsBytes()).toString(),digest);
+    expect((await dir.list().where((e)=>e is File&&e.path.endsWith('.epub')).toList()).length,1);
+    await downloader.finalizeContinuous(id);
     expect(await target.exists(),isTrue);
     await expectLater(ContinuousReviewWorkspace.open(id),throwsStateError);
   },timeout:const Timeout(Duration(minutes:5)));
