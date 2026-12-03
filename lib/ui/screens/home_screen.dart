@@ -89,12 +89,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   );
 
   Widget _searchField() => TextField(
+    key: const ValueKey('qimao-search-box'),
     controller: searchController,
     textInputAction: TextInputAction.search,
     onSubmitted: (_) => _performSearch(),
     decoration: InputDecoration(
-      labelText: '搜索',
-      hintText: '输入小说ID、链接或关键词',
+      hintText: '搜索七猫小说（书名、ID 或链接）',
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      prefixIconConstraints: const BoxConstraints(minWidth: 48, minHeight: 56),
+      suffixIconConstraints: const BoxConstraints(minWidth: 48, minHeight: 56),
       prefixIcon: const Icon(Icons.search),
       suffixIcon: IconButton(
         tooltip: '开始搜索',
@@ -118,8 +121,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         const SizedBox(height: 20),
         _searchField(),
         const SizedBox(height: 12),
-        _ToolCard(icon: Icons.playlist_add, title: '批量导入', subtitle: '多个链接或 ID · 依次下载',
-          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BatchDownloadScreen()))),
+        SizedBox(width: double.infinity, child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BatchDownloadScreen())),
+            child: InputDecorator(
+              key: const ValueKey('qimao-batch-box'),
+              decoration: const InputDecoration(
+                contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                prefixIcon: Icon(Icons.playlist_add),
+                suffixIcon: Icon(Icons.chevron_right),
+                prefixIconConstraints: BoxConstraints(minWidth: 48, minHeight: 56),
+                suffixIconConstraints: BoxConstraints(minWidth: 48, minHeight: 56),
+              ),
+              child: Text('批量导入', style: Theme.of(context).textTheme.bodyLarge),
+            ),
+          ),
+        )),
       ],
     );
     return LayoutBuilder(builder: (context, constraints) {
@@ -169,16 +188,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _bookSettings() => ListView(padding: const EdgeInsets.all(20), children: [
     const _SectionHeading(title: '书籍设置', subtitle: '设置一次，后续下载自动使用。'),
-    _ToolCard(icon: Icons.auto_stories_outlined, title: '扉页与书籍资料',
-      subtitle: '单页布局、封面、署名、文案与预览', onTap: () => _openDownloadSettings('title')),
-    _ToolCard(icon: Icons.edit_note, title: '本书默认资料',
-      subtitle: '为当前选中的书籍保存类型、上架日期及状态', onTap: _openBookMetadata),
-    _ToolCard(icon: Icons.format_align_left, title: '正文排版',
-      subtitle: '排版预设、字体、行距与缩进', onTap: () => _openDownloadSettings('layout')),
-    _ToolCard(icon: Icons.collections_bookmark_outlined, title: '内容收录',
-      subtitle: '封面、插图、书评、段评及数量', onTap: () => _openDownloadSettings('content')),
-    _ToolCard(icon: Icons.chat_bubble_outline, title: '段评气泡',
-      subtitle: '数量来源、图形、颜色、大小、自定义 PNG', onTap: () => _openDownloadSettings('marker')),
+    Card(key: const ValueKey('book-settings-group'), child: Column(children: [
+      ListTile(leading: const Icon(Icons.auto_stories_outlined), title: const Text('扉页与书籍资料'),
+        subtitle: const Text('单页布局、封面、署名、文案与预览'), trailing: const Icon(Icons.chevron_right),
+        onTap: () => _openDownloadSettings('title')),
+      const Divider(height: 1),
+      ListTile(leading: const Icon(Icons.edit_note), title: const Text('本书默认资料'),
+        subtitle: const Text('为当前选中的书籍保存类型、上架日期及状态'), trailing: const Icon(Icons.chevron_right),
+        onTap: _openBookMetadata),
+      const Divider(height: 1),
+      ListTile(leading: const Icon(Icons.format_align_left), title: const Text('正文排版'),
+        subtitle: const Text('排版预设、字体、行距与缩进'), trailing: const Icon(Icons.chevron_right),
+        onTap: () => _openDownloadSettings('layout')),
+      const Divider(height: 1),
+      ListTile(leading: const Icon(Icons.collections_bookmark_outlined), title: const Text('内容收录'),
+        subtitle: const Text('封面、插图、书评、段评及数量'), trailing: const Icon(Icons.chevron_right),
+        onTap: () => _openDownloadSettings('content')),
+      const Divider(height: 1),
+      ListTile(leading: const Icon(Icons.chat_bubble_outline), title: const Text('段评气泡'),
+        subtitle: const Text('数量来源、图形、颜色、大小、自定义 PNG'), trailing: const Icon(Icons.chevron_right),
+        onTap: () => _openDownloadSettings('marker')),
+    ])),
     const SizedBox(height: 16),
     const Text('每本书的类型、上架日期、连载状态及章节范围，可在开始下载后的任务面板调整。未知资料显示“未知”。'),
   ]);
@@ -403,23 +433,6 @@ class _SectionHeading extends StatelessWidget {
       Text(subtitle),
     ]),
   );
-}
-
-class _ToolCard extends StatelessWidget {
-  const _ToolCard({required this.icon, required this.title, required this.subtitle, required this.onTap});
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => Card(child: ListTile(
-    contentPadding: const EdgeInsets.all(16),
-    leading: Icon(icon),
-    title: Text(title),
-    subtitle: Text(subtitle),
-    trailing: const Icon(Icons.chevron_right),
-    onTap: onTap,
-  ));
 }
 
 class _AppearanceSettingsScreen extends ConsumerWidget {

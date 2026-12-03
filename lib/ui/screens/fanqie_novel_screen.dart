@@ -22,7 +22,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
   FanqieServiceClient? _service;
   List<SearchResultBook> _onlineResults = [];
   Book? _onlineBook;
-  String _status = '输入书名或原书 ID，实时查询官网公开书籍。正文和书评下载需连接可用的自有服务。';
+  String _status = '';
   bool _busy = false;
   @override
   void dispose() {
@@ -30,7 +30,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
   }
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() { _busy = true; _status = ''; });
     try { await action(); }
     catch (_) {
       if (mounted) setState(() => _status = '在线请求或导出未完成。请检查网络、来源可用性及章节范围；不会使用本地资料替代。');
@@ -57,7 +57,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       if (health['status'] != 'ok' || health['mode'] != 'direct_website') throw const FormatException('不兼容的服务');
       if (!mounted) return;
       setState(() {
-        _service = service; _onlineResults = []; _onlineBook = null;
+        _service = service;
         _status = '已连接自有服务。仅支持官网可见正文与书评。';
       });
     } finally { address.dispose(); token.dispose(); }
@@ -66,6 +66,11 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
   Future<void> _searchOnline() async {
     final service = _service ?? _public;
     final keyword = _search.text.trim();
+    if (keyword.isEmpty) {
+      setState(() => _status = '请输入书名或 ID');
+      return;
+    }
+    FocusScope.of(context).unfocus();
     if (RegExp(r'^[0-9]{1,30}$').hasMatch(keyword)) {
       await _openOnline(keyword);
       return;
@@ -158,43 +163,45 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
   Widget build(BuildContext context) {
     final header = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('番茄小说', style: Theme.of(context).textTheme.headlineSmall),
-      const SizedBox(height: 8),
-      const Text('实时在线搜索、章节目录及小说下载'),
-      Card(child: ListTile(leading: const Icon(Icons.link), title: const Text('连接番茄只读服务'),
-        subtitle: Text(_service == null ? '仅搜索无需连接；正文与书评下载需连接' : '已连接（会话内）'),
-        onTap: _busy ? null : () => _run(_connect))),
       const SizedBox(height: 20),
-      TextField(controller: _search, enabled: !_busy, onSubmitted: (_) => _run(_searchOnline),
-        decoration: InputDecoration(labelText: '在线搜索番茄小说', hintText: '书名或书籍 ID', prefixIcon: const Icon(Icons.search),
+      TextField(controller: _search, enabled: !_busy, textInputAction: TextInputAction.search,
+        onSubmitted: (_) => _run(_searchOnline),
+        decoration: InputDecoration(hintText: '在线搜索番茄小说（书名或 ID）', prefixIcon: const Icon(Icons.search),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          prefixIconConstraints: const BoxConstraints(minWidth: 48, minHeight: 56),
+          suffixIconConstraints: const BoxConstraints(minWidth: 48, minHeight: 56),
           suffixIcon: IconButton(tooltip: '在线搜索', onPressed: _busy ? null : () => _run(_searchOnline), icon: const Icon(Icons.arrow_forward)))),
-      const SizedBox(height: 12),
+      if (_busy || _status.isNotEmpty) const SizedBox(height: 12),
       if (_busy) const LinearProgressIndicator(),
-      Text(_status),
+      if (_status.isNotEmpty) Text(_status),
     ]);
+    final hasDetail = _onlineBook != null || _onlineResults.isNotEmpty;
     final detail = Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (_onlineBook != null) ...[
         Text(_onlineBook!.title, style: Theme.of(context).textTheme.titleLarge),
         Text('${_onlineBook!.author} · ${_onlineBook!.catalog.length} 章'),
         TextField(controller: _first, enabled: !_busy, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '起始章')),
         TextField(controller: _last, enabled: !_busy, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '结束章（最多 60 章）')),
-        if (_service == null)
-          const Text('公开查询只提供元数据；请连接自有服务下载正文和书评。'),
+        if (_service == null) ...[
+          OutlinedButton.icon(onPressed: _busy ? null : () => _run(_connect),
+            icon: const Icon(Icons.link), label: const Text('连接下载服务')),
+          const Text('正文与书评下载需要连接自有服务。'),
+        ],
         FilledButton(onPressed: _busy ? null : () => _run(() => _downloadOnline(true)), child: const Text('下载并导出 EPUB（含书评）')),
         OutlinedButton(onPressed: _busy ? null : () => _run(() => _downloadOnline(false)), child: const Text('下载并导出 TXT')),
       ] else if (_onlineResults.isNotEmpty) ...[
         for (final item in _onlineResults) ListTile(title: Text(item.title), subtitle: Text(item.author),
           onTap: _busy ? null : () => _run(() => _openOnline(item.id))),
-      ] else
-        const Text('输入书名开始实时搜索'),
+      ],
     ])));
     return LayoutBuilder(builder: (context, constraints) {
       if (constraints.maxWidth >= 720) {
         return Padding(padding: const EdgeInsets.all(24), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: SingleChildScrollView(child: header)), const SizedBox(width: 20),
-          Expanded(flex: 2, child: SingleChildScrollView(child: detail)),
+          Expanded(flex: 2, child: hasDetail ? SingleChildScrollView(child: detail) : const SizedBox.shrink()),
         ]));
       }
-      return ListView(padding: const EdgeInsets.all(20), children: [header, const SizedBox(height: 20), detail]);
+      return ListView(padding: const EdgeInsets.all(20), children: [header, if (hasDetail) ...[const SizedBox(height: 20), detail]]);
     });
   }
 }

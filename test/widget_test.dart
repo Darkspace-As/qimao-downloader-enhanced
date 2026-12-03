@@ -55,6 +55,10 @@ void main() {
       ));
       await tester.pumpAndSettle();
       expect(find.byType(width >= 800 ? NavigationRail : NavigationBar), findsOneWidget);
+      final searchBox = find.byKey(const ValueKey('qimao-search-box'));
+      final batchBox = find.byKey(const ValueKey('qimao-batch-box'));
+      expect(tester.getSize(searchBox).width, closeTo(tester.getSize(batchBox).width, 0.01));
+      expect(tester.getSize(searchBox).height, closeTo(tester.getSize(batchBox).height, 1));
       await tester.enterText(find.byType(TextField), 'my local sample');
       expect(find.text('工作台'), findsNothing);
       if (width >= 800) {
@@ -65,7 +69,10 @@ void main() {
       await tester.tap(find.text('番茄'));
       await tester.pumpAndSettle();
       expect(find.text('番茄小说'), findsOneWidget);
-      expect(find.text('在线搜索番茄小说'), findsOneWidget);
+      expect(find.text('在线搜索番茄小说（书名或 ID）'), findsOneWidget);
+      expect(find.text('输入书名开始实时搜索'), findsNothing);
+      expect(find.text('实时在线搜索、章节目录及小说下载'), findsNothing);
+      expect(find.text('连接番茄只读服务'), findsNothing);
       expect(find.text('导入番茄小说资料'), findsNothing);
       expect(find.text('导入已下载的 TXT'), findsNothing);
       expect(find.text('保存已下载的 EPUB'), findsNothing);
@@ -88,6 +95,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('书籍设置').first);
       await tester.pumpAndSettle();
+      final group = find.byKey(const ValueKey('book-settings-group'));
+      expect(group, findsOneWidget);
+      expect(find.descendant(of: group, matching: find.byType(ListTile)), findsNWidgets(5));
+      expect(find.descendant(of: group, matching: find.byType(Divider)), findsNWidgets(4));
       expect(find.text('扉页与书籍资料'), findsOneWidget);
       await tester.tap(find.text('设置').first);
       await tester.pumpAndSettle();
