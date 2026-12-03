@@ -28,7 +28,7 @@ class _ParagraphManagementScreenState extends State<ParagraphManagementScreen> {
     final scan=record['rc16Scan'];
     final scanned=scan is Map ? ParagraphCoverage.parse(scan['states'],expectedChapters:total is int ? total : null) : null;
     final unknown=scanned?.count('U');
-    final reasons=scan is Map ? scan['unmatched'] : metrics['rc16Unmatched'];
+    final reasons=scan is Map && scan['unmatched'] is List ? scan['unmatched'] : metrics['rc16Unmatched'];
     return Scaffold(appBar:AppBar(title:const Text('段评管理中心')),
       body:ListView(padding:const EdgeInsets.all(16),children:[
         Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -37,7 +37,8 @@ class _ParagraphManagementScreenState extends State<ParagraphManagementScreen> {
           Text('本 EPUB 含段评章节：${metrics['writtenParagraphChapters'] ?? '未知'}'),
           if(historical!=null) Text('历史来源观察：${historical.states.length-historical.count('U')} / ${historical.states.length} 章'),
           if(scanned!=null && unknown!=null) Text('独立扫描有观察：${scanned.states.length-unknown} / ${scanned.states.length} 章（含异常）'),
-          if(scan is Map) Text('最近扫描第 ${scan['first']}–${scan['last']} 章 · 匹配来源 ${scan['sourceRows'] ?? '未知'} 条'),
+          if(scan is Map && scan['first'] != null) Text('最近扫描第 ${scan['first']}–${scan['last']} 章 · 匹配来源 ${scan['sourceRows'] ?? '未知'} 条'),
+          if(scan is Map && scan['inherited']==true) const Text('继承原副本的扫描观察；下一轮仍需核验来源。'),
           if(metrics['rc16PlannedGap']!=null) Text('上轮计划缺口：${metrics['rc16PlannedGap']} 条（不是全书总量）'),
           const Text('历史观察不代表当前来源完整。所有采集均需主动确认；每轮100次请求、3分钟。'),
         ]))),

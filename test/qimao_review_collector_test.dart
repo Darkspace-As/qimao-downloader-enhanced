@@ -91,6 +91,10 @@ void main() {
     expect(complete.chapterOrder(6).first,1);
     expect(ParagraphCollectionPlan(scanOnly:true).bubbleBudget(99,6),99);
     expect(plan.gap(3,5,1),2);
+    final withScan=ParagraphCollectionPlan(prior:ParagraphCoverage.parse('CUUU'),
+      scanned:ParagraphCoverage.parse('NPNP'),strategy:ParagraphCollectionStrategy.complete);
+    expect(withScan.planningCoverage(4)?.states,'CPNP');
+    expect(withScan.suggestedRange(4),(2,2));
   });
 
   test('RC16 CRLF exact canonical line accepted, ambiguous duplicate rejected', () {

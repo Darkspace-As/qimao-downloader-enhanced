@@ -131,7 +131,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
 
   Future<void> supplement(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
       {String? originalPath, bool finalize = true, List<Review> preservedReviews = const [],
-        bool independent = false, ParagraphCoverage? priorCoverage,
+        bool independent = false, ParagraphCoverage? priorCoverage, ParagraphCoverage? scannedCoverage,
         (int, int)? collectionRange}) async {
     if (state.isDownloading) return;
     state = DownloadState(isDownloading: true, status: '正在补充评论（不重新下载正文）');
@@ -173,6 +173,10 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
         final historical = prior != null && prior.states.length == current.states.length
           ? prior.updatedBy(current) : current;
         metrics['historicalParagraphCoverageV1'] = historical.states;
+      }
+      if (!independent && scannedCoverage?.states.length == book.catalog.length &&
+          metrics['outputEpubSha256'] is String && !(finalize && result.warnings.isEmpty)) {
+        record['rc16Scan'] = {'digest':metrics['outputEpubSha256'],'states':scannedCoverage!.states,'inherited':true};
       }
       record.addAll({'metrics': metrics, 'status': result.warnings.isEmpty ? '完成' : '部分完成', 'message': message,
         'progress': 1.0, 'completedChapters': book.catalog.length, 'reviewFinalized': finalize && result.warnings.isEmpty, 'bytes': await DownloadHistory.outputBytes(path),

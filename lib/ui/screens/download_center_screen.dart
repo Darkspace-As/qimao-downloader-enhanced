@@ -180,12 +180,15 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         ? ParagraphCoverage.fromHistory(sourceMetrics, digest: reader.epubDigest,
             chapters: reader.book.catalog.length, limit: defaults.paragraphReviewLimit,
             sort: defaults.sort.name) : null;
+      final scan = sourceRecord?['rc16Scan'];
+      final scanned = !independent && scan is Map && scan['digest']==reader.epubDigest
+        ? ParagraphCoverage.parse(scan['states'],expectedChapters:reader.book.catalog.length) : null;
       var first = 1, last = reader.book.catalog.length;
       var rangeLabel = '';
       if (range || mergeWhole) {
         if (!mounted) return;
         final total = reader.book.catalog.length;
-        final suggested = prior?.suggestedRange();
+        final suggested = ParagraphCollectionPlan(strategy:strategy,prior:prior,scanned:scanned).suggestedRange(total);
         final selection = await _chooseSupplementRange(total, suggested: suggested, mergeWhole: mergeWhole);
         if (selection == null || !mounted) return;
         first = selection.$1;
@@ -215,7 +218,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         'bookReviewLimit': defaults.bookReviewLimit, 'paragraphReviewLimit': defaults.paragraphReviewLimit,
         'sort': defaults.sort.name}, allowWithoutReviews: true, authorizedOnlineReviews: true,
         collectionPlan: independent ? null : ParagraphCollectionPlan(strategy:strategy,
-          prior: prior?.slice(first,last),
+          prior: prior?.slice(first,last), scanned:scanned?.slice(first,last),
           preserved: reader.options.sort == defaults.sort ? preserved : const []));
       if (!options.wantsReviews) throw StateError('请在书籍设置开启书评或段评收录');
       final dir = await bookDownloadDirectory(epub: true);
@@ -224,6 +227,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       if (!mounted || ref.read(downloadProvider).isDownloading) return;
       await ref.read(downloadProvider.notifier).supplement(snapshot, output, options, originalPath: path, finalize: !range && !mergeWhole && !independent, preservedReviews: preserved, independent: independent,
         priorCoverage: mergeWhole ? prior : prior?.slice(first,last),
+        scannedCoverage: mergeWhole ? scanned : scanned?.slice(first,last),
         collectionRange: mergeWhole ? (first,last) : null);
       if (mounted) _refresh();
     } catch (e) { _notify('无法补评：$e'); }

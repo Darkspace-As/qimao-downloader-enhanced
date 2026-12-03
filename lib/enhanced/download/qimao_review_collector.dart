@@ -466,7 +466,7 @@ class QimaoReviewCollector {
             malformedCount += mapping.malformedRows;
             if (unmatchedReport.length < 100) {
               final missing = mapping.unresolvedReasons.values.where((v)=>v == '原文哈希无匹配').length;
-              unmatchedReport.add('第 ${i+1} 章：哈希无匹配 $missing；重复/冲突 ${mapping.unresolved.length-missing}；格式异常 ${mapping.malformedRows}');
+              unmatchedReport.add('本轮范围内第 ${i+1} 章：哈希无匹配 $missing；重复/冲突 ${mapping.unresolved.length-missing}；格式异常 ${mapping.malformedRows}');
             }
           }
           checkedChapters++;
