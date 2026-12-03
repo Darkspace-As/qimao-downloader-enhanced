@@ -113,7 +113,8 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
 
   Future<void> supplement(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
       {String? originalPath, bool finalize = true, List<Review> preservedReviews = const [],
-        bool independent = false, ParagraphCoverage? priorCoverage}) async {
+        bool independent = false, ParagraphCoverage? priorCoverage,
+        (int, int)? collectionRange}) async {
     if (state.isDownloading) return;
     state = DownloadState(isDownloading: true, status: '正在补充评论（不重新下载正文）');
     final book = snapshot.book;
@@ -122,12 +123,15 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       'bookId': book.bookId, 'format': 'epub', 'path': path,
       'requestedChapters': book.catalog.length, 'startedAt': DateTime.now().toUtc().toIso8601String(),
       if (independent) 'independentReviewCopy': true,
+      if (collectionRange != null) ...{
+        'collectionFirst': collectionRange.$1, 'collectionLast': collectionRange.$2,
+      },
       'status': '进行中', 'progress': 0.0};
     String? id;
     try {
       id = await DownloadHistory.begin(record);
       await IosBookTransfer.begin();
-      final result = await _downloader.supplementEpub(snapshot, path, options, (s) => state = state.copyWith(status: s), finalize: finalize, preservedReviews: preservedReviews);
+      final result = await _downloader.supplementEpub(snapshot, path, options, (s) => state = state.copyWith(status: s), finalize: finalize, preservedReviews: preservedReviews, collectionRange: collectionRange);
       if (finalize && result.warnings.isEmpty && originalPath != null) {
         try { await EpubSourceSnapshot.discardForFile(originalPath); }
         catch (_) { /* Saved output remains valid; manual snapshot cleanup remains available. */ }
@@ -135,8 +139,17 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       final message = '${independent ? '独立评论新版' : '补评副本'}已保存 · 书评 ${result.bookReviewCount} 条 · 已定位段评 ${result.paragraphReviewCount} 条'
         '${result.warnings.isEmpty ? '' : '；${result.warnings.join('；')}'}';
       final metrics = <String,Object?>{...?readMetrics?.call(), if (independent) 'independentReviewCopy': true};
-      final current = ParagraphCoverage.parse(metrics['paragraphCoverageV1'],
-        expectedChapters: book.catalog.length);
+      final observed = ParagraphCoverage.parse(metrics['paragraphCoverageV1'],
+        expectedChapters: collectionRange == null ? book.catalog.length :
+          collectionRange.$2 - collectionRange.$1 + 1);
+      final current = collectionRange == null ? observed :
+        (book.catalog.length <= ParagraphCoverage.maxChapters
+          ? observed?.expanded(first: collectionRange.$1, total: book.catalog.length) : null);
+      if (collectionRange != null) {
+        metrics['collectionFirst'] = collectionRange.$1;
+        metrics['collectionLast'] = collectionRange.$2;
+        metrics['paragraphCoverageV1'] = current?.states;
+      }
       if (options.paragraphReviews && current != null && metrics['reviewSort'] == options.sort.name) {
         final prior = independent ? null : priorCoverage;
         final historical = prior != null && prior.states.length == current.states.length

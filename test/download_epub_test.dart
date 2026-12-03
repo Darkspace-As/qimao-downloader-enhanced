@@ -23,6 +23,42 @@ final data = DownloadReviewData(bookComplete: true, paragraphComplete: true, rev
 String read(Archive archive, String path) => utf8.decode(archive.findFile(path)!.content);
 
 void main() {
+  test('RC15 scoped collection rebuilds full EPUB and retains outside reviews', () async {
+    final book = sample().copyWith(catalog: [
+      BookChapter(id: 'one', title: '第一章', sort: 1),
+      BookChapter(id: 'two', title: '第二章', sort: 2),
+      BookChapter(id: 'three', title: '第三章', sort: 3),
+    ]);
+    final texts = {...chapters, 'two': '原创第二章', 'three': '原创第三章'};
+    const options = DownloadEpubOptions(bookReviews: false, paragraphReviewLimit: 2);
+    final old = buildDownloadEpub(book, texts, options: options,
+      reviews: DownloadReviewData(paragraphComplete: true, reviews: [data.reviews[1]]));
+    final baseline = EpubReviewRecovery.read(old.bytes, book);
+    final second = Review(type: ReviewType.paragraph, bookId: book.bookId,
+      chapterId: 'two', id: 'two', body: '新评论', anchor: ReviewAnchor.capture(['原创第二章'], 0));
+    final outside = Review(type: ReviewType.paragraph, bookId: book.bookId,
+      chapterId: 'three', id: 'three', body: '不应写入', anchor: ReviewAnchor.capture(['原创第三章'], 0));
+    var calls = 0;
+    final merged = await prepareDownloadEpub(book, texts, options: options,
+      preservedReviews: baseline.rows, collectionRange: (2,2),
+      contextSource: (scope, body, settings, status) async {
+        calls++;
+        expect(scope.catalog.map((c) => c.id), ['two']);
+        expect(body.keys, ['two']);
+        return DownloadReviewData(paragraphComplete: true, reviews: [second, outside]);
+      });
+    expect(calls, 1);
+    expect(merged.paragraphReviewCount, 2);
+    expect(merged.paragraphChapterCount, 2);
+    final output = EpubReviewRecovery.read(merged.bytes, book);
+    EpubReviewRecovery.verifyPreserved(output, baseline.rows);
+    expect(output.rows.map((r) => r.chapterId).toSet(), {'one','two'});
+    final zip = ZipDecoder().decodeBytes(merged.bytes, verify: true);
+    expect(read(zip, 'EPUB/text/chapter-3.xhtml'), contains('原创第三章'));
+    expect(read(zip, 'EPUB/nav.xhtml'), contains('第三章'));
+  });
+
+
   test('RC15 legacy review detection never guesses missing review identity', () {
     final result = buildDownloadEpub(sample(), chapters, options: const DownloadEpubOptions(), reviews: data);
     final original = ZipDecoder().decodeBytes(result.bytes, verify: true);

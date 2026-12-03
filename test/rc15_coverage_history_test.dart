@@ -2,6 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/enhanced/download/paragraph_coverage.dart';
 
 void main() {
+  test('scope expansion leaves chapters outside the selected range unobserved', () {
+    final scope = ParagraphCoverage.parse('CP')!;
+    final expanded = scope.expanded(first: 3, total: 5);
+    expect(expanded.states, 'UUCPU');
+    expect(ParagraphCoverage.parse('NCUUU')!.updatedBy(expanded).states, 'NCCPU');
+    expect(() => scope.expanded(first: 5, total: 5), throwsRangeError);
+  });
+
   test('historical source observations use latest non-U state without double counting', () {
     final first = ParagraphCoverage.parse('CNPUEA')!;
     final second = ParagraphCoverage.parse('UUECUP')!;

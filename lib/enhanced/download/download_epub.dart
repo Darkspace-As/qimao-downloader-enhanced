@@ -340,21 +340,44 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
   Map<String, String> evaluationFields = const {},
   DownloadContextReviewSource? contextSource,
   List<Review> preservedReviews = const [],
+  (int, int)? collectionRange,
 }) async {
   options.validate();
   if (book.catalog.isEmpty || book.catalog.any((c) => chapters[c.id]?.trim().isNotEmpty != true)) {
     throw StateError('正文不完整，无法生成完整 EPUB');
   }
+  var collectionBook = book;
+  var collectionChapters = chapters;
+  if (collectionRange != null) {
+    final (first, last) = collectionRange;
+    if (first < 1 || last < first || last > book.catalog.length || last - first + 1 > 100) {
+      throw ArgumentError('Invalid collection range');
+    }
+    final catalog = book.catalog.sublist(first - 1, last);
+    collectionBook = book.copyWith(catalog: catalog);
+    collectionChapters = {for (final c in catalog) c.id: chapters[c.id]!};
+  }
   var data = DownloadReviewData(evaluationFields: evaluationFields);
   if ((options.wantsReviews || options.authorizedOnlineReviews) && (source != null || contextSource != null)) {
     onStatus?.call('正在收录书评和段评...');
     try {
-      data = contextSource != null ? await contextSource(book, chapters, options, onStatus) : await source!(book, options);
+      data = contextSource != null
+        ? await contextSource(collectionBook, collectionChapters, options, onStatus)
+        : await source!(collectionBook, options);
     } catch (_) {
       if (options.wantsReviews && !options.allowWithoutReviews) {
         throw StateError('评论来源获取失败，未生成完整评论版');
       }
     }
+  }
+  if (collectionRange != null) {
+    final ids = collectionBook.catalog.map((c) => c.id).toSet();
+    data = DownloadReviewData(
+      reviews: data.reviews.where((r) => r.bookId == book.bookId &&
+        (r.type == ReviewType.book || (r.type == ReviewType.paragraph && ids.contains(r.chapterId)))).toList(),
+      images: data.images, bookComplete: data.bookComplete, paragraphComplete: data.paragraphComplete,
+      paragraphSourceCounts: Map.fromEntries(data.paragraphSourceCounts.entries.where((e) => ids.contains(e.key.$1))),
+      evaluationFields: data.evaluationFields, sourceWarnings: data.sourceWarnings);
   }
   if (evaluationFields.isNotEmpty) {
     data = DownloadReviewData(reviews: data.reviews, images: data.images, bookComplete: data.bookComplete,

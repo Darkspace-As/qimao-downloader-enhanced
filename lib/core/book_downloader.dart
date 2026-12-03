@@ -357,11 +357,14 @@ class BookDownloader {
   }
 
   Future<DownloadEpubResult> supplementEpub(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
-      void Function(String) status, {bool finalize = true, List<Review> preservedReviews = const []}) async {
+      void Function(String) status, {bool finalize = true, List<Review> preservedReviews = const [],
+        (int, int)? collectionRange}) async {
+    if (collectionRange != null && finalize) throw ArgumentError('Scoped collection cannot finalize a whole book');
     onMetrics?.call({'bodyPhase': 'verified', 'bodyChapters': snapshot.book.catalog.length, 'transferMode': 'local'});
     final result = await prepareDownloadEpub(snapshot.book, snapshot.chapters, options: options,
       source: reviewSource, contextSource: contextReviewSource, cover: snapshot.cover, onStatus: status,
-      evaluationFields: evaluationSource?.call(snapshot.book) ?? const {}, preservedReviews: preservedReviews);
+      evaluationFields: evaluationSource?.call(snapshot.book) ?? const {}, preservedReviews: preservedReviews,
+      collectionRange: collectionRange);
     if (preservedReviews.isNotEmpty) {
       final recovered = EpubReviewRecovery.read(result.bytes, snapshot.book);
       EpubReviewRecovery.verifyPreserved(recovered, preservedReviews);

@@ -8,11 +8,12 @@ import 'review_epub_audit.dart';
 /// Recover only metadata attached to actually rendered comments in a verified
 /// app-generated EPUB. Never infer missing legacy IDs or merge by text alone.
 class EpubReviewRecovery {
-  const EpubReviewRecovery(this.rows, this.legacy, this.hasImages, {this.legacyRows = 0});
+  const EpubReviewRecovery(this.rows, this.legacy, this.hasImages, {this.legacyRows = 0, this.hasBodyIllustrations = false});
   final List<Review> rows;
   final bool legacy, hasImages;
   final int legacyRows;
-  bool get supportsLosslessMerge => !legacy && !hasImages;
+  final bool hasBodyIllustrations;
+  bool get supportsLosslessMerge => !legacy && !hasImages && !hasBodyIllustrations;
   static const maxFileBytes = 128 * 1024 * 1024;
   static const maxRows = 10000;
   static const maxMetadataBytes = 16 * 1024 * 1024;
@@ -25,6 +26,7 @@ class EpubReviewRecovery {
   static EpubReviewRecovery read(List<int> bytes, Book book) {
     if (bytes.length > maxFileBytes) throw StateError('原 EPUB 超过补评读取上限');
     final archive = ZipDecoder().decodeBytes(bytes, verify: true);
+    final hasBodyIllustrations = archive.files.any((f) => f.name.startsWith('EPUB/images/illustration-'));
     final rows = <Review>[];
     final seen = <String>{};
     var legacy = false, hasImages = false, units = 0, legacyRows = 0;
@@ -65,7 +67,7 @@ class EpubReviewRecovery {
         throw StateError('评论节点或双向链接不完整，无法安全合并');
       }
     }
-    return EpubReviewRecovery(List.unmodifiable(rows), legacy, hasImages, legacyRows: legacyRows);
+    return EpubReviewRecovery(List.unmodifiable(rows), legacy, hasImages, legacyRows: legacyRows, hasBodyIllustrations: hasBodyIllustrations);
   }
 
   static void verifyPreserved(EpubReviewRecovery output, Iterable<Review> expected) {

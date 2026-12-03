@@ -49,6 +49,15 @@ class ParagraphCoverage {
     return ParagraphCoverage._(states.substring(first - 1, last));
   }
 
+  /// Place a scoped observation in the full output catalog; unobserved chapters stay U.
+  ParagraphCoverage expanded({required int first, required int total}) {
+    if (first < 1 || total > maxChapters || first - 1 + states.length > total) {
+      throw RangeError('Invalid expanded coverage range');
+    }
+    return ParagraphCoverage._('U' * (first - 1) + states +
+      'U' * (total - first + 1 - states.length));
+  }
+
   int count(String state) => states.split('').where((s) => s == state).length;
   bool get complete => !states.contains(RegExp(r'[UEAP]'));
 
