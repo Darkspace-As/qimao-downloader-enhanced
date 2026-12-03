@@ -8,6 +8,8 @@ import '../../enhanced/reviews/long_review_platform.dart';
 import '../../enhanced/reviews/long_review_store.dart';
 import '../../enhanced/reviews/review.dart';
 import '../../enhanced/reviews/long_review_epub.dart';
+import '../../enhanced/reviews/incremental_review_epub.dart';
+import '../../core/ios_book_transfer.dart';
 import '../../enhanced/download/epub_source_snapshot.dart';
 import '../../enhanced/download/download_paths.dart';
 
@@ -23,7 +25,7 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
   String? _loadedBook,_loadedChapter;
   int? _next;
   int _count=0;
-  bool _busy=false;
+  bool _busy=false, _cancelMerge=false, _merging=false;
   String _message='临时处理区：导出成功后清理对应数据；不会长期收藏评论。';
   @override
   void initState(){super.initState(); _run((s) async { _books=await s.books(); });}
@@ -110,6 +112,41 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
     try { await EpubSourceSnapshot.discardForFile(path); }
     catch (_) { _message+='；原文快照清理未完成'; }
   }
+  Future<void> _incremental(LongReviewStore s) async {
+    final book=_id();
+    if(!await _confirm('大容量 EPUB 增量合并','仅处理有权使用的本地评论。选择原 EPUB 或 RC17 增量副本；如无对应快照，再选择最初带有效快照的原 EPUB。保留图片及其他资源，修改段落的气泡显示实际文字计数。不联网、不覆盖、不自动删除原快照。'))return;
+    final selected=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['epub'],withData:false);
+    final path=selected?.files.single.path;
+    if(path==null || !mounted)return;
+    EpubSnapshotReader reader;
+    try { reader=await EpubSourceSnapshot.open(path); }
+    catch (_) {
+      if(!mounted || !await _confirm('选择原始快照文件','请选择这本书最初带有效正文快照的 EPUB。不会猜测其他书籍的正文。'))return;
+      final original=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['epub'],withData:false);
+      final originalPath=original?.files.single.path;
+      if(originalPath==null)return;
+      reader=await EpubSourceSnapshot.open(originalPath);
+    }
+    if(reader.book.bookId!=book)throw StateError('书籍 ID 不一致');
+    final dir=await _output(),name=safeBookFileName(reader.book.title,book);
+    final target=await unusedBookPath(p.join(dir.path,'$name-增量合并.epub'));
+    if(!mounted)return;
+    setState((){_merging=true;_cancelMerge=false;});
+    try {
+      await IosBookTransfer.begin();
+      final report=await IncrementalReviewEpub.merge(s,reader,File(path),File(target),
+        onProgress:_progress,cancelled:()=>_cancelMerge);
+      final saved='已保存 ${p.basename(target)}；保留 ${report.original} 条，新增 ${report.added} 条，重复 ${report.duplicates} 条';
+      if(!report.allCovered){
+        _message='$saved；未定位 ${report.unlocated} 条，目录外 ${report.outside} 条，保留临时评论';
+      }else if(mounted && await _confirm('清理本书临时评论？','$saved。是否清理临时评论工作区？原 EPUB 和快照不删除。')){
+        await _finishBook(s,book,saved);
+      }else{_message='$saved；临时数据保留';}
+    }finally{
+      try{await IosBookTransfer.end();}
+      finally{if(mounted)setState(()=>_merging=false);}
+    }
+  }
   Future<void> _finishBook(LongReviewStore s,String book,String saved) async {
     _rows=[];_next=null;_count=0;
     try {
@@ -141,6 +178,8 @@ class _LongReviewArchiveScreenState extends State<LongReviewArchiveScreen> {
           OutlinedButton(onPressed:_busy?null:()=>_run(_jsonl),child:const Text('导出 JSONL')),
           OutlinedButton(onPressed:_busy?null:()=>_run(_backup),child:const Text('导出 SQLite')),
           OutlinedButton(onPressed:_busy?null:()=>_run(_epub),child:const Text('完整评论分卷 EPUB')),
+          OutlinedButton(onPressed:_busy?null:()=>_run(_incremental),child:const Text('大容量 EPUB 增量合并')),
+          if(_merging) TextButton(onPressed:_cancelMerge?null:()=>setState(()=>_cancelMerge=true),child:const Text('取消合并')),
           TextButton(onPressed:_busy?null:()=>_run(_delete),child:const Text('清理本书临时数据')),
         ]),
         if(_busy)const LinearProgressIndicator(),

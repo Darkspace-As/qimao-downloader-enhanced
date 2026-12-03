@@ -8,13 +8,13 @@
 
 以 EPUB3 为核心的小说下载、电子书制作与本地评论整理工具。
 
-[![预发行](https://img.shields.io/badge/预发行-v3.0.0--rc.14-408C80?style=flat-square)](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/tag/v3.0.0-rc.14)
+[![预发行](https://img.shields.io/badge/预发行-v3.0.0--rc.15-408C80?style=flat-square)](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/tag/v3.0.0-rc.15)
 [![开发版本](https://img.shields.io/badge/开发中-RC15-8496A8?style=flat-square)](#开发路线)
 [![Flutter](https://img.shields.io/badge/Flutter-3.38.3-02569B?style=flat-square&logo=flutter)](https://flutter.dev/)
 [![EPUB](https://img.shields.io/badge/EPUB-3-408C80?style=flat-square)](#电子书制作)
 [![许可](https://img.shields.io/badge/License-SSLA%201.0-lightgrey?style=flat-square)](LICENSE.md)
 
-**[下载 IPA](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.14/qimao-ios-unsigned.ipa) · [全部版本](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases) · [快速上手](#快速上手) · [问题反馈](https://github.com/Darkspace-As/qimao-downloader-enhanced/issues) · [开发文档](#开发文档)**
+**[下载 IPA](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.15/qimao-ios-unsigned.ipa) · [全部版本](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases) · [快速上手](#快速上手) · [问题反馈](https://github.com/Darkspace-As/qimao-downloader-enhanced/issues) · [开发文档](#开发文档)**
 
 </div>
 
@@ -27,7 +27,7 @@
 支持书籍搜索、章节选择、批量任务、TXT / EPUB 导出、自定义扉页与排版、评论收录及本地文件管理。可将有权使用的正文与评论整理为带目录、书籍信息和段评脚注的电子书，并交给兼容的阅读器阅读。
 
 > [!IMPORTANT]
-> RC14 已预发行；RC15 正在进行最终发行门禁。可下载版本与对应 IPA 以 [Releases](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases) 为准。RC15 未通过最终门禁前仍使用 RC14。评论数据受来源实际返回内容、访问授权和采集预算限制，不能保证完整收录。请仅处理自己有合法使用权的内容。
+> RC15 已预发行；RC16/RC17 为未构建的开发源码。可下载版本与对应 IPA 以 [Releases](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases) 为准。当前可下载 RC15，后续源码不等同于已发行包。评论数据受来源实际返回内容、访问授权和采集预算限制，不能保证完整收录。请仅处理自己有合法使用权的内容。
 
 ## 下载与安装
 
@@ -35,10 +35,10 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| [qimao-ios-unsigned.ipa](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.14/qimao-ios-unsigned.ipa) | RC14 未签名 iOS 安装包 |
-| [SHA256SUMS](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.14/SHA256SUMS) | 文件完整性校验 |
-| [manifest.json](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.14/manifest.json) | 构建版本、源码与摘要 |
-| [Release 发行说明](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/tag/v3.0.0-rc.14) | 更新内容及使用限制 |
+| [qimao-ios-unsigned.ipa](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.15/qimao-ios-unsigned.ipa) | RC15 未签名 iOS 安装包 |
+| [SHA256SUMS](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.15/SHA256SUMS) | 文件完整性校验 |
+| [manifest.json](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.15/manifest.json) | 构建版本、源码与摘要 |
+| [Release 发行说明](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/tag/v3.0.0-rc.15) | 更新内容及使用限制 |
 
 1. 下载 IPA 并保存到「文件」App。
 2. 使用自己有权使用的证书或受支持的签名工具安装。
@@ -335,3 +335,7 @@ README 聚焦用户使用与项目现状，详细历史保留在 docs 中。
 ### RC16 源码候选（暂不构建）
 
 任务历史新增段评管理中心：独立气泡扫描、按已写入稳定评论 ID 分析缺口、覆盖/热门/完整/指定范围策略、动态软预算和未匹配原因报告。原 EPUB 不覆盖，网络硬限制不变。RC16 尚未运行新增测试、构建或发行；以 Releases 为准。详见 [RC16–RC18 专项计划](docs/RC16_RC18_PLAN.md)。
+
+### RC17 大容量源码候选
+
+工作台新增离线 EPUB 增量合并路径，利用临时SQLite评论资料、原始快照、逐章有界读取，保留原资源并输出新文件。独立于旧版10000条内存补评路径；新增评论图片、在线大容量补评、真实容量与设备验收仍待完成。未构建或发行。详见专项计划。

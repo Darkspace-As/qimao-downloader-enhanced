@@ -14,7 +14,7 @@ import 'package:swiftcat_downloader/models/book.dart';
 void main(){
   const n=int.fromEnvironment('LONG_REVIEW_SCALE');
   test('opt-in synthetic SQLite, reopen, JSONL and streaming EPUB scale',() async {
-    if(!const [10000,100000,400000,4000000].contains(n))throw ArgumentError('Unsupported scale');
+    if(!const [10000,50000,100000,400000,500000,1000000,4000000].contains(n))throw ArgumentError('Unsupported scale');
     sqfliteFfiInit();
     final dir=await Directory.systemTemp.createTemp('long-review-scale');
     final path='${dir.path}/archive.sqlite';

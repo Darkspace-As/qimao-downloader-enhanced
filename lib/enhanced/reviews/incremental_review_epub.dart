@@ -1,0 +1,250 @@
+// Local incremental merge: one bounded XHTML tree and one SQLite page at a time.
+import 'dart:convert';
+import 'dart:io';
+import 'package:crypto/crypto.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:xml/xml.dart';
+import '../download/epub_review_recovery.dart';
+import '../download/epub_source_snapshot.dart';
+import 'bounded_epub_zip.dart';
+import 'long_review_store.dart';
+import 'review.dart';
+import 'streaming_epub_zip.dart';
+
+class IncrementalEpubReport {
+  const IncrementalEpubReport(this.original,this.added,this.duplicates,this.unlocated,this.outside,this.bytes);
+  final int original,added,duplicates,unlocated,outside,bytes;
+  bool get allCovered=>unlocated==0&&outside==0;
+}
+
+class IncrementalReviewEpub {
+  static const maxChapterXml=32*1024*1024;
+  static const maxChapterRows=50000;
+  static const _lineage='META-INF/maofan-rc17.json';
+  static XmlElement _el(String name,[Map<String,String> attrs=const {},List<XmlNode> nodes=const []])=>
+    XmlElement(XmlName.fromString(name),[for(final e in attrs.entries)XmlAttribute(XmlName.fromString(e.key),e.value)],nodes);
+  static bool _css(XmlElement e,String value)=>(e.getAttribute('class')??'').split(' ').contains(value);
+  static XmlElement _first(XmlNode node,String name)=>node.descendants.whereType<XmlElement>().firstWhere((e)=>e.name.local==name);
+  static Future<String> _digest(File f) async=>(await sha256.bind(f.openRead()).first).toString();
+  static bool _validXml(String s)=>s.runes.every((c)=>c==9||c==10||c==13||
+    (c>=32&&c<=0xd7ff)||(c>=0xe000&&c<=0xfffd)||(c>=0x10000&&c<=0x10ffff));
+  static String _identity(Review r)=>sha256.convert(utf8.encode(EpubReviewRecovery.identity(r))).toString();
+  static Stream<Review> _rows(DatabaseExecutor db,String book,String chapter) async* {
+    var cursor=0;
+    while(true){
+      final rows=await db.rawQuery('SELECT r.seq,r.payload,a.payload AS anchor_payload FROM records r LEFT JOIN anchors a ON r.anchor=a.key WHERE r.book=? AND r.chapter=? AND r.seq>? ORDER BY r.seq LIMIT 250',[book,chapter,cursor]);
+      if(rows.isEmpty)return;
+      for(final raw in rows){
+        cursor=raw['seq'] as int;
+        final data=jsonDecode(raw['payload'] as String) as Map<String,dynamic>;
+        if(raw['anchor_payload']!=null)data['anchor']=jsonDecode(raw['anchor_payload'] as String);
+        yield Review.fromJson(data);
+      }
+    }
+  }
+  static XmlElement _article(Review r,String id)=>_el('article',{'id':id,'class':'review',
+    'data-maofan-review':base64Encode(utf8.encode(jsonEncode(r.toJson())))},[
+      if(r.nickname!=null)_el('p',{'class':'review-meta no-indent'},[XmlText('昵称：'+r.nickname!)]),
+      if(r.likes!=null)_el('p',{'class':'review-meta no-indent'},[XmlText('点赞：'+r.likes.toString())]),
+      if(r.body!=null)_el('p',{},[XmlText(r.body!)]),
+      if(r.isRatingOnly)_el('p',{'class':'no-indent'},[XmlText('仅评分 · '+r.evaluationLabel+'（无文字正文）')])
+      else if(r.rating!=null)_el('p',{},[XmlText('评分：'+r.rating.toString())]),
+      if(r.time!=null)_el('p',{},[XmlText('时间：'+r.time.toString())]),
+    ]);
+  static String _plain(XmlElement p)=>p.children.where((n)=>n is! XmlElement||!_css(n,'review-reference'))
+    .map((n)=>n is XmlText?n.value:n is XmlElement?n.innerText:'').join();
+
+  /// Keep the original snapshot for all subsequent copies, without duplicating body files.
+  static Future<IncrementalEpubReport> merge(LongReviewStore store,EpubSnapshotReader baseline,
+      File source,File target,{void Function(String)? onProgress,bool Function()? cancelled}) async {
+    void check(){if(cancelled?.call()==true)throw StateError('合并已取消，原文件与临时评论保留');}
+    if(await FileSystemEntity.type(target.path,followLinks:false)!=FileSystemEntityType.notFound){
+      throw StateError('输出文件已存在');
+    }
+    final digest=await _digest(source);
+    final zip=await BoundedEpubZip.open(source);
+    final names=zip.entries.map((e)=>e.name).toSet();
+    if(digest!=baseline.epubDigest){
+      if(!names.contains(_lineage))throw StateError('源 EPUB 与正文快照不对应');
+      final lineage=jsonDecode(utf8.decode(await zip.bytes(zip.require(_lineage),limit:4096))) as Map;
+      if(lineage['version']!=1||lineage['baseline']!=baseline.epubDigest||lineage['book']!=baseline.book.bookId){
+        throw StateError('增量副本与原正文快照不对应');
+      }
+    }
+    final book=baseline.book;
+    final opf=XmlDocument.parse(utf8.decode(await zip.bytes(zip.require('EPUB/package.opf'),limit:4*1024*1024)));
+    if(opf.rootElement.getAttribute('unique-identifier')!='book-id' ||
+      !opf.descendants.whereType<XmlElement>().any((e)=>e.name.local=='identifier'&&e.getAttribute('id')=='book-id'&&e.innerText==book.bookId)){
+      throw StateError('EPUB 书籍身份不一致');
+    }
+    final chapterPaths={for(var i=0;i<book.catalog.length;i++)'EPUB/text/chapter-'+(i+1).toString()+'.xhtml':i};
+    if(!names.containsAll(chapterPaths.keys)||
+        names.where((n)=>RegExp(r'^EPUB/text/chapter-\d+\.xhtml$').hasMatch(n)).length!=chapterPaths.length){
+      throw StateError('EPUB 章节目录不一致');
+    }
+    final pending=await target.parent.createTemp('.rc17-merge-');
+    final output=File(pending.path+'/book.epub');
+    var original=0,added=0,duplicates=0,unlocated=0,processed=0,all=0;
+    final changed=<String>{_lineage};
+    try{
+      await store.readSnapshot((db) async {
+        all=(await db.rawQuery('SELECT COUNT(*) AS n FROM records WHERE book=?',[book.bookId])).single['n'] as int;
+        final out=await output.open(mode:FileMode.write);
+        try{
+          final writer=StreamingEpubZip(out);
+          XmlDocument? newBookDoc,nav;
+          Future<bool> append(XmlDocument doc,String chapterId,{List<XmlElement>? paragraphs}) async {
+            final old=<String>{},ids=<String>{};
+            var legacy=false,oldCount=0;
+            for(final e in doc.descendants.whereType<XmlElement>()){
+              final id=e.getAttribute('id');
+              if(id!=null&&!ids.add(id))throw StateError('原 XHTML 含重复锚点');
+              if(e.name.local!='article'||!_css(e,'review'))continue;
+              original++;oldCount++;
+              final encoded=e.getAttribute('data-maofan-review');
+              if(encoded==null){legacy=true;continue;}
+              if(encoded.length>512*1024)throw StateError('原评论恢复记录超限');
+              final r=Review.fromJson(jsonDecode(utf8.decode(base64Decode(encoded))) as Map<String,dynamic>);
+              if(r.bookId!=book.bookId||(r.chapterId??'')!=chapterId||
+                (chapterId.isEmpty?r.type!=ReviewType.book:r.type!=ReviewType.paragraph||r.anchor==null)||
+                !old.add(_identity(r)))throw StateError('原评论身份异常或重复');
+            }
+            if(oldCount>maxChapterRows)throw StateError('单章原评论数量超限');
+            var serial=0;
+            String fresh(String prefix){
+              String id;
+              do{id='rc17-$prefix-'+(++serial).toString();}while(!ids.add(id));
+              return id;
+            }
+            final ps=paragraphs??const <XmlElement>[];
+            final texts=ps.map(_plain).toList();
+            final elements={for(final e in doc.descendants.whereType<XmlElement>())
+              if(e.getAttribute('id')!=null)e.getAttribute('id')!:e};
+            final touched=<XmlElement,XmlElement>{};
+            final section=paragraphs==null?null:ps.isEmpty?_first(doc,'section'):ps.first.parent as XmlElement;
+            XmlElement? appendix=section?.childElements.where((e)=>_css(e,'chapter-reviews')).firstOrNull;
+            var modified=false;
+            await for(final row in _rows(db,book.bookId,chapterId)){
+              check();processed++;
+              if(legacy){unlocated++;continue;}
+              if(![row.body,row.nickname].whereType<String>().every(_validXml)){unlocated++;continue;}
+              final key=_identity(row);
+              if(old.contains(key)){duplicates++;continue;}
+              if(chapterId.isEmpty){
+                if(row.type!=ReviewType.book){unlocated++;continue;}
+                _first(doc,'body').children.add(_article(row,fresh('note')));
+              }else{
+                if(row.type!=ReviewType.paragraph||row.anchor==null){unlocated++;continue;}
+                final match=row.anchor!.locate(texts);
+                if(match.index==null||match.status==AnchorStatus.ambiguous||match.status==AnchorStatus.unmatched){
+                  unlocated++;continue;
+                }
+                final para=ps[match.index!];
+                var ref=para.childElements.where((e)=>_css(e,'review-reference')).firstOrNull;
+                XmlElement? group;
+                if(ref!=null){
+                  final href=ref.getAttribute('href');
+                  if(href==null||!href.startsWith('#'))throw StateError('原段评入口无效');
+                  group=elements[href.substring(1)];
+                  if(group==null||!_css(group,'review-footnote'))throw StateError('原段评目标缺失');
+                  final refId=ref.getAttribute('id');
+                  if(refId==null||!group.childElements.any((e)=>_css(e,'review-backlink')&&e.getAttribute('href')=='#$refId')){
+                    throw StateError('原段评返回链接不完整');
+                  }
+                }else{
+                  doc.rootElement.setAttribute('xmlns:epub','http://www.idpf.org/2007/ops');
+                  final groupId=fresh('group'),refId=fresh('ref'),headingId=fresh('heading');
+                  ref=_el('a',{'id':refId,'href':'#$groupId','class':'review-reference','epub:type':'noteref','role':'doc-noteref'});
+                  para.children.add(ref);
+                  group=_el('aside',{'id':groupId,'class':'review-footnote','epub:type':'footnote','role':'doc-footnote','aria-labelledby':headingId},[
+                    _el('h3',{'id':headingId}),
+                    _el('a',{'href':'#$refId','class':'review-backlink'},[XmlText('返回段评入口')]),
+                  ]);
+                  elements[groupId]=group;
+                  if(appendix==null){appendix=_el('section',{'class':'chapter-reviews'},[_el('h2',{},[XmlText('本章评论')])]);section!.children.add(appendix);}
+                  appendix.children.add(group);
+                }
+                group.children.add(_article(row,fresh('note')));
+                touched[group]=ref;
+              }
+              old.add(key);added++;oldCount++;modified=true;
+              if(oldCount>maxChapterRows)throw StateError('单章评论超过50000条，请分卷处理');
+            }
+            for(final e in touched.entries){
+              final count=e.key.childElements.where((n)=>n.name.local=='article'&&_css(n,'review')).length;
+              e.value.children.clear();e.value.children.add(XmlText(' [段评 $count]'));
+              e.value.setAttribute('aria-label','查看本段已收录的 $count 条段评');
+              final h=e.key.childElements.where((n)=>n.name.local=='h3').firstOrNull;
+              if(h!=null){h.children.clear();h.children.add(XmlText('本段评论（$count 条）'));}
+            }
+            return modified;
+          }
+          if(!names.contains('EPUB/reviews.xhtml')){
+            final doc=XmlDocument.parse('<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh-CN"><head><title>书评</title><link rel="stylesheet" href="styles/book.css" type="text/css"/></head><body><h1>书评</h1></body></html>');
+            if(await append(doc,'')){
+              newBookDoc=doc;changed.add('EPUB/reviews.xhtml');changed.add('EPUB/package.opf');changed.add('EPUB/nav.xhtml');
+              _first(opf,'manifest').children.add(_el('item',{'id':'rc17-book-reviews','href':'reviews.xhtml','media-type':'application/xhtml+xml'}));
+              final spine=_first(opf,'spine');
+              final first=spine.childElements.firstWhere((e)=>e.getAttribute('idref')?.startsWith('chapter-')==true);
+              spine.children.insert(spine.children.indexOf(first),_el('itemref',{'idref':'rc17-book-reviews'}));
+              nav=XmlDocument.parse(utf8.decode(await zip.bytes(zip.require('EPUB/nav.xhtml'),limit:4*1024*1024)));
+              final list=_first(nav,'ol');
+              final firstChapter=list.childElements.firstWhere((e)=>e.descendants.whereType<XmlElement>().any((a)=>a.getAttribute('href')?.startsWith('text/chapter-')==true));
+              list.children.insert(list.children.indexOf(firstChapter),_el('li',{},[_el('a',{'href':'reviews.xhtml'},[XmlText('书评')])]));
+            }
+          }
+          Future<void> xml(String name,XmlDocument doc) async {
+            final bytes=utf8.encode(doc.toXmlString());
+            if(bytes.length>maxChapterXml)throw StateError('修改后 XHTML 超过32 MiB，请分卷处理');
+            await writer.entry(name,Stream.value(bytes));
+          }
+          for(final entry in zip.entries){
+            check();
+            final index=chapterPaths[entry.name];
+            if(index!=null){
+              onProgress?.call('校验及合并第 '+(index+1).toString()+'/'+book.catalog.length.toString()+' 章');
+              final bytes=await zip.bytes(entry,limit:maxChapterXml);
+              final doc=XmlDocument.parse(utf8.decode(bytes));
+              final section=doc.descendants.whereType<XmlElement>().firstWhere((e)=>e.name.local=='section'&&_css(e,'chapter'));
+              final ps=section.childElements.where((e)=>e.name.local=='p'&&e.getAttribute('class')==null).toList();
+              final snapshot=await baseline.readRange(index+1,index+1);
+              final text=snapshot.chapters[book.catalog[index].id]!;
+              final expected=text.replaceAll('\r\n','\n').replaceAll('\r','\n').split('\n');
+              if(ps.length!=expected.length||List.generate(ps.length,(i)=>_plain(ps[i])!=expected[i]).any((v)=>v)){
+                throw StateError('章节正文与原快照不一致');
+              }
+              if(await append(doc,book.catalog[index].id,paragraphs:ps)){changed.add(entry.name);await xml(entry.name,doc);}
+              else{await writer.entry(entry.name,Stream.value(bytes));}
+            }else if(entry.name=='EPUB/reviews.xhtml'){
+              final bytes=await zip.bytes(entry,limit:maxChapterXml);
+              final doc=XmlDocument.parse(utf8.decode(bytes));
+              if(await append(doc,'')){changed.add(entry.name);await xml(entry.name,doc);}
+              else{await writer.entry(entry.name,Stream.value(bytes));}
+            }else if(entry.name=='EPUB/package.opf'&&newBookDoc!=null){await xml(entry.name,opf);}
+            else if(entry.name=='EPUB/nav.xhtml'&&nav!=null){await xml(entry.name,nav);}
+            else if(entry.name!=_lineage){await writer.entry(entry.name,zip.read(entry));}
+            if(await out.position()>BoundedEpubZip.maxArchiveBytes)throw StateError('输出 EPUB 超过2 GiB');
+          }
+          if(newBookDoc!=null)await xml('EPUB/reviews.xhtml',newBookDoc);
+          await writer.text(_lineage,jsonEncode({'version':1,'baseline':baseline.epubDigest,'book':book.bookId}));
+          await writer.finish();
+        }finally{await out.close();}
+      });
+      check();
+      final verified=await BoundedEpubZip.open(output);
+      await verified.verify();
+      final after={for(final e in verified.entries)e.name:e};
+      for(final entry in zip.entries){
+        if(changed.contains(entry.name))continue;
+        final copied=after[entry.name];
+        if(copied==null||copied.crc!=entry.crc||copied.size!=entry.size)throw StateError('未修改资源校验失败');
+      }
+      if(await _digest(source)!=digest)throw StateError('原 EPUB 在处理期间发生变化');
+      check();
+      if(await FileSystemEntity.type(target.path,followLinks:false)!=FileSystemEntityType.notFound)throw StateError('输出文件已存在');
+      final bytes=await output.length();
+      await output.rename(target.path);
+      return IncrementalEpubReport(original,added,duplicates,unlocated,all-processed,bytes);
+    }finally{if(await pending.exists())await pending.delete(recursive:true);}
+  }
+}
