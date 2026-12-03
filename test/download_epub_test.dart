@@ -31,7 +31,8 @@ void main() {
     ]);
     final texts = {...chapters, 'two': '原创第二章', 'three': '原创第三章'};
     const options = DownloadEpubOptions(bookReviews: false, paragraphReviewLimit: 2);
-    final original = buildDownloadEpub(book, texts, options: options);
+    final original = buildDownloadEpub(book, texts, options: options,
+      reviews: const DownloadReviewData(paragraphComplete: true));
     expect(original.paragraphChapterCount, 0);
     var baseline = EpubReviewRecovery.read(original.bytes, book);
     final one = data.reviews[1];
