@@ -22,12 +22,18 @@ for mode in bubble topRight bottomRight number text customImage; do
   test -f "$sample"
   echo "Checking $sample"
   python3 tool/check_epub.py "$sample" || status=1
-  java -jar "$jar" "$sample" --failonwarnings --json "$dir/reports/$mode.json" || status=1
+  if ! java -jar "$jar" "$sample" --failonwarnings --json "$dir/reports/$mode.json"; then
+    cat "$dir/reports/$mode.json" || true
+    status=1
+  fi
 done
 if [ "${RC18_REQUIRE_INCREMENTAL:-0}" = 1 ]; then
   sample="$dir/sample-rc18-incremental.epub"
   test -f "$sample"
   python3 tool/check_epub.py "$sample" || status=1
-  java -jar "$jar" "$sample" --failonwarnings --json "$dir/reports/rc18-incremental.json" || status=1
+  if ! java -jar "$jar" "$sample" --failonwarnings --json "$dir/reports/rc18-incremental.json"; then
+    cat "$dir/reports/rc18-incremental.json" || true
+    status=1
+  fi
 fi
 exit "$status"

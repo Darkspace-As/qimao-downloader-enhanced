@@ -133,7 +133,17 @@ class IncrementalReviewEpub {
     final addedAssets=<String,List<int>>{};
     final consumedImages=<String>{};
     var assetBytes=0;
-    var opfChanged=false;
+    // Older app-generated files may contain invalid empty optional metadata.
+    // Preserve nonempty values and never remove an identified/refinable element.
+    final metadata = _first(opf, 'metadata');
+    final emptyOptional = metadata.childElements.where((e) =>
+      e.namespaceUri == 'http://purl.org/dc/elements/1.1/' &&
+      (e.name.local == 'description' || e.name.local == 'rights') &&
+      e.getAttribute('id') == null && e.innerText.trim().isEmpty).toList();
+    for (final element in emptyOptional) {
+      element.remove();
+    }
+    var opfChanged=emptyOptional.isNotEmpty;
     final manifest=_first(opf,'manifest');
     final manifestIds=manifest.childElements.map((e)=>e.getAttribute('id')).toSet();
     final expectedXmlHashes=<String,String>{};

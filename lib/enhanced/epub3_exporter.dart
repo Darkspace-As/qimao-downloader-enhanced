@@ -45,7 +45,7 @@ class EpubBook {
   final String author;
   final String language;
 
-  /// Optional plain-text synopsis. Null omits dc:description.
+  /// Optional plain-text synopsis. Null or blank omits dc:description.
   final String? description;
   final String? copyright;
   final Map<String, String> infoFields;
@@ -228,17 +228,17 @@ a { text-decoration: none; }
         _element('h1', {}, [XmlText('书籍信息')]),
         for (final field in book.infoFields.entries)
           _element('p', {'class': 'no-indent'}, [XmlText('${field.key}：${field.value}')]),
-        if (config.showDescription && book.description != null) ...[
+        if (config.showDescription && book.description != null && book.description!.trim().isNotEmpty) ...[
           _element('h2', {}, [XmlText('简介')]),
           for (final paragraph in book.description!.split('\n'))
             _element('p', {'class': 'no-indent'}, [XmlText(paragraph)]),
         ],
       ]));
       links.add(_element('li', {}, [_element('a', {'href': 'info.xhtml'}, [XmlText('书籍信息')])]));
-    } else if (config.showDescription && book.description != null) {
+    } else if (config.showDescription && book.description != null && book.description!.trim().isNotEmpty) {
       addFrontMatter('description', '简介', book.description!);
     }
-    if (config.showCopyright && book.copyright != null) {
+    if (config.showCopyright && book.copyright != null && book.copyright!.trim().isNotEmpty) {
       addFrontMatter('copyright', '版权', book.copyright!);
     }
     String? previousVolume;
@@ -324,9 +324,9 @@ a { text-decoration: none; }
         _element('dc:title', {}, [XmlText(book.title)]),
         _element('dc:creator', {}, [XmlText(book.author)]),
         _element('dc:language', {}, [XmlText(book.language)]),
-        if (config.showDescription && book.description != null)
+        if (config.showDescription && book.description != null && book.description!.trim().isNotEmpty)
           _element('dc:description', {}, [XmlText(book.description!)]),
-        if (config.showCopyright && book.copyright != null)
+        if (config.showCopyright && book.copyright != null && book.copyright!.trim().isNotEmpty)
           _element('dc:rights', {}, [XmlText(book.copyright!)]),
         _element('meta', {'property': 'dcterms:modified'}, [XmlText(timestamp)]),
       ]),

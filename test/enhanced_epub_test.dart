@@ -44,13 +44,15 @@ void main() {
   });
 
   test('optional description is escaped plain text in Dublin Core namespace', () {
-    for (final description in <String?>[null, '', special]) {
+    for (final description in <String?>[null, '', ' \n\t ', special]) {
       final value = EpubBook(identifier: 'id', title: '标题', author: '作者',
           chapters: chapters, description: description);
-      final opf = xml(unpack(value), 'EPUB/package.opf');
+      final zip = unpack(value);
+      final opf = xml(zip, 'EPUB/package.opf');
       final descriptions = elements(opf, 'description');
-      if (description == null) {
+      if (description == null || description.trim().isEmpty) {
         expect(descriptions, isEmpty);
+        expect(zip.findFile('EPUB/description.xhtml'), isNull);
       } else {
         expect(descriptions.single.innerText, description);
         expect(descriptions.single.namespaceUri,
@@ -62,6 +64,21 @@ void main() {
       identifier: 'id', title: '标题', author: '作者', chapters: chapters,
       description: '非法\u0000字符',
     )), throwsArgumentError);
+  });
+
+  test('blank optional copyright does not create empty rights metadata or page', () {
+    for (final copyright in <String?>[null, '', ' \t\n', special]) {
+      final value = EpubBook(identifier: 'id', title: '标题', author: '作者',
+          chapters: chapters, copyright: copyright);
+      final zip = unpack(value);
+      final rights = elements(xml(zip, 'EPUB/package.opf'), 'rights');
+      if (copyright == null || copyright.trim().isEmpty) {
+        expect(rights, isEmpty);
+        expect(zip.findFile('EPUB/copyright.xhtml'), isNull);
+      } else {
+        expect(rights.single.innerText, copyright);
+      }
+    }
   });
 
   test('mimetype is first local entry, STORE, no extra field/BOM/newline', () {
