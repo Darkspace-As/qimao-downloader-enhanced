@@ -461,6 +461,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           Text('全书副本 · 本轮补评第 ${record['collectionFirst']}–${record['collectionLast']} 章'),
         if (record['independentReviewCopy'] == true) const Text('独立评论新版 · 原文件评论未合并'),
         if (large && metrics is Map) Text('大容量增量：原评论 ${metrics['rc17OriginalRows'] ?? '—'} · 新增 ${metrics['rc17AddedRows'] ?? '—'}（含各类评论）'),
+        if (large) TextButton.icon(onPressed:manageable&&exists?()=>_openLargeReview(record):null,
+          icon:const Icon(Icons.book_outlined),label:const Text('继续大容量补评')),
         if (large) const Text('通过大容量处理区续采；保留最初的正文快照'),
         if (large && metrics is Map) Text('本轮未定位 ${metrics['rc17Unlocated'] ?? '—'} · 冲突 ${metrics['rc17Conflicts'] ?? '—'}'),
         if (finalized) const Text('评论临时数据已清理'),

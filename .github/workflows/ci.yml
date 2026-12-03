@@ -64,7 +64,8 @@ jobs:
       - name: Generate and inspect original EPUB samples
         run: |
           dart run tool/export_download_sample.dart build/epub-samples
-          sh tool/validate_epub_samples.sh build/epub-samples
+          flutter test test/rc17_incremental_epub_test.dart --dart-define=RC18_SAMPLE_DIR=build/epub-samples
+          RC18_REQUIRE_INCREMENTAL=1 sh tool/validate_epub_samples.sh build/epub-samples
       - name: Upload EPUB validation reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

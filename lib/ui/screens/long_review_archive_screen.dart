@@ -44,7 +44,7 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
     });
   }
   @override
-  void dispose(){_book.dispose();_chapter.dispose();super.dispose();}
+  void dispose(){_cancelMerge=true;_book.dispose();_chapter.dispose();super.dispose();}
   Future<void> _run(Future<void> Function(LongReviewStore) action) async {
     if(_busy)return;
     setState(()=>_busy=true);
@@ -288,10 +288,12 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
   Future<void> _recoverRounds(LongReviewStore s) async {
     final book=_id();
     if(!await _confirm('恢复中断的本轮评论','将24小时内已写入的本书临时评论合并进本地处理区，不联网。恢复后可使用大容量 EPUB 增量合并。'))return;
+    if(!mounted||ref.read(downloadProvider).isDownloading)throw StateError('请先结束当前下载任务');
     final root=await getApplicationSupportDirectory();
     var recovered=0,rounds=0;
     await for(final entry in root.list(followLinks:false)){
       if(entry is! Directory||!p.basename(entry.path).startsWith('.rc17-online-'))continue;
+      if((await entry.stat()).modified.isBefore(DateTime.now().subtract(const Duration(hours:24))))continue;
       final jsonl=File(p.join(entry.path,'round.jsonl'));
       if(await FileSystemEntity.type(jsonl.path,followLinks:false)!=FileSystemEntityType.file)continue;
       // Verify every row before importing; a different book is not touched.

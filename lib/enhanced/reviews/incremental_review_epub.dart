@@ -127,8 +127,7 @@ class IncrementalReviewEpub {
         names.where((n)=>RegExp(r'^EPUB/text/chapter-\d+\.xhtml$').hasMatch(n)).length!=chapterPaths.length){
       throw StateError('EPUB 章节目录不一致');
     }
-    final pending=await target.parent.createTemp('.rc17-merge-');
-    final output=File(pending.path+'/book.epub');
+    // Complete validation before allocating any staging directory.
     var original=0,added=0,duplicates=0,unlocated=0,processed=0,all=0,conflicts=0;
     final changed=<String>{_lineage};
     final addedAssets=<String,List<int>>{};
@@ -138,6 +137,24 @@ class IncrementalReviewEpub {
     final manifest=_first(opf,'manifest');
     final manifestIds=manifest.childElements.map((e)=>e.getAttribute('id')).toSet();
     final expectedXmlHashes=<String,String>{};
+    final reusedImages=<String>{};
+    var inputImageBytes=0;
+    for(final images in imageAttachments.values){
+      for(final bytes in images){
+        inputImageBytes+=bytes.length;
+        if(inputImageBytes>maxAddedImageBytes||bytes.length>5*1024*1024)throw StateError('图片输入超限');
+        final hash=sha256.convert(bytes).toString();
+        for(final ext in ['png','jpg']){
+          final path='EPUB/images/rc18-$hash.$ext';
+          if(!names.contains(path))continue;
+          if((await sha256.bind(zip.read(zip.require(path))).first).toString()!=hash||
+            !manifest.childElements.any((e)=>e.getAttribute('href')=='images/rc18-$hash.$ext'))throw StateError('已有图片资源校验失败');
+          reusedImages.add(path);
+        }
+      }
+    }
+    final pending=await target.parent.createTemp('.rc17-merge-');
+    final output=File(pending.path+'/book.epub');
     try{
       await store.readSnapshot((db) async {
         all=(await db.rawQuery('SELECT COUNT(*) AS n FROM records WHERE book=?',[book.bookId])).single['n'] as int;
@@ -151,12 +168,13 @@ class IncrementalReviewEpub {
             if(images==null)return article;
             if(images.length>20)throw StateError('单条图片数量超过20');
             for(final bytes in images){
-              final png=bytes.length>=8&&List.generate(8,(i)=>bytes[i]==const [137,80,78,71,13,10,26,10][i]).every((v)=>v);
+              const pngMagic=[137,80,78,71,13,10,26,10];
+              final png=bytes.length>=pngMagic.length&&List.generate(pngMagic.length,(i)=>bytes[i]==pngMagic[i]).every((v)=>v);
               final jpeg=bytes.length>=4&&bytes[0]==255&&bytes[1]==216&&bytes[2]==255&&bytes[bytes.length-2]==255&&bytes.last==217;
               if((!png&&!jpeg)||bytes.length>5*1024*1024)throw StateError('评论图片格式或容量不支持');
               final digest=sha256.convert(bytes).toString();
               final name='rc18-'+digest+(png?'.png':'.jpg'),path='EPUB/images/$name';
-              if(!addedAssets.containsKey(path)){
+              if(!addedAssets.containsKey(path)&&!reusedImages.contains(path)){
                 if(names.contains(path))throw StateError('图片资源名称与原文件冲突');
                 assetBytes+=bytes.length;
                 if(assetBytes>maxAddedImageBytes)throw StateError('本轮图片超过20MiB');
@@ -209,7 +227,7 @@ class IncrementalReviewEpub {
             await for(final row in _rows(db,book.bookId,chapterId)){
               check();processed++;
               if(legacy){unlocated++;continue;}
-              if(![row.body,row.nickname].whereType<String>().every(_validXml)){unlocated++;continue;}
+              if(![row.body,row.nickname,row.id,row.source,row.bookId,row.chapterId,row.parentId,row.anchor?.text,row.anchor?.previousText,row.anchor?.nextText].whereType<String>().every(_validXml)){unlocated++;continue;}
               final key=_identity(row);
               final payload=sha256.convert(utf8.encode(jsonEncode(row.toJson()))).toString();
               if(old.containsKey(key)){
@@ -241,6 +259,10 @@ class IncrementalReviewEpub {
                   }
                 }else{
                   doc.rootElement.setAttribute('xmlns:epub','http://www.idpf.org/2007/ops');
+                  final head=_first(doc,'head');
+                  if(!head.childElements.any((e)=>e.name.local=='style'&&e.innerText.contains('.review-footnote'))){
+                    head.children.add(_el('style',{'type':'text/css'},[XmlText('.chapter-reviews{border-top:1px solid;margin-top:2em}.review-footnote{margin:1em 0}.review-reference{white-space:nowrap;text-decoration:none}.review-image img{max-width:100%;height:auto}.review-meta{font-size:.9em}.review-backlink{text-indent:0}') ]));
+                  }
                   final groupId=fresh('group'),refId=fresh('ref'),headingId=fresh('heading');
                   ref=_el('a',{'id':refId,'href':'#$groupId','class':'review-reference','epub:type':'noteref','role':'doc-noteref'});
                   para.children.add(ref);
