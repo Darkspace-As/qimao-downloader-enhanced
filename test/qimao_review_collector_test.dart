@@ -64,9 +64,9 @@ void main() {
     final old=Review(type:ReviewType.paragraph,source:'qimao-response',bookId:'123',
       chapterId:'c1',id:'p1',body:'旧评论',anchor:anchor);
     final events=<Map<String,Object?>>[];
-    var details=0;
+    var details=0,books=0;
     final collector=QimaoReviewCollector(maxRequests:10,minimumInterval:Duration.zero,
-      onMetrics:events.add,bookPage:(_,_,_) async => bookPage(null),
+      onMetrics:events.add,bookPage:(_,_,_) async {books++;return bookPage(null);},
       bubbles:(_,_,_) async => bubbleResponse([{'p':pid('另一段'),'c':2}]),
       paragraphPage:(_,_,_,cursor,_) async {details++;return paragraphPage(cursor);});
     DownloadEpubOptions setting(int limit)=>DownloadEpubOptions(authorizedOnlineReviews:true,
@@ -80,6 +80,7 @@ void main() {
     expect(second.reviews.map((r)=>r.id),['p2']);
     expect(second.paragraphComplete,isTrue);
     expect(details,2);
+    expect(books,0);
   });
 
   test('RC16 strategy and budget retain hard boundaries', () {

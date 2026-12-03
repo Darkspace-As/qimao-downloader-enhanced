@@ -363,7 +363,7 @@ class QimaoReviewCollector {
     }
 
     var bookPagesComplete = false;
-    if (!scanOnly) {
+    if (!scanOnly && (plan == null || options.bookReviews)) {
     try {
       status?.call('正在获取评分、评价人数及书评');
       bookPagesComplete = await collectPages(options.bookReviewLimit, (cursor, allowNetwork) async {
@@ -428,7 +428,7 @@ class QimaoReviewCollector {
       note(bookStopReason!);
       if (bookRatingOnlyRows > 0 && bookRatingsWritten == 0) note('来源含无文字评分，文字优先收录');
     } else { bookStopReason = null; }
-    if (!scanOnly && (evaluation.score == null || (evaluation.peopleCount == null && evaluation.peopleCountDisplay == null))) {
+    if (!scanOnly && (plan == null || options.bookReviews) && (evaluation.score == null || (evaluation.peopleCount == null && evaluation.peopleCountDisplay == null))) {
       note('评分或评价人数未返回');
     }
     publish();
@@ -489,7 +489,9 @@ class QimaoReviewCollector {
               final bYield = b.count < options.paragraphReviewLimit ? b.count : options.paragraphReviewLimit;
               final aGap = plan == null ? aYield : plan.gap(a.count,options.paragraphReviewLimit,plan.existing(book.bookId,chapter.id,a.anchor).length);
               final bGap = plan == null ? bYield : plan.gap(b.count,options.paragraphReviewLimit,plan.existing(book.bookId,chapter.id,b.anchor).length);
-              final order = plan?.strategy == ParagraphCollectionStrategy.complete ? aGap.compareTo(bGap) : bGap.compareTo(aGap);
+              final order = plan?.strategy == ParagraphCollectionStrategy.custom ? 0 :
+                plan?.strategy == ParagraphCollectionStrategy.popular ? b.count.compareTo(a.count) :
+                plan?.strategy == ParagraphCollectionStrategy.complete ? aGap.compareTo(bGap) : bGap.compareTo(aGap);
               return order == 0 ? a.anchor.index.compareTo(b.anchor.index) : order;
             });
             if (!scanOnly) {

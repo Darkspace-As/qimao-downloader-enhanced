@@ -462,6 +462,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         if (record['independentReviewCopy'] == true) const Text('独立评论新版 · 原文件评论未合并'),
         if (large && metrics is Map) Text('大容量增量：原评论 ${metrics['rc17OriginalRows'] ?? '—'} · 新增 ${metrics['rc17AddedRows'] ?? '—'}（含各类评论）'),
         if (large) const Text('通过大容量处理区续采；保留最初的正文快照'),
+        if (large && metrics is Map) Text('本轮未定位 ${metrics['rc17Unlocated'] ?? '—'} · 冲突 ${metrics['rc17Conflicts'] ?? '—'}'),
         if (finalized) const Text('评论临时数据已清理'),
         if (id is String && exists && record['format'] == 'epub' && status == '部分完成' && !finalized && !_selecting && !large)
           TextButton.icon(onPressed: manageable ? () => _supplement(id) : null,

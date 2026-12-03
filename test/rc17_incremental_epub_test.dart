@@ -36,7 +36,8 @@ void main(){
       body:'新增文字评论',anchor:ReviewAnchor(index:0,text:'原创正文'));
     await store.add([old,fresh]);
     final output=File(dir.path+'/new.epub');
-    final report=await IncrementalReviewEpub.merge(store,reader,source,output);
+    final report=await IncrementalReviewEpub.merge(store,reader,source,output,
+      imageAttachments:{IncrementalReviewEpub.imageIdentity(fresh):[png]});
     expect(report.original,1);expect(report.added,1);expect(report.duplicates,1);
     final a=await BoundedEpubZip.open(source),b=await BoundedEpubZip.open(output);
     for(final e in a.entries.where((e)=>e.name.startsWith('EPUB/images/'))){
@@ -45,6 +46,11 @@ void main(){
     final html=utf8.decode(await b.bytes(b.require('EPUB/text/chapter-1.xhtml')));
     expect(html,contains('旧图片评论'));expect(html,contains('新增文字评论'));
     expect(html,contains('review-image'));expect(html,contains('illustration'));
+    final newImages=b.entries.where((e)=>e.name.startsWith('EPUB/images/rc18-')).toList();
+    expect(newImages.length,1);expect(await b.bytes(newImages.single),png);
+    expect(utf8.decode(await b.bytes(b.require('EPUB/package.opf'))),contains(newImages.single.name.substring(5)));
+    const sampleDir=String.fromEnvironment('RC18_SAMPLE_DIR');
+    if(sampleDir.isNotEmpty){await Directory(sampleDir).create(recursive:true);await output.copy('$sampleDir/sample-rc18-incremental.epub');}
   });
 
   const requested=int.fromEnvironment('RC17_ROWS',defaultValue:20);
