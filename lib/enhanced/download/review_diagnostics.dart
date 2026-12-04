@@ -9,6 +9,18 @@ class ReviewDiagnostics {
   static final _lines = <String>[];
   static Future<void> _pending = Future<void>.value();
   static bool _loaded = false;
+  static int _dirty=0;
+  static const _critical={'http.failure','http.businessError','collect.networkStop','collect.end','continuous.batchEnd',
+    'continuous.end','continuous.export','continuous.workspaceFailed','download.failed','task.failed'};
+  static Future<void> _writeBuffered() async {
+    if(_dirty==0)return;
+    try{await storage.writeLog(_lines.join('\n'));_dirty=0;}catch(_){}
+  }
+  static Future<void> flush() {
+    final operation=_pending.then((_) async {await _load();await _writeBuffered();});
+    _pending=operation.catchError((Object _){});
+    return operation;
+  }
   static Future<void> _load() async {
     if (_loaded) return;
     try {
@@ -23,7 +35,8 @@ class ReviewDiagnostics {
       await _load();
       _lines.add(line);
       if (_lines.length > limit) _lines.removeRange(0, _lines.length - limit);
-      try { await storage.writeLog(_lines.join('\n')); } catch (_) { /* no impact on download */ }
+      _dirty++;
+      if(_dirty>=20||_critical.contains(event))await _writeBuffered();
     });
   }
   static String _shape(Object? value) {
@@ -82,7 +95,7 @@ class ReviewDiagnostics {
     }
     record('http.shape', fields);
   }
-  static Future<String> read() async { await _pending; await _load(); return _lines.join('\n'); }
+  static Future<String> read() async { await flush(); return _lines.join('\n'); }
   /// A fresh, local UTF-8 text snapshot; JSONL lines remain machine-readable.
   static Future<({String fileName, List<int> bytes})?> exportText({DateTime? now}) async {
     final value = await read();
@@ -96,6 +109,7 @@ class ReviewDiagnostics {
       await _load();
       await storage.writeLog('');
       _lines.clear();
+      _dirty=0;
     });
     _pending = operation.catchError((Object _) {});
     await operation;

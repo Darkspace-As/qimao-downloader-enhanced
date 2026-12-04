@@ -646,6 +646,12 @@ class _TaskMetrics extends StatelessWidget {
         'targetComplete'=>'达到收录目标','sourceStop'=>'来源停止或授权失效','paused'=>'主动暂停',
         'networkInterrupted'=>'网络中断，已保留进度','noProgress'=>'无有效新增进度','taskLimitOrTime'=>'达到任务额度或时间限制',_=>'未确认'}),
       row('已持久化评论', '${value('rc19StoredRows')} 条'),
+      if(metrics['rc24ElapsedMs'] is int)...[
+        row('本次采集耗时','${((metrics['rc24ElapsedMs'] as int)/60000).toStringAsFixed(1)} 分钟'),
+        row('本次新增有效评论',value('rc24NewRows')),
+        row('网络 / 等待耗时','${((metrics['rc24TotalNetworkMs'] as int? ?? 0)/1000).toStringAsFixed(1)} / ${((metrics['rc24TotalWaitMs'] as int? ?? 0)/1000).toStringAsFixed(1)} 秒'),
+        row('复用气泡索引 / 跳过已完成详情','${value('rc24TotalReusedMappings')} / ${value('rc24TotalSkippedCompleted')}'),
+      ],
       if(metrics['rc19Exported']!=true) const Text('最终导出前不生成 EPUB；暂停后从原任务恢复。'),
     ],
     row('实际 EPUB 写入', '书评 ${value('writtenBook')} · 段评 ${value('writtenParagraph')}'),

@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/enhanced/download/qimao_review_client.dart';
+import 'package:swiftcat_downloader/enhanced/download/review_network_error.dart';
 import 'package:swiftcat_downloader/enhanced/download/qimao_review_collector.dart';
 import 'package:swiftcat_downloader/enhanced/download/qimao_review_data.dart';
 import 'package:swiftcat_downloader/enhanced/download/review_checkpoint.dart';
@@ -58,7 +59,7 @@ void main() {
       final adapter = PagesAdapter([{'data': null, 'errors': {'code': code, 'details': 'private diagnostic text'}}]);
       final client = QimaoReviewClient(transport: Dio()..httpClientAdapter = adapter);
       await expectLater(client.fetchBook('123', nextId: QimaoBookPaging.folded(null), sort: '0'),
-        code == '44010102' ? throwsA(isA<FoldedReviewParameterException>()) : throwsStateError);
+        code == '44010102' ? throwsA(isA<FoldedReviewParameterException>()) : throwsA(isA<ReviewNetworkException>().having((e)=>e.kind,'kind',ReviewNetworkKind.sourceRejected)));
       expect(adapter.requests.length, 1);
     }
   });

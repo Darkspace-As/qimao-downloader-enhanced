@@ -92,6 +92,26 @@ class BubbleMapping {
   }
 }
 
+/// In-memory index for one scheduler run over one verified immutable snapshot.
+/// Historical coverage letters alone are never treated as verified evidence.
+class ReviewTaskIndex {
+  ReviewTaskIndex(this.book,this.chapters);
+  final Book book;
+  final Map<String,String> chapters;
+  final _mappings=<(String,String),(String,BubbleMapping)>{};
+  int _units=0;
+  (String,BubbleMapping)? lookup(BookChapter chapter)=>_mappings[(chapter.id,chapter.contentMd5??'')];
+  void remember(BookChapter chapter,String version,BubbleMapping mapping){
+    final key=(chapter.id,chapter.contentMd5??'');
+    if(_mappings.containsKey(key)||_mappings.length>=2048||mapping.malformedRows>0)return;
+    final units=mapping.matches.fold<int>(mapping.unresolved.length*32,(n,m)=>n+64+
+      m.anchor.text.length+(m.anchor.previousText?.length??0)+(m.anchor.nextText?.length??0));
+    if(_units+units>2000000)return;
+    _mappings[key]=(version,mapping);
+    _units+=units;
+  }
+}
+
 class _ReviewBudgetStop implements Exception {
   const _ReviewBudgetStop(this.reason);
   final String reason;
@@ -101,7 +121,7 @@ class QimaoReviewCollector {
   QimaoReviewCollector({required this.bookPage, required this.bubbles, required this.paragraphPage,
     this.maxRequests = 1000, this.maxPagesPerScope = 10, this.maxRows = 10000, this.maxTextUnits = 2000000,
     this.timeBudget = const Duration(minutes: 30), this.cacheTtl = const Duration(minutes: 10),
-    this.minimumInterval = const Duration(milliseconds: 500), this.isAuthorized, this.useCheckpoints = false, this.onMetrics}) {
+    this.minimumInterval = const Duration(milliseconds: 500), this.isAuthorized, this.useCheckpoints = false, this.onMetrics,this.cancelNetwork}) {
     if (maxRequests < 1 || maxPagesPerScope < 1 || maxRows < 1 || maxTextUnits < 1 ||
         timeBudget <= Duration.zero || cacheTtl < Duration.zero || minimumInterval < Duration.zero) {
       throw ArgumentError('Invalid review collection budget');
@@ -114,6 +134,7 @@ class QimaoReviewCollector {
   final Duration timeBudget, cacheTtl, minimumInterval;
   final Future<bool> Function()? isAuthorized;
   final bool useCheckpoints;
+  final void Function()? cancelNetwork;
   final void Function(Map<String, Object?>)? onMetrics;
   bool _active = false, _pauseRequested = false;
   bool get isActive => _active;
@@ -145,19 +166,20 @@ class QimaoReviewCollector {
 
   Future<DownloadReviewData> collect(Book book, Map<String, String> chapters, DownloadEpubOptions options,
       void Function(String)? status, {int? taskRequestLimit, Duration? taskTimeBudget,
-        Future<void> Function()? beforeNetwork, Future<void> Function(List<Review>)? persistRows}) async {
+        Future<void> Function()? beforeNetwork, Future<void> Function(List<Review>)? persistRows,ReviewTaskIndex? taskIndex}) async {
+    if(taskIndex!=null&&(!identical(taskIndex.book,book)||!identical(taskIndex.chapters,chapters)))throw ArgumentError('任务索引与快照不一致');
     if (taskRequestLimit != null && (taskRequestLimit < 1 || taskRequestLimit > 1000)) throw ArgumentError('任务额度无效');
     if (_active) throw StateError('已有评论收录任务');
     _active = true;
     _pauseRequested = false;
     try { return await _collect(book, chapters, options, status, taskRequestLimit ?? maxRequests,
-      taskTimeBudget ?? timeBudget, beforeNetwork, persistRows); }
+      taskTimeBudget ?? timeBudget, beforeNetwork, persistRows,taskIndex); }
     finally { _active = false; _pauseRequested = false; }
   }
 
   Future<DownloadReviewData> _collect(Book book, Map<String, String> chapters, DownloadEpubOptions options,
       void Function(String)? status, int requestLimit, Duration durationLimit,
-      Future<void> Function()? beforeNetwork, Future<void> Function(List<Review>)? persistRows) async {
+      Future<void> Function()? beforeNetwork, Future<void> Function(List<Review>)? persistRows,ReviewTaskIndex? taskIndex) async {
     if (!options.authorizedOnlineReviews || (isAuthorized != null && !await isAuthorized!())) {
       if (beforeNetwork != null) {
         onMetrics?.call({'rc19HardStop':true,'paused':false,'requests':0,
@@ -169,8 +191,8 @@ class QimaoReviewCollector {
     options.validate();
     final plan = options.collectionPlan;
     final scanOnly = plan?.scanOnly == true;
-    final key = _key(book, chapters, options);
-    final cached = _cache[key];
+    final key = beforeNetwork==null&&plan==null?_key(book, chapters, options):null;
+    final cached = key==null?null:_cache[key];
     if (beforeNetwork == null && plan == null && cached != null && DateTime.now().difference(cached.$1) < cacheTtl) {
       onMetrics?.call({...cached.$3, 'reviewPhase': 'cached', 'bookRequests': 0, 'bubbleRequests': 0, 'paragraphRequests': 0, 'bookCollected': cached.$2.reviews.where((r) => r.chapterId == null).length, 'paragraphCollected': cached.$2.reviews.where((r) => r.chapterId != null).length, 'requests': 0, 'requestLimit': requestLimit, 'bookComplete': cached.$2.bookComplete, 'paragraphComplete': cached.$2.paragraphComplete,
         'bookRatingsCollected': cached.$2.reviews.where((r) => r.isRatingOnly).length,
@@ -184,6 +206,8 @@ class QimaoReviewCollector {
     final checkpoint = useCheckpoints ? await ReviewCheckpoint.open(_checkpointKey(book, options)) : null;
     ReviewDiagnostics.record('checkpoint.open', {'bookId': book.bookId, 'schema': 'chapter-scoped-v2', 'storedPages': checkpoint?.pageCount ?? 0, 'enabled': useCheckpoints});
     final clock = Stopwatch()..start();
+    final checkpointStart=checkpoint?.pageCount??0;
+    var reusedMappings=0,skippedCompleted=0;
     var reusedPages = 0, bookCacheHits = 0, bubbleCacheHits = 0, paragraphCacheHits = 0;
     var checkpointFailed = false;
     var bookIssue = false;
@@ -296,8 +320,9 @@ class QimaoReviewCollector {
         if(e.isSoft)throw _ReviewBudgetStop(e.kind.name);
         rethrow;
       } on TimeoutException {
+        cancelNetwork?.call();
         networkStop=ReviewNetworkKind.totalTimeout;
-        stopReason=networkStop!.name;
+        stopReason=ReviewNetworkKind.totalTimeout.name;
         stopped=true;
         ReviewDiagnostics.record('collect.networkStop',{'bookId':book.bookId,'kind':stopReason,'soft':true});
         throw _ReviewBudgetStop(stopReason!);
@@ -347,8 +372,9 @@ class QimaoReviewCollector {
         }
       }
       final parsed = parse(raw);
-      if(cacheable(parsed))verifiedFreshPages++;
-      if (checkpoint != null && cacheable(parsed)) {
+      final valid=cacheable(parsed);
+      if(valid)verifiedFreshPages++;
+      if (checkpoint != null && valid) {
         if (!await checkpoint.savePage(id, raw)) checkpointFailed = true;
       }
       return parsed;
@@ -505,15 +531,17 @@ class QimaoReviewCollector {
           note('部分章节缺少目录校验值或原文');
           continue;
         }
-        final chapterVersion = _chapterVersion(chapter, text);
+        final indexed=taskIndex?.lookup(chapter);
+        final chapterVersion=indexed?.$1??_chapterVersion(chapter,text);
         status?.call('正在核验段评气泡 ${i + 1}/${book.catalog.length} 章');
         try {
-          final mapping = await verifiedPage(['bubble', chapterVersion],
+          final mapping = indexed?.$2??await verifiedPage(['bubble', chapterVersion],
             () => bubbles(book.bookId, chapter.id, hash),
             (raw) => BubbleMapping.parse(chapter.id, text, raw),
             (parsed) => parsed.malformedRows == 0,
             allowNetwork: bubbleRequests < bubbleQuota || discoveredParagraphScopes == 0,
             limitReason: '本次气泡核验配额已用尽');
+          if(indexed!=null){reusedMappings++;}else{taskIndex?.remember(chapter,chapterVersion,mapping);}
           if (mapping.unresolved.isNotEmpty || mapping.malformedRows > 0) {
             paragraphComplete = false;
             unresolvedCount += mapping.unresolved.length;
@@ -535,6 +563,16 @@ class QimaoReviewCollector {
               final count = plan?.existing(book.bookId,chapter.id,match.anchor).length ?? 0;
               existingMatchedRows += count;
               plannedGapRows += plan?.gap(match.count,options.paragraphReviewLimit,count) ?? target;
+            }
+            if(!scanOnly&&mapping.unresolved.isEmpty&&mapping.malformedRows==0&&mapping.matches.every((m)=>
+                (plan?.existing(book.bookId,chapter.id,m.anchor).length??0)>=(m.count<options.paragraphReviewLimit?m.count:options.paragraphReviewLimit))){
+              skippedCompleted++;
+              satisfiedByExisting+=mapping.matches.length;
+              completedParagraphScopes+=mapping.matches.length;
+              fullyCoveredChapters.add(i);
+              chapterStates[i]='C';
+              publish();
+              continue;
             }
             // Keep cross-chapter fairness; within each chapter prioritize the
             // highest expected usable yield, with original order as tie break.
@@ -719,12 +757,14 @@ class QimaoReviewCollector {
       'rc24NetworkStop':networkStop?.name,'rc24SoftStop':networkStop!=null&&ReviewNetworkException(networkStop!).isSoft,
       'rc24ChapterErrors':chapterErrors,'rc24VerifiedFreshPages':verifiedFreshPages,
       'rc24NetworkMs':networkMs,'rc24WaitMs':waitMs,
+      'rc24ReusedMappings':reusedMappings,'rc24SkippedCompleted':skippedCompleted,
+      'rc24NewCheckpointPages':(checkpoint?.pageCount??0)-checkpointStart,
       'rc19TimeExhausted': clock.elapsed >= durationLimit});
     final data = DownloadReviewData(reviews: List.unmodifiable(rows),
       evaluationFields: Map.unmodifiable(evaluation.fields), bookComplete: bookComplete,
       paragraphComplete: paragraphComplete, paragraphSourceCounts: Map.unmodifiable(sourceCounts),
       sourceWarnings: List.unmodifiable(notes));
-    if (beforeNetwork == null && plan == null && bookComplete && paragraphComplete && notes.isEmpty && cacheTtl > Duration.zero) {
+    if (key!=null && bookComplete && paragraphComplete && notes.isEmpty && cacheTtl > Duration.zero) {
       _cache.removeWhere((_, value) => DateTime.now().difference(value.$1) >= cacheTtl);
       if (_cache.length >= 4) _cache.remove(_cache.keys.first);
       _cache[key] = (DateTime.now(), data, coverageMetrics);

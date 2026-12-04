@@ -10,6 +10,8 @@ import 'review_diagnostics.dart';
 class QimaoReviewClient {
   QimaoReviewClient({Dio? transport}) : _dio = transport ?? Dio(BaseOptions(connectTimeout: const Duration(seconds: 15)));
   final Dio _dio;
+  CancelToken? _activeToken;
+  void cancelActive(){_activeToken?.cancel('collection stopped');}
   final _api = ApiClient();
   static const _origin = 'https://api-cmnt.wtzw.com';
   static const _maxBytes = 5 * 1024 * 1024;
@@ -18,7 +20,9 @@ class QimaoReviewClient {
     Map<String, String>? query, Map<String, String>? data,
     String appVersion = '73720'}) async {
     final watch = Stopwatch()..start();
+    if(_activeToken!=null)throw const ReviewNetworkException(ReviewNetworkKind.cancelled);
     final token=CancelToken();
+    _activeToken=token;
     var deadline=false;
     final timer=Timer(const Duration(seconds:35),(){deadline=true;token.cancel('deadline');});
     try {
@@ -87,6 +91,7 @@ class QimaoReviewClient {
     } finally {
       timer.cancel();
       if(!token.isCancelled)token.cancel('request finished');
+      _activeToken=null;
     }
   }
 

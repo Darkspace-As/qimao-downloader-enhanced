@@ -484,6 +484,7 @@ final downloadMetricsProvider = StateProvider<Map<String, Object?>>((ref) => con
 final qimaoCollectorProvider = Provider<QimaoReviewCollector>((ref) {
   final client = QimaoReviewClient();
   return QimaoReviewCollector(
+    cancelNetwork:client.cancelActive,
     useCheckpoints: true,
     onMetrics: (values) { final n = ref.read(downloadMetricsProvider.notifier); n.state = {...n.state, ...values}; },
     isAuthorized: DownloadSettings.loadReviewConsent,
