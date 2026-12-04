@@ -9,6 +9,7 @@ import '../reviews/review.dart';
 import 'download_epub.dart';
 import 'epub_source_snapshot.dart';
 import 'epub_review_recovery.dart';
+import 'review_diagnostics.dart';
 
 class ContinuousReviewPending implements Exception {
   const ContinuousReviewPending(this.reason);
@@ -85,16 +86,23 @@ class ContinuousReviewWorkspace {
       'preserved':[for(final row in preservedReviews) _key(row)],
       'paragraphComplete':!snapshot.options.paragraphReviews,
     });
+    var stage='snapshot';
     try {
       await EpubSourceSnapshot.save(utf8.encode('rc19:$id'),snapshot);
+      stage='sqlite';
+      ReviewDiagnostics.record('continuous.workspaceStage',{'revision':'rc22','bookId':snapshot.book.bookId,'stage':stage});
       if(preservedReviews.any((r)=>r.bookId!=snapshot.book.bookId)){throw StateError('原评论书籍身份不一致');}
       await workspace.persist(preservedReviews);
       if((await workspace.preservedRows()).length!=preservedReviews.length){throw StateError('原评论无法完整保存');}
+      stage='manifest';
       await workspace._write();
+      ReviewDiagnostics.record('continuous.workspaceReady',{'revision':'rc22','bookId':snapshot.book.bookId,'limit':limit});
       return workspace;
-    }catch(_){
-      await EpubSourceSnapshot.discardSnapshot(digest(id),legacy:false);
-      await dir.delete(recursive:true);
+    }catch(e){
+      ReviewDiagnostics.record('continuous.workspaceFailed',{'revision':'rc22','bookId':snapshot.book.bookId,'stage':stage,'kind':e.runtimeType.toString()});
+      // Cleanup is best effort; never mask the original initialization error.
+      try {await EpubSourceSnapshot.discardSnapshot(digest(id),legacy:false);} catch (_) {}
+      try {await dir.delete(recursive:true);} catch (_) {}
       rethrow;
     }
   }

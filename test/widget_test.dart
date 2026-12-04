@@ -70,6 +70,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('番茄小说'), findsOneWidget);
       expect(find.text('在线搜索番茄小说（书名或 ID）'), findsOneWidget);
+      expect(find.byKey(const ValueKey('fanqie-batch-box')),findsOneWidget);
+      expect(find.text('请输入小说ID以获取信息'),findsOneWidget);
       expect(find.text('输入书名开始实时搜索'), findsNothing);
       expect(find.text('实时在线搜索、章节目录及小说下载'), findsNothing);
       expect(find.text('连接番茄只读服务'), findsNothing);
@@ -81,11 +83,12 @@ void main() {
       expect(find.text('短剧'), findsNothing);
       await tester.tap(find.text('设置').first);
       await tester.pumpAndSettle();
-      for (final label in ['主题显示', '任务管理', '高级离线导出', '独立评论工具', '评论临时处理区', '我的书库', '使用指南', '工具与诊断', '关于猫番']) {
+      for (final label in ['主题显示', '高级离线导出', '独立评论工具', '评论临时处理区', '我的书库', '使用指南']) {
         expect(find.text(label), findsOneWidget);
       }
-      expect(tester.getTopLeft(find.text('使用指南')).dy, lessThan(tester.getTopLeft(find.text('工具与诊断')).dy));
-      expect(tester.getTopLeft(find.text('工具与诊断')).dy, lessThan(tester.getTopLeft(find.text('关于猫番')).dy));
+      expect(find.text('任务管理'), findsNothing);
+      await tester.tap(find.text('书籍设置').first);
+      await tester.pumpAndSettle();
       expect(find.text('任务管理'), findsOneWidget);
       await tester.tap(find.text('任务管理'));
       await tester.pumpAndSettle();
@@ -93,12 +96,10 @@ void main() {
       expect(find.byType(BackButton), findsOneWidget);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('书籍设置').first);
-      await tester.pumpAndSettle();
       final group = find.byKey(const ValueKey('book-settings-group'));
       expect(group, findsOneWidget);
-      expect(find.descendant(of: group, matching: find.byType(ListTile)), findsNWidgets(5));
-      expect(find.descendant(of: group, matching: find.byType(Divider)), findsNWidgets(4));
+      expect(find.descendant(of: group, matching: find.byType(ListTile)), findsNWidgets(6));
+      expect(find.descendant(of: group, matching: find.byType(Divider)), findsNWidgets(5));
       expect(find.text('扉页与书籍资料'), findsOneWidget);
       await tester.tap(find.text('设置').first);
       await tester.pumpAndSettle();
@@ -114,6 +115,10 @@ void main() {
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(find.text('诊断日志'), findsNothing);
+      await tester.ensureVisible(find.text('使用指南'));
+      await tester.tap(find.text('使用指南'));
+      await tester.pumpAndSettle();
+      expect(find.text('关于猫番'),findsOneWidget);
       await tester.ensureVisible(find.text('工具与诊断'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('工具与诊断'));
@@ -121,6 +126,8 @@ void main() {
       expect(find.text('诊断日志'), findsOneWidget);
       expect(find.text('清除评论采集缓存'), findsOneWidget);
       expect(find.text('清除 EPUB 补评快照'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       await tester.tap(find.text('七猫'));

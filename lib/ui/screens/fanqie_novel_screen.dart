@@ -91,6 +91,53 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     });
   }
 
+  Future<void> _batchImport() async {
+    final input=TextEditingController();
+    String? raw;
+    try{
+      raw=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('番茄批量导入'),
+        content:TextField(controller:input,maxLines:6,maxLength:1200,decoration:const InputDecoration(labelText:'小说 ID（每行一个）',hintText:'仅支持数字 ID，最多30本')),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('取消')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,input.text),child:const Text('获取信息'))]));
+    }finally{input.dispose();}
+    if(!mounted||raw==null)return;
+    final ids=raw.split(RegExp(r'[\s,，;；]+')).where((s)=>s.isNotEmpty).toSet().toList();
+    if(ids.isEmpty||ids.length>30||ids.any((id)=>!RegExp(r'^[0-9]{1,30}$').hasMatch(id))){
+      setState(()=>_status='请输入1–30个有效番茄小说ID');return;
+    }
+    final books=<Book>[];
+    for(final id in ids){
+      if(!mounted)return;
+      setState(()=>_status='正在获取 ${books.length+1}/${ids.length} 本资料');
+      books.add(await (_service??_public).detail(id));
+    }
+    if(!mounted)return;
+    final selection=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text('已获取 ${books.length} 本小说'),
+      content:SizedBox(width:420,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        const Text('可选择单本查看，或顺序下载全部已授权书籍的前60章（不足60章则全部）。'),
+        for(final b in books)ListTile(title:Text(b.title),subtitle:Text('${b.author} · ${b.catalog.length} 章'),onTap:()=>Navigator.pop(ctx,b.bookId)),
+      ]))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('取消')),
+        if(_service!=null)FilledButton(onPressed:()=>Navigator.pop(ctx,'batch'),child:const Text('确认批量 EPUB'))]));
+    if(!mounted||selection==null)return;
+    if(selection!='batch'){await _openOnline(selection);return;}
+    final service=_service;
+    if(service==null)return;
+    final settings=await DownloadSettings.load();
+    for(final book in books){
+      if(!mounted)return;
+      final last=book.catalog.length>FanqieServiceClient.maxChapters?FanqieServiceClient.maxChapters:book.catalog.length;
+      if(last==0)throw StateError('无可用章节');
+      final bundle=await service.download(book,1,last,reviewLimit:settings.bookReviews?settings.bookReviewLimit:0,
+        onStatus:(s){if(mounted)setState(()=>_status='${book.title} · $s');});
+      if(!mounted)return;
+      await _export(bundle,true);
+    }
+    if(mounted)setState(()=>_status='批量导出已完成，文件见书籍设置 → 任务管理');
+  }
+
   Future<void> _downloadOnline(bool epub) async {
     final service = _service;
     if (service == null) {
@@ -163,19 +210,25 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
   Widget build(BuildContext context) {
     final header = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('番茄小说', style: Theme.of(context).textTheme.headlineSmall),
+      const SizedBox(height:8),
+      const Text('搜索小说，使用书籍设置中的默认配置下载。'),
       const SizedBox(height: 20),
-      TextField(controller: _search, enabled: !_busy, textInputAction: TextInputAction.search,
+      TextField(key:const ValueKey('fanqie-search-box'),controller: _search, enabled: !_busy, textInputAction: TextInputAction.search,
         onSubmitted: (_) => _run(_searchOnline),
         decoration: InputDecoration(hintText: '在线搜索番茄小说（书名或 ID）', prefixIcon: const Icon(Icons.search),
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
           prefixIconConstraints: const BoxConstraints(minWidth: 48, minHeight: 56),
           suffixIconConstraints: const BoxConstraints(minWidth: 48, minHeight: 56),
           suffixIcon: IconButton(tooltip: '在线搜索', onPressed: _busy ? null : () => _run(_searchOnline), icon: const Icon(Icons.arrow_forward)))),
+      const SizedBox(height:12),
+      Material(color:Colors.transparent,child:InkWell(borderRadius:BorderRadius.circular(20),onTap:_busy?null:()=>_run(_batchImport),child:InputDecorator(
+        key:const ValueKey('fanqie-batch-box'),decoration:const InputDecoration(contentPadding:EdgeInsets.symmetric(horizontal:16,vertical:16),prefixIcon:Icon(Icons.playlist_add),suffixIcon:Icon(Icons.chevron_right),prefixIconConstraints:BoxConstraints(minWidth:48,minHeight:56),suffixIconConstraints:BoxConstraints(minWidth:48,minHeight:56)),child:Text('批量导入',style:Theme.of(context).textTheme.bodyLarge)))),
       if (_busy || _status.isNotEmpty) const SizedBox(height: 12),
       if (_busy) const LinearProgressIndicator(),
       if (_status.isNotEmpty) Text(_status),
     ]);
     final hasDetail = _onlineBook != null || _onlineResults.isNotEmpty;
+    const empty=Card(child:Padding(padding:EdgeInsets.all(24),child:Center(child:Text('请输入小说ID以获取信息'))));
     final detail = Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (_onlineBook != null) ...[
         Text(_onlineBook!.title, style: Theme.of(context).textTheme.titleLarge),
@@ -198,10 +251,10 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       if (constraints.maxWidth >= 720) {
         return Padding(padding: const EdgeInsets.all(24), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: SingleChildScrollView(child: header)), const SizedBox(width: 20),
-          Expanded(flex: 2, child: hasDetail ? SingleChildScrollView(child: detail) : const SizedBox.shrink()),
+          Expanded(flex: 2, child: hasDetail ? SingleChildScrollView(child: detail) : empty),
         ]));
       }
-      return ListView(padding: const EdgeInsets.all(20), children: [header, if (hasDetail) ...[const SizedBox(height: 20), detail]]);
+      return ListView(padding: const EdgeInsets.all(20), children: [header,const SizedBox(height:20),hasDetail?detail:empty]);
     });
   }
 }

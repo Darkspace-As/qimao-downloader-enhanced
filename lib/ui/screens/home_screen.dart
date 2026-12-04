@@ -1,5 +1,7 @@
 // SSLA v1.0 or later; non-commercial. Updated 2026-12-01.
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
+import '../widgets/appearance_controls.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -41,20 +43,24 @@ class HomeScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends ConsumerState<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProviderStateMixin {
+  late final AnimationController _tabMotion=AnimationController(vsync:this,duration:const Duration(milliseconds:380),value:1);
   final searchController = TextEditingController();
   final _detailKey = GlobalKey();
   int _page = 0;
 
   @override
   void dispose() {
+    _tabMotion.dispose();
     searchController.dispose();
     super.dispose();
   }
 
   void _select(int index) {
     FocusScope.of(context).unfocus();
+    if(_page==index)return;
     setState(() => _page = index);
+    if(!MediaQuery.disableAnimationsOf(context))_tabMotion.forward(from:0);
   }
 
   void _performSearch() {
@@ -189,6 +195,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _bookSettings() => ListView(padding: const EdgeInsets.all(20), children: [
     const _SectionHeading(title: '书籍设置', subtitle: '设置一次，后续下载自动使用。'),
     Card(key: const ValueKey('book-settings-group'), child: Column(children: [
+            ListTile(leading: const Icon(Icons.download_outlined), title: const Text('任务管理'),
+              subtitle: const Text('当前任务 · 下载历史 · 文件操作'), trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DownloadCenterScreen()))),
+            const Divider(height: 1),
+
       ListTile(leading: const Icon(Icons.auto_stories_outlined), title: const Text('扉页与书籍资料'),
         subtitle: const Text('单页布局、封面、署名、文案与预览'), trailing: const Icon(Icons.chevron_right),
         onTap: () => _openDownloadSettings('title')),
@@ -300,10 +311,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _AppearanceSettingsScreen())))),
           const SizedBox(height: 12),
           Card(child: Column(children: [
-            ListTile(leading: const Icon(Icons.download_outlined), title: const Text('任务管理'),
-              subtitle: const Text('当前任务 · 下载历史 · 文件操作'), trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DownloadCenterScreen()))),
-            const Divider(height: 1),
             ListTile(leading: const Icon(Icons.menu_book_outlined), title: const Text('高级离线导出'),
               subtitle: const Text('TXT / EPUB3 · 排版 · 封面'), trailing: const Icon(Icons.chevron_right), onTap: _openExport),
             const Divider(height: 1),
@@ -321,14 +328,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ]),
         Padding(padding: const EdgeInsets.only(top: 32), child: Card(child: Column(children: [
           ListTile(leading: const Icon(Icons.help_outline), title: const Text('使用指南'),
+            subtitle: const Text('操作说明 · 工具与诊断 · 关于猫番'),
             trailing: const Icon(Icons.chevron_right), onTap: _openGuide),
-          const Divider(height: 1),
-          ListTile(leading: const Icon(Icons.build_outlined), title: const Text('工具与诊断'),
-            subtitle: const Text('评论授权、诊断日志与缓存维护'), trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _MaintenanceSettingsScreen()))),
-          const Divider(height: 1),
-          ListTile(leading: const Icon(Icons.info_outline), title: const Text('关于猫番'),
-            trailing: const Icon(Icons.chevron_right), onTap: _openAbout),
         ]))),
       ]),
     ),
@@ -336,25 +337,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _openGuide() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(
     appBar: AppBar(title: const Text('使用指南')),
-    body: ListView(padding: const EdgeInsets.all(20), children: const [
-      Text('1. 书籍设置', style: TextStyle(fontWeight: FontWeight.bold)),
-      Text('先设置扉页、排版、评论和气泡，保存后下载时自动使用。'),
-      SizedBox(height: 20),
-      Text('2. 搜索与下载', style: TextStyle(fontWeight: FontWeight.bold)),
-      Text('七猫页搜索小说或输入书籍 ID，点开始下载。默认整本；展开本次任务可改章节范围与资料。'),
-      SizedBox(height: 20),
-      Text('3. 管理文件', style: TextStyle(fontWeight: FontWeight.bold)),
-      Text('设置 → 任务管理，查看文件是否存在、打开、另存副本或分别删除历史和文件。'),
-      SizedBox(height: 20),
-      Text('4. 评论与兼容性', style: TextStyle(fontWeight: FontWeight.bold)),
-      Text('在设置中确认有权访问评论后，可自动读取评价并在下载时收录；评论不完整仍保留正文。扉页固定版式需阅读器支持，正文仍可调整字号。'),
+    body: ListView(padding: const EdgeInsets.all(20), children: [
+      Card(child: Column(children:[
+        ListTile(leading:const Icon(Icons.build_outlined),title:const Text('工具与诊断'),subtitle:const Text('评论授权、诊断日志与缓存维护'),trailing:const Icon(Icons.chevron_right),
+          onTap:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const _MaintenanceSettingsScreen()))),
+        const Divider(height:1),
+        ListTile(leading:const Icon(Icons.info_outline),title:const Text('关于猫番'),trailing:const Icon(Icons.chevron_right),onTap:_openAbout),
+      ])),
+      const SizedBox(height:24),
+      const Text('1. 书籍设置', style: TextStyle(fontWeight: FontWeight.bold)),
+      const Text('先设置扉页、排版、评论和气泡，保存后下载时自动使用。'),
+      const SizedBox(height: 20),
+      const Text('2. 搜索与下载', style: TextStyle(fontWeight: FontWeight.bold)),
+      const Text('七猫页搜索小说或输入书籍 ID，点开始下载。默认整本；展开本次任务可改章节范围与资料。'),
+      const SizedBox(height: 20),
+      const Text('3. 管理文件', style: TextStyle(fontWeight: FontWeight.bold)),
+      const Text('书籍设置 → 任务管理，查看文件是否存在、打开、另存副本或分别删除历史和文件。'),
+      const SizedBox(height: 20),
+      const Text('4. 评论与兼容性', style: TextStyle(fontWeight: FontWeight.bold)),
+      const Text('在设置中确认有权访问评论后，可自动读取评价并在下载时收录；评论不完整仍保留正文。扉页固定版式需阅读器支持，正文仍可调整字号。'),
     ]),
   )));
 
   void _openAbout() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(
     appBar: AppBar(title: const Text('关于猫番')),
     body: ListView(padding: const EdgeInsets.all(20), children: [
-      Image.asset('assets/logo.png', height: 72),
+      const Center(child:AppBrandIcon(size:72)),
       const SizedBox(height: 12),
       const Center(child: Text('猫番 MaoFan · EPUB First')),
       Center(child: Text(globalPackageInfo?.version ?? '开发候选')),
@@ -386,6 +394,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('猫番'),
+        flexibleSpace:ClipRect(child:BackdropFilter(filter:ImageFilter.blur(sigmaX:18,sigmaY:18),child:const SizedBox.expand())),
+        leading:const Padding(padding:EdgeInsets.all(12),child:AppBrandIcon()),
 
       ),
       body: SafeArea(child: Row(children: [
@@ -403,11 +413,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           const VerticalDivider(width: 1),
         ],
         Expanded(child: Column(children: [
-          Expanded(child: pages),
+          Expanded(child: FadeTransition(opacity:Tween<double>(begin:.78,end:1).animate(CurvedAnimation(parent:_tabMotion,curve:Curves.easeOutCubic)),child:pages)),
           const StatusBar(),
         ])),
       ])),
-      bottomNavigationBar: wide ? null : NavigationBar(
+      bottomNavigationBar: wide ? null : Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:ClipRRect(borderRadius:BorderRadius.circular(32),child:BackdropFilter(filter:ImageFilter.blur(sigmaX:18,sigmaY:18),child:NavigationBar(
+        animationDuration:const Duration(milliseconds:380),
         selectedIndex: _page,
         onDestinationSelected: _select,
         destinations: [
@@ -415,7 +426,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             NavigationDestination(icon: Icon(_icons[i]),
               selectedIcon: Icon(_selectedIcons[i]), label: _labels[i]),
         ],
-      ),
+      )))),
     );
   }
 }
@@ -457,7 +468,7 @@ class _AppearanceSettingsScreen extends ConsumerWidget {
                     ThemeMode.dark => '深色',
                   }),
                   selected: mode == option,
-                  onSelected: (_) => ref.read(themeProvider.notifier).setMode(option),
+                  onSelected: (_) {ref.read(themeProvider.notifier).setMode(option);saveAppearanceWithFeedback(context,ref);},
                 ),
             ]),
             const SizedBox(height: 24),
@@ -466,14 +477,14 @@ class _AppearanceSettingsScreen extends ConsumerWidget {
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final option in AppPalette.values)
                 ChoiceChip(
-                  avatar: CircleAvatar(backgroundColor: option.seed),
+                  avatar: CircleAvatar(backgroundColor: option==AppPalette.custom?ref.watch(customColorProvider):option.seed),
                   label: Text(option.label),
                   selected: palette == option,
-                  onSelected: (_) => ref.read(paletteProvider.notifier).state = option,
+                  onSelected: (_) {ref.read(paletteProvider.notifier).state = option;saveAppearanceWithFeedback(context,ref);},
                 ),
             ]),
             const SizedBox(height: 12),
-            const Text('外观设置当前仅在应用会话内保留。'),
+            const AppearanceControls(),
           ]),
         )),
         const SizedBox(height: 16),

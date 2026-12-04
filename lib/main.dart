@@ -1,5 +1,6 @@
 // SSLA v1.0 or later; non-commercial. Updated 2026-12-01.
 import 'package:flutter/material.dart';
+import 'providers/appearance_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:window_size/window_size.dart';
@@ -33,34 +34,55 @@ Future<void> main() async {
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
     setWindowTitle('猫番');
   }
-  runApp(const ProviderScope(child: MyApp()));
+  final appearance=await loadAppearance();
+  final palette=AppPalette.values.where((p)=>p.name==appearance['palette']).firstOrNull??AppPalette.mint;
+  final mode=ThemeMode.values.where((p)=>p.name==appearance['mode']).firstOrNull??ThemeMode.system;
+  final color=appearance['color'];
+  final icon=appearance['icon'];
+  runApp(ProviderScope(overrides:[
+    paletteProvider.overrideWith((ref)=>palette),
+    themeProvider.overrideWith((ref)=>ThemeNotifier()..setMode(mode)),
+    customColorProvider.overrideWith((ref)=>color is int?Color(color|0xFF000000):AppPalette.mint.seed),
+    customIconProvider.overrideWith((ref)=>icon is String&&icon.length<1000000?icon:null),
+  ],child:const MyApp()));
 }
 
-ThemeData appTheme(AppPalette palette, Brightness brightness) {
-  final scheme = ColorScheme.fromSeed(seedColor: palette.seed, brightness: brightness);
+ThemeData appTheme(AppPalette palette, Brightness brightness, {Color? customColor}) {
+  final seed=palette==AppPalette.custom?customColor??palette.seed:palette.seed;
+  final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness,
+    dynamicSchemeVariant: palette==AppPalette.monochrome||palette==AppPalette.graphite||palette==AppPalette.silver?DynamicSchemeVariant.monochrome:DynamicSchemeVariant.tonalSpot);
+  final dark=brightness==Brightness.dark;
   return ThemeData(
     colorScheme: scheme,
     useMaterial3: true,
     fontFamily: 'HarmonyOSSansSC',
-    scaffoldBackgroundColor: scheme.surface,
+    scaffoldBackgroundColor: Colors.transparent,
+    pageTransitionsTheme: PageTransitionsTheme(builders:{
+      for(final platform in TargetPlatform.values) platform: const _GlassPageTransition(),
+    }),
+    navigationBarTheme: NavigationBarThemeData(backgroundColor:scheme.surface.withValues(alpha:.74),
+      elevation:0,indicatorColor:scheme.primaryContainer.withValues(alpha:.86)),
+    dialogTheme: DialogThemeData(backgroundColor:scheme.surfaceContainerHigh,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(28))),
+    filledButtonTheme: FilledButtonThemeData(style:FilledButton.styleFrom(minimumSize:const Size(0,48),shape:const StadiumBorder(),animationDuration:const Duration(milliseconds:320))),
+    outlinedButtonTheme: OutlinedButtonThemeData(style:OutlinedButton.styleFrom(minimumSize:const Size(0,46),shape:const StadiumBorder(),animationDuration:const Duration(milliseconds:320))),
     appBarTheme: AppBarTheme(
-      backgroundColor: scheme.surface,
+      backgroundColor: scheme.surface.withValues(alpha:.78),
       foregroundColor: scheme.onSurface,
       elevation: 0,
       scrolledUnderElevation: 0,
     ),
     cardTheme: CardThemeData(
       elevation: 0,
-      color: scheme.surfaceContainerLow,
+      color: scheme.surfaceContainerLowest.withValues(alpha:dark ? .68 : .77),
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24),side:BorderSide(color:scheme.outlineVariant.withValues(alpha:.55))),
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
-      fillColor: scheme.surfaceContainerLow,
+      fillColor: scheme.surfaceContainerLowest.withValues(alpha:.74),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(20),
-        borderSide: BorderSide.none,
+        borderSide: BorderSide(color:scheme.outlineVariant.withValues(alpha:.45)),
       ),
     ),
   );
@@ -73,6 +95,7 @@ class MyApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(themeProvider);
     final palette = ref.watch(paletteProvider);
+    final color=ref.watch(customColorProvider);
     return MaterialApp(
       title: '猫番',
       locale: const Locale('zh', 'CN'),
@@ -83,10 +106,31 @@ class MyApp extends ConsumerWidget {
         GlobalWidgetsLocalizations.delegate,
       ],
       debugShowCheckedModeBanner: false,
-      theme: appTheme(palette, Brightness.light),
-      darkTheme: appTheme(palette, Brightness.dark),
+      theme: appTheme(palette, Brightness.light,customColor:color),
+      darkTheme: appTheme(palette, Brightness.dark,customColor:color),
+      themeAnimationDuration:const Duration(milliseconds:380),
+      themeAnimationCurve:Curves.easeInOutCubic,
+      builder:(context,child){
+        final scheme=Theme.of(context).colorScheme;
+        return DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
+          colors:[scheme.surface,Color.alphaBlend(scheme.primary.withValues(alpha:.10),scheme.surface),scheme.surfaceContainer])),
+          child:child??const SizedBox.shrink());
+      },
       themeMode: mode,
       home: const HomeScreen(),
     );
+  }
+}
+
+class _GlassPageTransition extends PageTransitionsBuilder {
+  const _GlassPageTransition();
+  @override Duration get transitionDuration=>const Duration(milliseconds:420);
+  @override Duration get reverseTransitionDuration=>const Duration(milliseconds:340);
+  @override Widget buildTransitions<T>(PageRoute<T> route,BuildContext context,Animation<double> animation,Animation<double> secondaryAnimation,Widget child){
+    final scheme=Theme.of(context).colorScheme;
+    final page=DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[scheme.surface,scheme.surfaceContainer])),child:child);
+    if(MediaQuery.disableAnimationsOf(context))return page;
+    final curve=animation.drive(CurveTween(curve:Curves.easeInOutCubic));
+    return FadeTransition(opacity:curve,child:SlideTransition(position:curve.drive(Tween(begin:const Offset(.035,.018),end:Offset.zero)),child:page));
   }
 }

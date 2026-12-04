@@ -13,6 +13,7 @@ import UIKit
   private var transferErrors: [Int: String] = [:]
   private var backgroundEvents: (() -> Void)?
   private var channel: FlutterMethodChannel?
+  private var appearanceChannel: FlutterMethodChannel?
   private var assertion: UIBackgroundTaskIdentifier = .invalid
 
   private lazy var session: URLSession = {
@@ -29,6 +30,39 @@ import UIKit
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
     if let controller = window?.rootViewController as? FlutterViewController {
+      let appearance = FlutterMethodChannel(name: "maofan/appearance", binaryMessenger: controller.binaryMessenger)
+      appearanceChannel = appearance
+      appearance.setMethodCallHandler { call, reply in
+        guard call.method == "setIcon" else {
+          reply(FlutterMethodNotImplemented)
+          return
+        }
+        guard let args = call.arguments as? [String: Any],
+              UIApplication.shared.supportsAlternateIcons else {
+          reply(FlutterError(code: "unsupported", message: "系统不支持桌面图标切换", details: nil))
+          return
+        }
+        let raw = args["name"]
+        let name = raw as? String
+        guard (raw is NSNull || raw == nil || name != nil),
+              name == nil || ["MaoFanMono", "MaoFanOcean"].contains(name!) else {
+          reply(FlutterError(code: "invalid_icon", message: "未知图标", details: nil))
+          return
+        }
+        if UIApplication.shared.alternateIconName == name {
+          reply(nil)
+          return
+        }
+        UIApplication.shared.setAlternateIconName(name) { error in
+          DispatchQueue.main.async {
+            if error != nil {
+              reply(FlutterError(code: "icon_failed", message: "系统未能切换图标", details: nil))
+            } else {
+              reply(nil)
+            }
+          }
+        }
+      }
       let bridge = FlutterMethodChannel(name: "lingmao/book_transfer", binaryMessenger: controller.binaryMessenger)
       channel = bridge
       bridge.setMethodCallHandler { [weak self] call, reply in

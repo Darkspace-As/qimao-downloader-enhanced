@@ -162,7 +162,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     _reset(book, options, true);
     final continuous=!kIsWeb&&options.continuousRequests>0&&options.paragraphReviews&&options.authorizedOnlineReviews;
     if(continuous&&(independent||collectionRange!=null)){state=state.copyWith(isDownloading:false);throw StateError('连续补评只支持可可靠恢复的全书 EPUB');}
-    ReviewDiagnostics.record('task.route',{'revision':'rc21','entry':'history','bookId':book.bookId,'selectedBudget':options.continuousRequests,'mode':continuous?'continuous':'single'});
+    ReviewDiagnostics.record('task.route',{'revision':'rc22','entry':'history','bookId':book.bookId,'selectedBudget':options.continuousRequests,'mode':continuous?'continuous':'single'});
     final record = <String, dynamic>{'title': book.title, 'author': book.author,
       if(options.paragraphReviews&&options.authorizedOnlineReviews) 'reviewTaskBudget':options.continuousRequests,
       if(continuous) 'rc19Continuous':true,
@@ -294,7 +294,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     final continuous = !kIsWeb && format == DownloadFormat.epub && epubOptions.paragraphReviews &&
       epubOptions.authorizedOnlineReviews && epubOptions.continuousRequests > 0;
     var pending = false;
-    ReviewDiagnostics.record('task.route',{'revision':'rc21','entry':'download','bookId':book.bookId,'selectedBudget':epubOptions.continuousRequests,'mode':continuous?'continuous':'single'});
+    ReviewDiagnostics.record('task.route',{'revision':'rc22','entry':'download','bookId':book.bookId,'selectedBudget':epubOptions.continuousRequests,'mode':continuous?'continuous':'single'});
     final record = <String, dynamic>{
       if(format==DownloadFormat.epub&&epubOptions.paragraphReviews&&epubOptions.authorizedOnlineReviews&&!kIsWeb) 'reviewTaskBudget':epubOptions.continuousRequests,
       if (continuous) 'rc19Continuous':true,
@@ -370,6 +370,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       pending = true;
       state = state.copyWith(status:e.reason);
     } catch (e) {
+      ReviewDiagnostics.record('task.failed',{'revision':'rc22','entry':'download','bookId':book.bookId,'kind':e.runtimeType.toString()});
       state = state.copyWith(status: '错误: ${e.toString()}');
     } finally {
       if (historyId != null) {

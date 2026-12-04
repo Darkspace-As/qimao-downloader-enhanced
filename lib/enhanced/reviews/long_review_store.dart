@@ -22,7 +22,8 @@ class LongReviewStore {
     final db = await factory.openDatabase(path, options: OpenDatabaseOptions(
       version: 1, onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys=ON');
-        await db.execute('PRAGMA busy_timeout=5000');
+        // Setter returns a result row on SQLite; executeUpdate can reject it on mobile.
+        await db.rawQuery('PRAGMA busy_timeout=5000');
       }, onCreate: (db, _) async {
         await db.execute('CREATE TABLE anchors (key TEXT PRIMARY KEY, book TEXT NOT NULL, payload TEXT NOT NULL, bytes INTEGER NOT NULL)');
         await db.execute('CREATE TABLE records (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE NOT NULL, book TEXT NOT NULL, chapter TEXT NOT NULL, anchor TEXT REFERENCES anchors(key), payload TEXT NOT NULL, bytes INTEGER NOT NULL)');

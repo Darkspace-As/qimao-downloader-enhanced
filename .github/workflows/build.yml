@@ -62,7 +62,7 @@ jobs:
     name: RC18 scale (${{ matrix.rows }} rows)
     needs: validation
     if: >-
-      ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.21') || (github.event_name == 'workflow_dispatch' && inputs.prerelease_tag == 'v3.0.0-rc.21')) }}
+      ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.22') || (github.event_name == 'workflow_dispatch' && inputs.prerelease_tag == 'v3.0.0-rc.22')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -195,6 +195,14 @@ jobs:
           plutil -lint ios/Runner/Info.plist
       - name: Build unsigned .app bundle
         run: flutter build ios --release --no-codesign
+      - name: Verify bundled alternate app icons
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          with open('build/ios/iphoneos/Runner.app/Info.plist', 'rb') as stream:
+              icons = plistlib.load(stream).get('CFBundleIcons', {}).get('CFBundleAlternateIcons', {})
+          assert {'MaoFanMono', 'MaoFanOcean'}.issubset(icons), f'Alternate app icons missing: {list(icons)}'
+          PY
 
       - name: Package and verify unsigned candidate
         run: sh tool/package_ios_candidate.sh
@@ -320,12 +328,12 @@ jobs:
         with:
           name: linux-build-arm64
           path: build/linux/arm64/release/bundle/ # Arm64 的输出路径
-  # Explicitly requested RC21 push or manual release on main; ordinary commits never publish.
+  # Explicitly requested RC22 push or manual release on main; ordinary commits never publish.
   publish_prerelease:
     name: Publish requested unsigned iOS prerelease
     needs: [validation, build_ios, rc18_scale]
     if: >-
-      ${{ github.ref == 'refs/heads/main' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' && ((github.event_name == 'workflow_dispatch' && inputs.prerelease_tag == 'v3.0.0-rc.21') || (github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.21')) }}
+      ${{ github.ref == 'refs/heads/main' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' && ((github.event_name == 'workflow_dispatch' && inputs.prerelease_tag == 'v3.0.0-rc.22') || (github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.22')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -340,7 +348,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.sha }}
-          RELEASE_TAG: ${{ github.event_name == 'push' && 'v3.0.0-rc.21' || inputs.prerelease_tag }}
+          RELEASE_TAG: ${{ github.event_name == 'push' && 'v3.0.0-rc.22' || inputs.prerelease_tag }}
         run: |
           set -eu
           tag="$RELEASE_TAG"
@@ -374,9 +382,9 @@ jobs:
 
           本候选从 main 的确切提交构建，已通过静态分析、Flutter 测试、EPUBCheck 和 IPA 文件完整性校验。详见项目开发日志与附件 manifest.json。
 
-          RC21：所有原生单本、批量及历史全书任务在启动前明确确认总额度，禁止正额度退回单轮入口；诊断记录修订号、执行模式、停止原因、累计请求与最终写入。原文件保持不变，最终文件摘要核验后才清理任务。范围/独立副本仍明确单轮，来源停止、授权撤销不自动恢复额度。
+          RC22：全局玻璃风格、柔和切换、书籍设置顶部任务管理、指南整合工具诊断和关于、番茄批量导入、更多主题及自定义配色、应用内照片与 iOS 预置桌面图标。修正移动端 SQLite PRAGMA 查询方式并完善下载阶段诊断，连续额度与原文件保护不变。
 
-          三轮代码审查及专项回归详见 docs/RC21_REVIEW.md；真实来源和签名真机验收仍待完成。
+          真机下载异常的原始日志未记录错误对象；本轮修复须由真实设备复测。番茄仍需获授权自有服务，每本最多60章；任意桌面照片仅可通过系统快捷指令添加。图标切换与玻璃视觉效果待实机核验。
 
           若下载 IPA 后签名工具报告 missingEndOfCentralDirectoryRecord，请核对附件 SHA256SUMS、manifest.json 中的文件大小及 SHA-256，也可使用同次 Actions 构建的 ZIP artifact 解压取得原 IPA。
 
