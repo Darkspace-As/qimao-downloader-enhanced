@@ -18,6 +18,7 @@ import '../../enhanced/download/paragraph_coverage.dart';
 import '../../enhanced/download/paragraph_collection_plan.dart';
 import '../../enhanced/download/continuous_review_workspace.dart';
 import 'paragraph_management_screen.dart';
+import '../widgets/review_task_budget_dialog.dart';
 import 'long_review_archive_screen_stub.dart' if (dart.library.io) 'long_review_archive_screen.dart';
 
 class DownloadCenterScreen extends ConsumerStatefulWidget {
@@ -216,18 +217,23 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final selectedIds = snapshot.book.catalog.map((c) => c.id).toSet();
       final preserved = recovered.rows.where((r) => !independent &&
         (r.chapterId == null || selectedIds.contains(r.chapterId))).toList();
-      final continuous=!range&&!mergeWhole&&!independent&&defaults.paragraphReviews&&defaults.continuousRequests>0;
-      if(continuous && reader.options.sort!=defaults.sort){throw StateError('连续补评请保持原 EPUB 评论排序，避免不同排序混合计算缺口');}
-      if(defaults.continuousRequests>0&&!continuous&&defaults.paragraphReviews){
-        if(!mounted||!await _confirm('当前入口仅支持单轮补评','指定范围、独立副本等入口仍为100次单轮。要使用连续总额度，请选择可可靠恢复的全书继续采集。仍执行本次单轮？'))return;
+      final eligible=!range&&!mergeWhole&&!independent&&defaults.paragraphReviews;
+      var budget=0;
+      if(eligible){
+        if(!mounted)return;
+        final selected=await chooseReviewTaskBudget(context,
+          initial:defaults.continuousRequests>0?defaults.continuousRequests:reader.options.continuousRequests,
+          title:'确认全书补评采集额度');
+        if(!mounted||selected==null)return;
+        budget=selected;
+      }else if(defaults.paragraphReviews){
+        if(!mounted||!await _confirm('当前入口仅支持单轮补评','指定范围、独立副本等入口为100次单轮。要使用连续总额度，请选择可可靠恢复的全书继续采集。仍执行本次单轮？'))return;
       }
-      if(continuous){
-        if(!mounted||!await _confirm('开始连续补评？','本任务最多 ${defaults.continuousRequests} 次新增网络请求，保留原评论与原 EPUB，最终只生成一个新副本。'))return;
-      }
+      if(budget>0 && reader.options.sort!=defaults.sort){throw StateError('连续补评请保持原 EPUB 评论排序，避免不同排序混合计算缺口');}
       final options = DownloadEpubOptions.fromJson({...snapshot.options.toJson(),
         'bookReviews': defaults.bookReviews, 'paragraphReviews': defaults.paragraphReviews,
         'bookReviewLimit': defaults.bookReviewLimit, 'paragraphReviewLimit': defaults.paragraphReviewLimit,
-        'sort': defaults.sort.name,'continuousRequests':continuous?defaults.continuousRequests:0,
+        'sort': defaults.sort.name,'continuousRequests':budget,
         'continuousStrategy':defaults.continuousStrategy.name,'continuousExportPartial':defaults.continuousExportPartial}, allowWithoutReviews: true, authorizedOnlineReviews: true,
         collectionPlan: independent ? null : ParagraphCollectionPlan(strategy:strategy,
           prior: prior?.slice(first,last), scanned:scanned?.slice(first,last),
@@ -477,6 +483,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           const Text('不生成中间文件；中断资料保留24小时。'),
         ],
         if (details.isNotEmpty) Text(details, style: Theme.of(context).textTheme.bodySmall),
+        if(record['reviewTaskBudget'] is int) Text('采集模式：${record['reviewTaskBudget']==0?'单轮100次':'连续 ${record['reviewTaskBudget']} 次总额度'}'),
         if (record['metrics'] case final Map values) Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
         if (coverage == null && metrics is Map && metrics['writtenParagraphChapters'] is int)
           Text('本 EPUB 含段评章节 ${metrics['writtenParagraphChapters']} / ${record['requestedChapters'] ?? '—'} 章（非来源完整率）'),

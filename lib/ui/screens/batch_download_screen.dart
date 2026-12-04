@@ -8,6 +8,7 @@ import '../../enhanced/download/download_paths.dart';
 import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/download/download_settings.dart';
 import '../../providers/book_provider.dart';
+import '../widgets/review_task_budget_dialog.dart';
 
 class BatchDownloadScreen extends ConsumerStatefulWidget {
   const BatchDownloadScreen({super.key});
@@ -44,9 +45,14 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
     }
     setState(() { _busy = true; _stop = false; _error = null; _results.clear(); });
     try {
-      final defaults = await DownloadSettings.load();
+      var defaults = await DownloadSettings.load();
       final onlineReviews = await ref.read(reviewConsentProvider.future).catchError((Object _) => false);
       if (!mounted) return;
+      if(_format==DownloadFormat.epub&&onlineReviews&&defaults.paragraphReviews){
+        final budget=await chooseReviewTaskBudget(context,initial:defaults.continuousRequests,title:'确认每本书的采集额度');
+        if(!mounted||budget==null)return;
+        defaults=defaults.withContinuousBudget(budget);
+      }
       final root = await bookDownloadDirectory(epub: _format == DownloadFormat.epub);
       final api = ref.read(apiClientProvider);
       for (final id in batch.ids) {

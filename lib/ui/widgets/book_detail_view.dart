@@ -16,6 +16,7 @@ import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/download_paths.dart';
 import '../../enhanced/download/chapter_selection.dart';
 import 'download_epub_dialog.dart';
+import 'review_task_budget_dialog.dart';
 import '../screens/qimao_evaluation_screen.dart';
 import '../../models/book.dart';
 import '../../enhanced/reviews/review.dart';
@@ -168,6 +169,11 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     final selection = await _chooseTask(book);
     if (!mounted || selection == null) return;
     book = selection;
+    if (!kIsWeb && _selectedFormat==DownloadFormat.epub && _epubOptions.authorizedOnlineReviews && _epubOptions.paragraphReviews) {
+      final budget=await chooseReviewTaskBudget(context,initial:_epubOptions.continuousRequests,title:'确认本次下载采集额度');
+      if(!mounted||budget==null)return;
+      _epubOptions=_epubOptions.withContinuousBudget(budget);
+    }
     String? outputPath;
     final fileName = safeBookFileName(book.title, book.bookId) +
       (book.catalog.length == originalCount ? '' : '-${originalCatalog.indexOf(book.catalog.first) + 1}-${originalCatalog.indexOf(book.catalog.last) + 1}');

@@ -113,6 +113,11 @@ class DownloadEpubOptions {
     return DownloadEpubOptions.fromJson(json, allowWithoutReviews: allowWithoutReviews, authorizedOnlineReviews: authorizedOnlineReviews);
   }
 
+  /// Apply an explicitly confirmed per-task budget without losing consent or layout.
+  DownloadEpubOptions withContinuousBudget(int budget) => DownloadEpubOptions.fromJson(
+    {...toJson(),'continuousRequests':budget},allowWithoutReviews:allowWithoutReviews,
+    authorizedOnlineReviews:authorizedOnlineReviews,collectionPlan:collectionPlan);
+
   String? bookTagsJson(String bookId) => titlePage.tagBookId == bookId
     ? jsonEncode(titlePage.selectedTags) : null;
 

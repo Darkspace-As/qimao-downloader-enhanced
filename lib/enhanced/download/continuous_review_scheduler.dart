@@ -52,9 +52,12 @@ class ContinuousReviewScheduler {
           'storedRows':all.length,'paused':workspace.paused,'hardStop':workspace.sourceStopped,'paragraphComplete':result.paragraphComplete});
         if(workspace.paused||workspace.sourceStopped||(bookDone&&result.paragraphComplete)){break;}
         // Do not spin indefinitely when replay or an ambiguous source produces no useful progress.
-        if(workspace.used==before||(all.length==old.length&&workspace.coverage==prior?.states)){break;}
+        if(workspace.used==before||(all.length==old.length&&workspace.coverage==prior?.states)){
+          ReviewDiagnostics.record('continuous.noProgress',{'bookId':book.bookId,'used':workspace.used,'limit':workspace.limit});
+          break;
+        }
       }
-      ReviewDiagnostics.record('continuous.end',{'bookId':book.bookId,'batches':batch,'used':workspace.used,'limit':workspace.limit,
+      ReviewDiagnostics.record('continuous.end',{'revision':'rc21','bookId':book.bookId,'batches':batch,'used':workspace.used,'limit':workspace.limit,
         'storedRows':workspace.storedRows,'paused':workspace.paused,'hardStop':workspace.sourceStopped,'paragraphComplete':workspace.paragraphComplete});
   }
 }

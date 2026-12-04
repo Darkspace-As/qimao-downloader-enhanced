@@ -17,6 +17,7 @@ import '../enhanced/download/epub_source_snapshot.dart';
 import '../enhanced/download/paragraph_coverage.dart';
 import '../enhanced/download/continuous_review_workspace.dart';
 import '../enhanced/download/continuous_review_scheduler.dart';
+import '../enhanced/download/review_diagnostics.dart';
 
 // API Client 的单例 Provider
 final apiClientProvider = Provider((ref) => ApiClient());
@@ -161,7 +162,9 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     _reset(book, options, true);
     final continuous=!kIsWeb&&options.continuousRequests>0&&options.paragraphReviews&&options.authorizedOnlineReviews;
     if(continuous&&(independent||collectionRange!=null)){state=state.copyWith(isDownloading:false);throw StateError('连续补评只支持可可靠恢复的全书 EPUB');}
+    ReviewDiagnostics.record('task.route',{'revision':'rc21','entry':'history','bookId':book.bookId,'selectedBudget':options.continuousRequests,'mode':continuous?'continuous':'single'});
     final record = <String, dynamic>{'title': book.title, 'author': book.author,
+      'reviewTaskBudget':options.continuousRequests,
       if(continuous) 'rc19Continuous':true,
       'bookId': book.bookId, 'format': 'epub', 'path': path,
       'requestedChapters': book.catalog.length, 'startedAt': DateTime.now().toUtc().toIso8601String(),
@@ -291,7 +294,9 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     final continuous = !kIsWeb && format == DownloadFormat.epub && epubOptions.paragraphReviews &&
       epubOptions.authorizedOnlineReviews && epubOptions.continuousRequests > 0;
     var pending = false;
+    ReviewDiagnostics.record('task.route',{'revision':'rc21','entry':'download','bookId':book.bookId,'selectedBudget':epubOptions.continuousRequests,'mode':continuous?'continuous':'single'});
     final record = <String, dynamic>{
+      if(format==DownloadFormat.epub) 'reviewTaskBudget':epubOptions.continuousRequests,
       if (continuous) 'rc19Continuous':true,
       'title': book.title, 'author': book.author, 'bookId': book.bookId, 'format': format.name,
       'requestedChapters': book.catalog.length, 'path': savePath,
@@ -370,7 +375,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       if (historyId != null) {
         await checkpoints;
         try {
-          final done = state.progress >= 1 && !state.status.startsWith('错误:');
+          final done = !pending && state.progress >= 1 && !state.status.startsWith('错误:');
           record.addAll({
             'status': pending ? '暂停待导出' : done ? (warnings.isEmpty ? '完成' : '部分完成') : '失败',
             'message': state.status, 'progress': state.progress, 'metrics': readMetrics?.call(),

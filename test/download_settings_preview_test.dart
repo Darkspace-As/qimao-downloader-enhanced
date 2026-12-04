@@ -2,8 +2,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/ui/widgets/download_epub_dialog.dart';
+import 'package:swiftcat_downloader/ui/widgets/review_task_budget_dialog.dart';
 
 void main() {
+  testWidgets('RC21 task budget is explicit even for old defaults and preserves authorization', (tester) async {
+    DownloadEpubOptions? result;
+    const options=DownloadEpubOptions(authorizedOnlineReviews:true,continuousRequests:0,paragraphReviewLimit:5);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder:(context)=>
+      TextButton(onPressed:() async {
+        final budget=await chooseReviewTaskBudget(context,initial:options.continuousRequests,title:'确认全书补评采集额度');
+        if(budget!=null){result=options.withContinuousBudget(budget);}
+      },child:const Text('open'))))));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('review-budget-1000')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('共 1000 次'),findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('confirm-review-budget')));
+    await tester.pumpAndSettle();
+    expect(result?.continuousRequests,1000);
+    expect(result?.authorizedOnlineReviews,isTrue);
+    expect(result?.paragraphReviewLimit,5);
+    expect(DownloadEpubOptions.fromJson(result!.toJson()).continuousRequests,1000);
+  });
+
   testWidgets('layout presets immediately change the visible preview and returned configuration', (tester) async {
     DownloadEpubOptions? result;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) =>

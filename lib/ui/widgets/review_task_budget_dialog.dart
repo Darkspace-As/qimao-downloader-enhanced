@@ -1,0 +1,29 @@
+import 'package:flutter/material.dart';
+
+/// The effective task budget is confirmed at the actual entry point.
+Future<int?> chooseReviewTaskBudget(BuildContext context,{required int initial,
+    required String title}) async {
+  var selected=const [0,100,500,1000].contains(initial)?initial:0;
+  return showDialog<int>(context:context,builder:(context)=>StatefulBuilder(
+    builder:(context,update)=>AlertDialog(
+      title:Text(title),
+      content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('选择本任务新增网络请求总额度。仅使用来源允许的访问范围。'),
+        const SizedBox(height:12),
+        Wrap(spacing:8,runSpacing:8,children:[
+          for(final n in [0,100,500,1000])
+            ChoiceChip(key:ValueKey('review-budget-$n'),
+              label:Text(n==0?'单轮 100 次':'连续 $n 次'),
+              selected:selected==n,onSelected:(_)=>update(()=>selected=n)),
+        ]),
+        const SizedBox(height:12),
+        Text(selected==0?'单轮模式：最多100次，结束后导出。':
+          '连续模式：共 $selected 次，按批顺序执行，最终仅导出一个文件。暂停或来源拒绝时保留进度。'),
+      ]),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(context),child:const Text('取消')),
+        FilledButton(key:const ValueKey('confirm-review-budget'),onPressed:()=>Navigator.pop(context,selected),
+          child:const Text('确认并开始')),
+      ],
+    )));
+}
