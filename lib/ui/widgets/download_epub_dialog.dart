@@ -265,8 +265,8 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
                 Wrap(spacing:8,children:[for(final item in ParagraphCollectionStrategy.values)
                   ChoiceChip(label:Text(switch(item){ParagraphCollectionStrategy.coverage=>'全书覆盖',ParagraphCollectionStrategy.popular=>'热门优先',ParagraphCollectionStrategy.complete=>'完整优先',ParagraphCollectionStrategy.custom=>'章节顺序'}),
                     selected:continuousStrategy==item,onSelected:(_)=>update(()=>continuousStrategy=item))]),
-                SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('正常结束时自动导出部分收录版'),
-                  subtitle:const Text('预算耗尽或无更多有效内容时只导出一次；主动暂停、来源拒绝不导出'),
+                SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('采集结束时自动导出部分收录版'),
+                  subtitle:const Text('预算耗尽、网络中断或来源停止时可导出已验证内容；主动暂停不自动导出'),
                   value:continuousExportPartial,onChanged:(v)=>update(()=>continuousExportPartial=v)),
               ],
             ],

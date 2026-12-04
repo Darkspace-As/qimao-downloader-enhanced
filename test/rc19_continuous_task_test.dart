@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/enhanced/download/continuous_review_workspace.dart';
@@ -16,6 +17,53 @@ import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
 
 void main(){
+  test('RC24 transient timeout resumes the same task and exact budget without an intermediate EPUB',() async {
+    final dir=await Directory.systemTemp.createTemp('rc24-resume-');
+    ContinuousReviewWorkspace.configureDirectory(dir.path);
+    ContinuousReviewWorkspace.minimumDebitInterval=Duration.zero;
+    EpubSourceSnapshot.configureDirectory(dir.path);
+    ReviewCheckpoint.configureDirectory(dir.path,useFfi:true);
+    addTearDown(() async {
+      ContinuousReviewWorkspace.minimumDebitInterval=const Duration(milliseconds:500);
+      await ReviewCheckpoint.clearAll();await dir.delete(recursive:true);
+    });
+    final book=Book(bookId:'rc24-resume',title:'原创',author:'原创',intro:'',wordsNum:2,tags:'',imgUrl:'',
+      catalog:[for(var i=1;i<=2;i++)BookChapter(id:'c$i',title:'章$i',sort:i,contentMd5:'0123456789abcdef0123456789abcdef')]);
+    const options=DownloadEpubOptions(bookReviews:false,paragraphReviewLimit:1,continuousRequests:100,allowWithoutReviews:true,continuousExportPartial:false);
+    final snapshot=EpubSourceSnapshot(book,{'c1':'原创正文','c2':'原创正文'},options,null);
+    final target=File('${dir.path}/final.epub');
+    final pid=md5.convert(utf8.encode('原创正文')).toString().substring(0,8);
+    var requests=0,fail=true;
+    var metrics=<String,Object?>{};
+    final collector=QimaoReviewCollector(useCheckpoints:true,minimumInterval:Duration.zero,
+      onMetrics:(v)=>metrics={...metrics,...v},
+      bookPage:(_,_,_) async=>throw StateError('unexpected book request'),
+      bubbles:(_,chapter,_) async{
+        requests++;return {'data':{'chapters':[{'chapter_id':chapter,'bubbles':[{'p':pid,'c':1}]}]}};
+      },paragraphPage:(_,chapter,_,_,_) async{
+        requests++;
+        if(chapter=='c2'&&fail)throw const ReviewNetworkException(ReviewNetworkKind.receiveTimeout);
+        return {'data':{'time_zone':{'comment_list':[{'comment_id':'r-$chapter','content':'原创评论'}]}}};
+      });
+    final downloader=BookDownloader(ApiClient(),continuousSource:(workspace,snapshot,status)=>
+      ContinuousReviewScheduler.run(workspace,snapshot,collector,bookDone:true,evaluation:const {},
+        status:status,readMetrics:()=>Map.of(metrics),publish:(v)=>metrics={...metrics,...v}));
+    const id='task-rc24-resume';
+    await expectLater(downloader.beginContinuousSupplement(id,snapshot,target.path,(_){},null,preservedReviews:const []),
+      throwsA(isA<ContinuousReviewPending>()));
+    expect(requests,4);expect(await target.exists(),isFalse);
+    final saved=await ContinuousReviewWorkspace.open(id);
+    expect(saved.sourceStopped,isFalse);expect(saved.used,4);
+    expect((await saved.rows()).length,1);
+    fail=false;metrics={};
+    await downloader.resumeContinuous(id,target.path,(_){},null,exportOnly:false);
+    expect(requests,5);
+    expect((await ContinuousReviewWorkspace.open(id)).used,5);
+    expect(EpubReviewRecovery.read(await target.readAsBytes(),book).rows.length,2);
+    await downloader.finalizeContinuous(id,target.path);
+  });
+
+
   for(final size in [936,4000]){
     test('RC24 $size chapters: multi-batch bounded partial output and mapping reuse',() async {
       final dir=await Directory.systemTemp.createTemp('rc24-scale-');
@@ -85,6 +133,19 @@ void main(){
     expect(reopened.used,1);
     await reopened.reserve();
     expect((await ContinuousReviewWorkspace.open(id)).used,2);
+    // Recreate an RC23-format workspace: no ledger and a nonzero manifest balance.
+    final root=Directory('${dir.path}/rc19-workspace-v1/$id');
+    final manifest=File('${root.path}/state.json');
+    final legacy=jsonDecode(await manifest.readAsString()) as Map<String,dynamic>;
+    legacy.remove('ledgerV1');legacy['used']=37;
+    await manifest.writeAsString(jsonEncode(legacy));
+    ffi.sqfliteFfiInit();
+    final db=await ffi.databaseFactoryFfi.openDatabase('${root.path}/reviews.sqlite');
+    try{await db.execute('DROP TABLE request_ledger');}finally{await db.close();}
+    final migrated=await ContinuousReviewWorkspace.open(id);
+    expect(migrated.used,37);
+    await migrated.reserve();
+    expect((await ContinuousReviewWorkspace.open(id)).used,38);
     await ContinuousReviewWorkspace.discard(id);
   });
 
