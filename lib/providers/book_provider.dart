@@ -188,7 +188,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
           'bytes':await DownloadHistory.outputBytes(path),'outputModified':await DownloadHistory.outputModified(path),
           'finishedAt':DateTime.now().toUtc().toIso8601String()});
         state=state.copyWith(progress:1,status:message);
-        await _downloader.finalizeContinuous(id);
+        await _downloader.finalizeContinuous(id,path);
         return;
       }
       final result = await _downloader.supplementEpub(snapshot, path, options, (s) => state = state.copyWith(status: s), finalize: finalize, preservedReviews: preservedReviews, collectionRange: collectionRange);
@@ -272,7 +272,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
           if(done) 'bytes':await DownloadHistory.outputBytes(path),
           if(done) 'outputModified':await DownloadHistory.outputModified(path),
           if(done) 'finishedAt':DateTime.now().toUtc().toIso8601String(),});
-        if(done){await _downloader.finalizeContinuous(id);}
+        if(done){await _downloader.finalizeContinuous(id,path);}
       } catch(e){state=state.copyWith(status:'$message；历史或临时数据清理未完成：$e');}
       finally {try{await IosBookTransfer.end();}finally{state=state.copyWith(isDownloading:false);}}
     }
@@ -386,7 +386,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
             if (done && format != DownloadFormat.chapterTxt) 'outputModified': await DownloadHistory.outputModified(savePath),
           });
           await DownloadHistory.update(historyId, record);
-          if(done&&continuous){await _downloader.finalizeContinuous(historyId);}
+          if(done&&continuous){await _downloader.finalizeContinuous(historyId,savePath);}
           if (checkpointFailed) {
             state = state.copyWith(status: '${state.status}；部分中间进度未保存');
           }

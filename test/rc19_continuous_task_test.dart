@@ -15,6 +15,46 @@ import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
 
 void main(){
+  test('RC21 source failure stops continuous task without exporting or resetting budget',() async {
+    final dir=await Directory.systemTemp.createTemp('rc21-source-stop-');
+    ContinuousReviewWorkspace.configureDirectory(dir.path);
+    ContinuousReviewWorkspace.minimumDebitInterval=Duration.zero;
+    EpubSourceSnapshot.configureDirectory(dir.path);
+    ReviewCheckpoint.configureDirectory(dir.path,useFfi:true);
+    addTearDown(() async {
+      ContinuousReviewWorkspace.minimumDebitInterval=const Duration(milliseconds:500);
+      await ReviewCheckpoint.clearAll();
+      await dir.delete(recursive:true);
+    });
+    final book=Book(bookId:'rc21-stop',title:'原创',author:'原创',intro:'',wordsNum:1,tags:'',imgUrl:'',
+      catalog:[BookChapter(id:'c1',title:'一',sort:1,contentMd5:'0123456789abcdef0123456789abcdef')]);
+    const options=DownloadEpubOptions(bookReviews:false,continuousRequests:1000,authorizedOnlineReviews:true);
+    final snapshot=EpubSourceSnapshot(book,{'c1':'原创正文'},options,null);
+    const id='task-rc21-source-stop';
+    final target=File('${dir.path}/final.epub');
+    var calls=0;
+    var metrics=<String,Object?>{};
+    final collector=QimaoReviewCollector(minimumInterval:Duration.zero,onMetrics:(v)=>metrics={...metrics,...v},
+      bookPage:(_,_,_) async=>throw StateError('unexpected book request'),
+      bubbles:(_,_,_) async {calls++;throw StateError('source refused');},
+      paragraphPage:(_,_,_,_,_) async=>throw StateError('unexpected detail request'));
+    final downloader=BookDownloader(ApiClient(),continuousSource:(workspace,snapshot,status)=>
+      ContinuousReviewScheduler.run(workspace,snapshot,collector,bookDone:true,evaluation:const {},
+        status:status,readMetrics:()=>Map.of(metrics),publish:(v)=>metrics={...metrics,...v}));
+    await expectLater(downloader.beginContinuousSupplement(id,snapshot,target.path,(_){},null,preservedReviews:const []),
+      throwsA(isA<ContinuousReviewPending>()));
+    expect(calls,1);
+    final workspace=await ContinuousReviewWorkspace.open(id);
+    expect(workspace.sourceStopped,isTrue);
+    expect(workspace.used,1);
+    expect(await target.exists(),isFalse);
+    await expectLater(downloader.resumeContinuous(id,target.path,(_){},null,exportOnly:false),
+      throwsA(isA<ContinuousReviewPending>()));
+    expect(calls,1);
+    expect(await target.exists(),isFalse);
+    await ContinuousReviewWorkspace.discard(id);
+  });
+
   test('RC20 history supplement uses the selected total budget and preserves existing reviews',() async {
     final dir=await Directory.systemTemp.createTemp('rc20-history-');
     ContinuousReviewWorkspace.configureDirectory(dir.path);
@@ -85,7 +125,7 @@ void main(){
     expect(metrics['rc19Used'],requests);
     expect(metrics['rc19Batch'],greaterThan(1));
     expect(metrics['rc19StopReason'],'targetComplete');
-    await downloader.finalizeContinuous(id);
+    await downloader.finalizeContinuous(id,target.path);
   },timeout:const Timeout(Duration(minutes:5)));
 
   test('RC19 215 chapters: one budget, pause, reopen, single final file and cleanup',() async {
@@ -157,7 +197,11 @@ void main(){
     await downloader.resumeContinuous(id,target.path,(_){},null,exportOnly:true);
     expect(sha256.convert(await target.readAsBytes()).toString(),digest);
     expect((await dir.list().where((e)=>e is File&&e.path.endsWith('.epub')).toList()).length,1);
-    await downloader.finalizeContinuous(id);
+    final moved=await target.rename('${target.path}.saved');
+    await expectLater(downloader.finalizeContinuous(id,target.path),throwsStateError);
+    expect((await ContinuousReviewWorkspace.open(id)).used,requests);
+    await moved.rename(target.path);
+    await downloader.finalizeContinuous(id,target.path);
     expect(await target.exists(),isTrue);
     await expectLater(ContinuousReviewWorkspace.open(id),throwsStateError);
   },timeout:const Timeout(Duration(minutes:5)));

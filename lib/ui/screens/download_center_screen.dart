@@ -642,6 +642,9 @@ class _TaskMetrics extends StatelessWidget {
     if(metrics['rc19Continuous']==true) ...[
       row('连续任务总额度','${value('rc19Used')} / ${value('rc19Limit')} 次'),
       row('当前采集批次',value('rc19Batch')),
+      if(metrics['rc19StopReason']!=null) row('连续任务停止原因',switch(metrics['rc19StopReason']){
+        'targetComplete'=>'达到收录目标','sourceStop'=>'来源停止或授权失效','paused'=>'主动暂停',
+        'noProgress'=>'无有效新增进度','taskLimitOrTime'=>'达到任务额度或时间限制',_=>'未确认'}),
       row('已持久化评论', '${value('rc19StoredRows')} 条'),
       if(metrics['rc19Exported']!=true) const Text('最终导出前不生成 EPUB；暂停后从原任务恢复。'),
     ],

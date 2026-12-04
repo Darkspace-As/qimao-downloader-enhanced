@@ -423,14 +423,20 @@ class BookDownloader {
     }
     await workspace.recordOutput(digest,outputMetrics,finalWarnings);
     await _writeEpub(path,result.bytes);
+    ReviewDiagnostics.record('continuous.export',{'revision':'rc21','bookId':snapshot.book.bookId,
+      'used':workspace.used,'limit':workspace.limit,'writtenBook':result.bookReviewCount,
+      'writtenParagraph':result.paragraphReviewCount,'complete':complete});
     onMetrics?.call(outputMetrics);
     warnings?.call(finalWarnings);
   }
 
-  Future<void> finalizeContinuous(String id) async {
+  Future<void> finalizeContinuous(String id,String path) async {
     final workspace=await ContinuousReviewWorkspace.open(id);
     final snapshot=await workspace.snapshot();
-    if(workspace.outputDigest==null){throw StateError('任务尚未导出');}
+    if(workspace.outputDigest==null||await FileSystemEntity.type(path,followLinks:false)!=FileSystemEntityType.file||
+      (await sha256.bind(File(path).openRead()).first).toString()!=workspace.outputDigest){
+      throw StateError('最终 EPUB 尚未保存或已变化，保留任务资料');
+    }
     if(workspace.outputWarnings.isEmpty){
       final cleanup=await _finishReviewExport(snapshot.book,DownloadEpubOptions.fromJson(snapshot.options.toJson(),authorizedOnlineReviews:true));
       if(cleanup!=null){throw StateError(cleanup);}
