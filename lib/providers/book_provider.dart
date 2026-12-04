@@ -164,7 +164,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     if(continuous&&(independent||collectionRange!=null)){state=state.copyWith(isDownloading:false);throw StateError('连续补评只支持可可靠恢复的全书 EPUB');}
     ReviewDiagnostics.record('task.route',{'revision':'rc21','entry':'history','bookId':book.bookId,'selectedBudget':options.continuousRequests,'mode':continuous?'continuous':'single'});
     final record = <String, dynamic>{'title': book.title, 'author': book.author,
-      'reviewTaskBudget':options.continuousRequests,
+      if(options.paragraphReviews&&options.authorizedOnlineReviews) 'reviewTaskBudget':options.continuousRequests,
       if(continuous) 'rc19Continuous':true,
       'bookId': book.bookId, 'format': 'epub', 'path': path,
       'requestedChapters': book.catalog.length, 'startedAt': DateTime.now().toUtc().toIso8601String(),
@@ -296,7 +296,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     var pending = false;
     ReviewDiagnostics.record('task.route',{'revision':'rc21','entry':'download','bookId':book.bookId,'selectedBudget':epubOptions.continuousRequests,'mode':continuous?'continuous':'single'});
     final record = <String, dynamic>{
-      if(format==DownloadFormat.epub) 'reviewTaskBudget':epubOptions.continuousRequests,
+      if(format==DownloadFormat.epub&&epubOptions.paragraphReviews&&epubOptions.authorizedOnlineReviews&&!kIsWeb) 'reviewTaskBudget':epubOptions.continuousRequests,
       if (continuous) 'rc19Continuous':true,
       'title': book.title, 'author': book.author, 'bookId': book.bookId, 'format': format.name,
       'requestedChapters': book.catalog.length, 'path': savePath,
@@ -542,6 +542,9 @@ final downloadProvider =
         readMetrics:()=>Map.of(notifier.state),publish:(values)=>notifier.state={...notifier.state,...values});
     },
     contextReviewSource: (book, chapters, options, status) async {
+      if(!kIsWeb&&options.continuousRequests>0&&options.paragraphReviews&&options.authorizedOnlineReviews){
+        throw StateError('连续任务不允许调用单轮来源入口');
+      }
       final source = ref.read(downloadReviewSourceProvider);
       if (source != null && options.wantsReviews) return source(book, options);
       final imported = ref.read(qimaoReviewSessionsProvider)[book.bookId]?.toDownload(book);

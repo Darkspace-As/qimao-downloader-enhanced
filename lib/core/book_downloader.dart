@@ -441,6 +441,9 @@ class BookDownloader {
   Future<DownloadEpubResult> supplementEpub(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
       void Function(String) status, {bool finalize = true, List<Review> preservedReviews = const [],
         (int, int)? collectionRange}) async {
+    if(options.continuousRequests>0&&options.authorizedOnlineReviews&&options.paragraphReviews){
+      throw StateError('连续额度必须进入连续任务，禁止退回单轮补评');
+    }
     if (collectionRange != null && finalize) throw ArgumentError('Scoped collection cannot finalize a whole book');
     onMetrics?.call({'bodyPhase': 'verified', 'bodyChapters': snapshot.book.catalog.length, 'transferMode': 'local'});
     final result = await prepareDownloadEpub(snapshot.book, snapshot.chapters, options: options,

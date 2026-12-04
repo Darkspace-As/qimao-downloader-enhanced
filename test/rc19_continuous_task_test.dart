@@ -32,7 +32,8 @@ void main(){
       contentMd5:'0123456789abcdef0123456789abcdef'));
     final book=Book(bookId:'rc20-history',title:'原创小说',author:'原创',intro:'',wordsNum:120,tags:'',imgUrl:'',catalog:catalog);
     final chapters={for(final c in catalog)c.id:'原创正文'};
-    const options=DownloadEpubOptions(bookReviewLimit:1,paragraphReviewLimit:1,continuousRequests:1000,allowWithoutReviews:true);
+    const defaults=DownloadEpubOptions(bookReviewLimit:1,paragraphReviewLimit:1,continuousRequests:0,allowWithoutReviews:true,authorizedOnlineReviews:true);
+    final options=defaults.withContinuousBudget(1000);
     final preserved=[
       Review(type:ReviewType.book,source:'qimao-response',bookId:book.bookId,id:'old-book',body:'原书评'),
       Review(type:ReviewType.paragraph,source:'qimao-response',bookId:book.bookId,chapterId:'c0',id:'r-c0',
@@ -65,6 +66,10 @@ void main(){
       continuousSource:(workspace,snapshot,status)=>ContinuousReviewScheduler.run(workspace,snapshot,collector,
         bookDone:workspace.bookComplete,evaluation:workspace.evaluation,status:status,
         readMetrics:()=>Map.of(metrics),publish:(values)=>metrics={...metrics,...values}));
+    // The legacy path must reject a positive continuous budget before any IO.
+    await expectLater(downloader.supplementEpub(EpubSourceSnapshot(book,chapters,options,null),target.path,options,(_){}),throwsStateError);
+    expect(requests,0);
+    expect(await target.exists(),isFalse);
     const id='task-rc20-history';
     await downloader.beginContinuousSupplement(id,EpubSourceSnapshot(book,chapters,options,null),
       target.path,(_){},null,preservedReviews:initial.rows,evaluationFields:initial.evaluationFields);
@@ -78,6 +83,8 @@ void main(){
     expect(await source.readAsBytes(),original.bytes);
     expect(metrics['rc19Limit'],1000);
     expect(metrics['rc19Used'],requests);
+    expect(metrics['rc19Batch'],greaterThan(1));
+    expect(metrics['rc19StopReason'],'targetComplete');
     await downloader.finalizeContinuous(id);
   },timeout:const Timeout(Duration(minutes:5)));
 

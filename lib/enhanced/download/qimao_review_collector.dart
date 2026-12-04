@@ -264,10 +264,15 @@ class QimaoReviewCollector {
         stopped=true;
         throw StateError('评论收录已暂停或授权已关闭');
       }
+      final afterDebitRemaining=durationLimit-clock.elapsed;
+      if(afterDebitRemaining<=Duration.zero){
+        stopReason='达到时间预算';
+        throw _ReviewBudgetStop(stopReason!);
+      }
       requests++;
       publish();
       try {
-        return await read().timeout(remaining < const Duration(seconds: 20) ? remaining : const Duration(seconds: 20));
+        return await read().timeout(afterDebitRemaining < const Duration(seconds: 20) ? afterDebitRemaining : const Duration(seconds: 20));
       } on FoldedReviewParameterException {
         // A confirmed local parameter error ends the book scope, not all scopes.
         rethrow;
