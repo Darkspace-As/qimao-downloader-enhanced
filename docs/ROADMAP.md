@@ -1,3 +1,7 @@
+# 暂停开发与恢复入口
+
+RC25 已发布并完成附件及正式 CI 核验。当前暂时封存，不安排新的开发。恢复时先读 [PROJECT_FREEZE.md](PROJECT_FREEZE.md)，其中包含未完成事项、真机复测及恢复顺序。以下为历次开发记录。
+
 # Qimao Downloader Enhanced — 开发路线图
 
 更新：2026-12-01。以下为计划，不代表已经发布。保留现有 Flutter 项目和 SSLA 许可，优先 iPhone/iPad，随后验证其他平台。

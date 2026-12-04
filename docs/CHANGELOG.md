@@ -1,3 +1,9 @@
+## RC25 · 封存前预发行
+
+- 缓存缺口有界重新核验，新增段评缺口分类，保留书评原停止提示及原文件。
+- 正式 CI、发行及真实附件校验完成；实际来源与签名真机仍未验收。
+- [封存记录](PROJECT_FREEZE.md) · [专项说明](RC25_CACHE_GAPS.md) · [RC25 Release](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/tag/v3.0.0-rc.25)
+
 ## RC24 · 段评性能重构候选
 
 - 网络异常分类、超时取消、联网与本地导出解耦。
