@@ -480,13 +480,36 @@ final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provi
 
 final downloadMetricsProvider = StateProvider<Map<String, Object?>>((ref) => const {});
 
+/// Logic reads exact counters; only the visual observer is rate limited.
+class DownloadMetricsBuffer {
+  DownloadMetricsBuffer(this.show);
+  final void Function(Map<String,Object?>) show;
+  Map<String,Object?> _raw={};
+  final _clock=Stopwatch()..start();
+  int _lastShown=-500;
+  Map<String,Object?> read()=>Map.of(_raw);
+  void reset(Map<String,Object?> values){_raw=Map.of(values);_emit();}
+  void _emit(){_lastShown=_clock.elapsedMilliseconds;show(Map.of(_raw));}
+  void publish(Map<String,Object?> values){
+    final oldPhase=_raw['reviewPhase'],oldBody=_raw['bodyPhase'];
+    _raw.addAll(values);
+    final terminal=values.containsKey('rc19StopReason')||values.containsKey('writtenParagraph')||
+      values['reviewPhase']=='finished'||values['reviewPhase']=='paused'||values['reviewPhase']=='cached'||
+      values['rc19HardStop']==true||values['rc24SoftStop']==true;
+    if(terminal||_raw['reviewPhase']!=oldPhase||_raw['bodyPhase']!=oldBody||
+      _clock.elapsedMilliseconds-_lastShown>=500){_emit();}
+  }
+}
+final downloadMetricsBufferProvider=Provider<DownloadMetricsBuffer>((ref)=>
+  DownloadMetricsBuffer((values)=>ref.read(downloadMetricsProvider.notifier).state=values));
+
 // Keep the collector stable across task state updates, with an in-memory cache.
 final qimaoCollectorProvider = Provider<QimaoReviewCollector>((ref) {
   final client = QimaoReviewClient();
   return QimaoReviewCollector(
     cancelNetwork:client.cancelActive,
     useCheckpoints: true,
-    onMetrics: (values) { final n = ref.read(downloadMetricsProvider.notifier); n.state = {...n.state, ...values}; },
+    onMetrics: ref.read(downloadMetricsBufferProvider).publish,
     isAuthorized: DownloadSettings.loadReviewConsent,
     bookPage: (id, cursor, sort) => client.fetchBook(id, nextId: cursor,
       sort: sort == ReviewSort.hot ? '0' : '1'),
@@ -524,24 +547,24 @@ final downloadProvider =
   final apiClient = ref.watch(apiClientProvider);
   return DownloadNotifier(BookDownloader(apiClient,
     onFinalReviewExport: ref.read(finishReviewExportProvider),
-    onMetrics: (values) { final n = ref.read(downloadMetricsProvider.notifier); n.state = {...n.state, ...values}; },
+    onMetrics: ref.read(downloadMetricsBufferProvider).publish,
     continuousSource: (workspace,snapshot,status) async {
-      if(!await DownloadSettings.loadReviewConsent()) throw const ContinuousReviewPending('评论授权未开启，任务已保留');
+      final authorized=await DownloadSettings.loadReviewConsent();
       final book=snapshot.book, original=snapshot.options;
       var bookDone=workspace.bookComplete;
       var evaluation=workspace.evaluation;
       final preview=ref.read(verifiedPreviewProvider)[book.bookId];
-      if(!bookDone && preview!=null && preview.$2==original.sort && DateTime.now().difference(preview.$1)<const Duration(minutes:10) &&
+      if(authorized&&!bookDone && preview!=null && preview.$2==original.sort && DateTime.now().difference(preview.$1)<const Duration(minutes:10) &&
           (preview.$3.reviews.length>=original.bookReviewLimit || preview.$3.sourceExhausted)) {
         await workspace.persist(QimaoReviewImport.selectBookEvaluations(preview.$3.reviews,limit:original.bookReviewLimit));
         evaluation={...evaluation,...preview.$3.evaluation.fields};
         bookDone=true;
       }
       if(ref.read(downloadReviewSourceProvider)!=null) throw const ContinuousReviewPending('自定义评论来源不支持此连续采集模式');
-      final notifier=ref.read(downloadMetricsProvider.notifier);
+      final metrics=ref.read(downloadMetricsBufferProvider);
       await ContinuousReviewScheduler.run(workspace,snapshot,ref.read(qimaoCollectorProvider),
         bookDone:bookDone,evaluation:evaluation,status:status,
-        readMetrics:()=>Map.of(notifier.state),publish:(values)=>notifier.state={...notifier.state,...values});
+        readMetrics:metrics.read,publish:metrics.publish);
     },
     contextReviewSource: (book, chapters, options, status) async {
       if(!kIsWeb&&options.continuousRequests>0&&options.paragraphReviews&&options.authorizedOnlineReviews){
@@ -586,6 +609,6 @@ final downloadProvider =
       ...?ref.read(qimaoEvaluationCacheProvider)[book.bookId],
       ...?ref.read(qimaoReviewSessionsProvider)[book.bookId]?.bookReviews?.evaluation.fields,
     },
-  ), resetMetrics: (values) => ref.read(downloadMetricsProvider.notifier).state = values,
-    readMetrics: () => Map.of(ref.read(downloadMetricsProvider)));
+  ), resetMetrics: ref.read(downloadMetricsBufferProvider).reset,
+    readMetrics: ref.read(downloadMetricsBufferProvider).read);
 });

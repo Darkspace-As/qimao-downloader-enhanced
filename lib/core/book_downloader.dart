@@ -414,10 +414,13 @@ class BookDownloader {
       return;
     }
     if (!exportOnly && !(workspace.bookComplete && workspace.paragraphComplete)) {
-      if(workspace.sourceStopped || workspace.remaining<=0 || continuousSource==null) {
-        throw const ContinuousReviewPending('连续任务已停止或额度用尽，可直接导出已收集内容');
+      if(workspace.sourceStopped || workspace.remaining<=0) {
+        if(!snapshot.options.continuousExportPartial||workspace.paused)throw const ContinuousReviewPending('连续任务已停止或额度用尽，可直接导出已收集内容');
+        // Previously saved source stop or budget exhaustion is not an export lock.
+      }else{
+        if(continuousSource==null)throw const ContinuousReviewPending('评论来源不可用，可直接导出已收集内容');
+        await continuousSource!(workspace,snapshot,status);
       }
-      await continuousSource!(workspace,snapshot,status);
     }
     final data=await workspace.data();
     final complete=data.bookComplete&&data.paragraphComplete;

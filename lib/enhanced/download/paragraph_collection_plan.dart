@@ -6,7 +6,7 @@ enum ParagraphCollectionStrategy { coverage, popular, complete, custom }
 /// Per-round planning. This index is never serialized and contains no bodies.
 class ParagraphCollectionPlan {
   ParagraphCollectionPlan({this.strategy = ParagraphCollectionStrategy.coverage,
-    this.scanOnly = false, this.prior, this.scanned, Iterable<Review> preserved = const []}) {
+    this.scanOnly = false, this.prior, this.scanned, this.knownGapScopes, Iterable<Review> preserved = const []}) {
     for (final row in preserved) {
       final anchor = row.anchor;
       final id = row.id;
@@ -19,6 +19,7 @@ class ParagraphCollectionPlan {
   }
   final ParagraphCollectionStrategy strategy;
   final bool scanOnly;
+  final int? knownGapScopes;
   final ParagraphCoverage? prior, scanned;
   final _ids = <(String,String,int,String),Set<String>>{};
   Set<String> existing(String bookId, String chapterId, ReviewAnchor anchor) =>
@@ -76,6 +77,14 @@ class ParagraphCollectionPlan {
     if (coverage == null) return (remaining + 1) ~/ 2;
     final unknown = coverage.count('U');
     final partial = coverage.count('P');
+    // Use actual verified deficit scopes when the scheduler knows them.
+    // Preserve previous behavior for standalone callers without evidence.
+    final gaps=knownGapScopes;
+    if(gaps!=null){
+      if(gaps>=remaining)return (remaining+3)~/4;
+      if(gaps>0){final target=remaining-gaps;return target.clamp((remaining+3)~/4,(remaining*6+9)~/10).toInt();}
+      return (remaining+1)~/2;
+    }
     final percent = unknown * 2 > total ? 70 : partial > unknown ? 25 : 50;
     return (remaining * percent + 99) ~/ 100;
   }

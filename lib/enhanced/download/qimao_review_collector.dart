@@ -183,7 +183,9 @@ class QimaoReviewCollector {
     if (!options.authorizedOnlineReviews || (isAuthorized != null && !await isAuthorized!())) {
       if (beforeNetwork != null) {
         onMetrics?.call({'rc19HardStop':true,'paused':false,'requests':0,
-          'stopReason':'评论授权已关闭','bookComplete':false,'paragraphComplete':false});
+          'stopReason':'评论授权已关闭','bookComplete':false,'paragraphComplete':false,
+          'rc24SoftStop':false,'rc24NetworkStop':null,'rc24ChapterErrors':<String,String>{},
+          'rc24NetworkMs':0,'rc24WaitMs':0,'rc24ReusedMappings':0,'rc24SkippedCompleted':0,'rc24NewCheckpointPages':0});
         return const DownloadReviewData(sourceWarnings:['评论授权已关闭']);
       }
       return const DownloadReviewData();
@@ -535,7 +537,7 @@ class QimaoReviewCollector {
         final chapterVersion=indexed?.$1??_chapterVersion(chapter,text);
         status?.call('正在核验段评气泡 ${i + 1}/${book.catalog.length} 章');
         try {
-          final mapping = indexed?.$2??await verifiedPage(['bubble', chapterVersion],
+          final BubbleMapping mapping = indexed?.$2??await verifiedPage<BubbleMapping>(['bubble', chapterVersion],
             () => bubbles(book.bookId, chapter.id, hash),
             (raw) => BubbleMapping.parse(chapter.id, text, raw),
             (parsed) => parsed.malformedRows == 0,

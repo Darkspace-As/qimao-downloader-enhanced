@@ -261,7 +261,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
                 Wrap(spacing: 8, children: [for (final n in [100, 500, 1000])
                   ChoiceChip(label: Text('$n 次'), selected: continuousRequests == n,
                     onSelected: (_) => update(() => continuousRequests = n))]),
-                const Text('顺序访问，不并发；连续模式每批最多100次，共用总额度，不自动刷新。'),
+                const Text('顺序访问，不并发；连续模式按额度分批（最多80/180/250次），共用总额度，不自动刷新。'),
                 Wrap(spacing:8,children:[for(final item in ParagraphCollectionStrategy.values)
                   ChoiceChip(label:Text(switch(item){ParagraphCollectionStrategy.coverage=>'全书覆盖',ParagraphCollectionStrategy.popular=>'热门优先',ParagraphCollectionStrategy.complete=>'完整优先',ParagraphCollectionStrategy.custom=>'章节顺序'}),
                     selected:continuousStrategy==item,onSelected:(_)=>update(()=>continuousStrategy=item))]),

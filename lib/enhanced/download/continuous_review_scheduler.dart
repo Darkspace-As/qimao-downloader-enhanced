@@ -25,13 +25,21 @@ class ContinuousReviewScheduler {
       while(workspace.remaining>0&&clock.elapsed<duration&&!workspace.sourceStopped){
         final old=await workspace.rows();
         final prior=ParagraphCoverage.parse(workspace.coverage,expectedChapters:book.catalog.length);
-        final before=workspace.used;
         batch++;
         final batchCap=workspace.limit==100?80:workspace.limit==500?180:250;
         final cap=workspace.remaining<batchCap?workspace.remaining:batchCap;
+        final knownIds=<(String,int,String),Set<String>>{};
+        for(final row in old){
+          final anchor=row.anchor,id=row.id,chapter=row.chapterId;
+          if(anchor!=null&&id!=null&&id.isNotEmpty&&chapter!=null&&row.source=='qimao-response'&&row.bookId==book.bookId){
+            knownIds.putIfAbsent((chapter,anchor.index,anchor.hash),()=> <String>{}).add(id);
+          }
+        }
+        final knownGaps=workspace.sourceCounts.entries.where((entry)=>
+          (knownIds[entry.key]?.length??0)<(entry.value<original.paragraphReviewLimit?entry.value:original.paragraphReviewLimit)).length;
         final options=DownloadEpubOptions.fromJson({...original.toJson(),'bookReviews':original.bookReviews&&!bookDone},
           authorizedOnlineReviews:true,allowWithoutReviews:true,
-          collectionPlan:ParagraphCollectionPlan(strategy:original.continuousStrategy,prior:prior,preserved:old));
+          collectionPlan:ParagraphCollectionPlan(strategy:original.continuousStrategy,prior:prior,preserved:old,knownGapScopes:knownGaps));
         void report(){publish({'rc19Continuous':true,'rc19Used':workspace.used,
           'rc19Limit':workspace.limit,'rc19Batch':batch,'rc19StoredRows':workspace.storedRows});}
         report();
@@ -66,8 +74,8 @@ class ContinuousReviewScheduler {
           break;
         }
         // Do not spin indefinitely when replay or an ambiguous source produces no useful progress.
-        if(workspace.used==before||(all.length==old.length&&workspace.coverage==prior?.states&&
-          ((metrics['rc24NewCheckpointPages'] as int?)??0)<=0)){
+        if(all.length==old.length&&workspace.coverage==prior?.states&&
+          ((metrics['rc24NewCheckpointPages'] as int?)??0)<=0){
           stopReason='noProgress';
           ReviewDiagnostics.record('continuous.noProgress',{'bookId':book.bookId,'used':workspace.used,'limit':workspace.limit});
           break;

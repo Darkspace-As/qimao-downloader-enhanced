@@ -27,6 +27,7 @@ class ContinuousReviewWorkspace {
   bool get sourceStopped=>_unsupported();
   bool get paused=>_unsupported();
   String? get coverage=>_unsupported();
+  Map<(String,int,String),int> get sourceCounts=>_unsupported();
   String? get outputDigest=>_unsupported();
   Map<String,Object?> get outputMetrics=>_unsupported();
   List<String> get outputWarnings=>_unsupported();

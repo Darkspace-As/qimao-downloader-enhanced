@@ -18,7 +18,7 @@ Future<int?> chooseReviewTaskBudget(BuildContext context,{required int initial,
         ]),
         const SizedBox(height:12),
         Text(selected==0?'单轮模式：最多1000次新增网络请求、30分钟，达到目标或预算后结束。':
-          '连续模式：共 $selected 次，按批顺序执行，最终仅导出一个文件。暂停或来源拒绝时保留进度。'),
+          '连续模式：共 $selected 次，按批顺序执行，最终仅导出一个文件。暂停时保留进度；网络中断或来源拒绝时停止联网，按部分导出设置处理。'),
       ]),
       actions:[
         TextButton(onPressed:()=>Navigator.pop(context),child:const Text('取消')),
