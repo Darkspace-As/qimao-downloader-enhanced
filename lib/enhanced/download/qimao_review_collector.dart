@@ -97,8 +97,8 @@ class _ReviewBudgetStop implements Exception {
 
 class QimaoReviewCollector {
   QimaoReviewCollector({required this.bookPage, required this.bubbles, required this.paragraphPage,
-    this.maxRequests = 100, this.maxPagesPerScope = 10, this.maxRows = 10000, this.maxTextUnits = 2000000,
-    this.timeBudget = const Duration(minutes: 3), this.cacheTtl = const Duration(minutes: 10),
+    this.maxRequests = 1000, this.maxPagesPerScope = 10, this.maxRows = 10000, this.maxTextUnits = 2000000,
+    this.timeBudget = const Duration(minutes: 30), this.cacheTtl = const Duration(minutes: 10),
     this.minimumInterval = const Duration(milliseconds: 500), this.isAuthorized, this.useCheckpoints = false, this.onMetrics}) {
     if (maxRequests < 1 || maxPagesPerScope < 1 || maxRows < 1 || maxTextUnits < 1 ||
         timeBudget <= Duration.zero || cacheTtl < Duration.zero || minimumInterval < Duration.zero) {
@@ -225,7 +225,7 @@ class QimaoReviewCollector {
         'discoveredParagraphScopes': discoveredParagraphScopes, 'coveredChapters': coveredChapters.length,
         'fullyCoveredChapters': fullyCoveredChapters.length, 'bookRequests': bookRequests,
         'bubbleRequests': bubbleRequests, 'paragraphRequests': paragraphRequests, 'bookCompletion': bookCompletion,
-        'requests': requests, 'requestLimit': requestLimit, 'reusedPages': reusedPages,
+        'requests': requests, 'requestLimit': requestLimit, 'timeLimitSeconds':durationLimit.inSeconds, 'reusedPages': reusedPages,
         'unresolved': unresolvedCount, 'malformed': malformedCount,
         'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete,
         'bookRatingOnlyRows': bookRatingOnlyRows, 'bookRatingsCollected': bookRatingsWritten,
@@ -661,7 +661,7 @@ class QimaoReviewCollector {
     if (firstFormatIssue != null) note('首次解析异常：$firstFormatIssue');
     if (scanOnly) note('本轮仅扫描气泡，未采集段评详情');
     if (options.paragraphReviews && !paragraphComplete) note('已核验 $checkedChapters/${book.catalog.length} 章气泡；未保证全量段评');
-    ReviewDiagnostics.record('collect.end', {'revision':'rc21','mode':beforeNetwork==null?'single':'continuous','selectedBudget':options.continuousRequests,'batchLimit':requestLimit,'bookId': book.bookId, 'requests': requests, 'elapsedMs': clock.elapsedMilliseconds, 'checked': checkedChapters, 'attemptedParagraphScopes': attemptedParagraphScopes, 'completedParagraphScopes': completedParagraphScopes, 'bookRows': rows.where((r) => r.chapterId == null).length, 'paragraphRows': rows.where((r) => r.chapterId != null).length, 'bookCompletion': bookCompletion,
+    ReviewDiagnostics.record('collect.end', {'revision':'rc23','mode':beforeNetwork==null?'single':'continuous','selectedBudget':options.continuousRequests,'batchLimit':requestLimit,'bookId': book.bookId, 'requests': requests, 'elapsedMs': clock.elapsedMilliseconds, 'checked': checkedChapters, 'attemptedParagraphScopes': attemptedParagraphScopes, 'completedParagraphScopes': completedParagraphScopes, 'bookRows': rows.where((r) => r.chapterId == null).length, 'paragraphRows': rows.where((r) => r.chapterId != null).length, 'bookCompletion': bookCompletion,
       'bookRatingOnlyRows': bookRatingOnlyRows, 'bookRatingsCollected': bookRatingsWritten, 'bookTextCollected': bookRows - bookRatingsWritten, 'bookRequests': bookRequests, 'bubbleRequests': bubbleRequests,
       'paragraphRequests': paragraphRequests, 'coveredChapters': coveredChapters.length,
       'fullyCoveredChapters': fullyCoveredChapters.length, 'discoveredParagraphScopes': discoveredParagraphScopes, 'malformed': malformedCount, 'unresolved': unresolvedCount, 'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete});

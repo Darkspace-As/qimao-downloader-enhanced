@@ -40,7 +40,7 @@ class _ParagraphManagementScreenState extends State<ParagraphManagementScreen> {
           if(scan is Map && scan['first'] != null) Text('最近扫描第 ${scan['first']}–${scan['last']} 章 · 匹配来源 ${scan['sourceRows'] ?? '未知'} 条'),
           if(scan is Map && scan['inherited']==true) const Text('继承原副本的扫描观察；下一轮仍需核验来源。'),
           if(metrics['rc16PlannedGap']!=null) Text('上轮计划缺口：${metrics['rc16PlannedGap']} 条（不是全书总量）'),
-          const Text('历史观察不代表当前来源完整。所有采集均需主动确认；每轮100次请求、3分钟。'),
+          const Text('历史观察不代表当前来源完整。所有采集均需主动确认；普通单轮最多1000次请求、30分钟。'),
         ]))),
         const SizedBox(height:12),
         Card(child:Column(children:[

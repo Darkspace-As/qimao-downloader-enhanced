@@ -227,7 +227,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         if(!mounted||selected==null)return;
         budget=selected;
       }else if(defaults.paragraphReviews){
-        if(!mounted||!await _confirm('当前入口仅支持单轮补评','指定范围、独立副本等入口为100次单轮。要使用连续总额度，请选择可可靠恢复的全书继续采集。仍执行本次单轮？'))return;
+        if(!mounted||!await _confirm('当前入口仅支持单轮补评','指定范围、独立副本等入口为1000次/30分钟单轮。要使用连续总额度，请选择可可靠恢复的全书继续采集。仍执行本次单轮？'))return;
       }
       if(budget>0 && reader.options.sort!=defaults.sort){throw StateError('连续补评请保持原 EPUB 评论排序，避免不同排序混合计算缺口');}
       final options = DownloadEpubOptions.fromJson({...snapshot.options.toJson(),
@@ -254,7 +254,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
 
   Future<void> _scanParagraphs(String id) async {
     if (_busy || ref.read(downloadProvider).isDownloading) return;
-    if (!await _confirm('扫描章节气泡？','仅处理有权使用的内容。本轮最多100次请求/3分钟，不读取段评详情，不修改 EPUB。需要时由你主动启动下一轮。')) return;
+    if (!await _confirm('扫描章节气泡？','仅处理有权使用的内容。本轮最多1000次请求/30分钟，不读取段评详情，不修改 EPUB。需要时由你主动启动下一轮。')) return;
     if (!mounted || _busy || ref.read(downloadProvider).isDownloading) return;
     setState(()=>_busy=true);
     try {
@@ -483,7 +483,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           const Text('不生成中间文件；中断资料保留24小时。'),
         ],
         if (details.isNotEmpty) Text(details, style: Theme.of(context).textTheme.bodySmall),
-        if(record['reviewTaskBudget'] is int) Text('采集模式：${record['reviewTaskBudget']==0?'单轮100次':'连续 ${record['reviewTaskBudget']} 次总额度'}'),
+        if(record['reviewTaskBudget'] is int) Text('采集模式：${record['reviewTaskBudget']==0?'单轮（上限见实际请求统计）':'连续 ${record['reviewTaskBudget']} 次总额度'}'),
         if (record['metrics'] case final Map values) Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
         if (coverage == null && metrics is Map && metrics['writtenParagraphChapters'] is int)
           Text('本 EPUB 含段评章节 ${metrics['writtenParagraphChapters']} / ${record['requestedChapters'] ?? '—'} 章（非来源完整率）'),
@@ -659,6 +659,7 @@ class _TaskMetrics extends StatelessWidget {
     if (metrics['requests'] != null) ...[
       const Divider(),
       row(metrics['rc19Continuous']==true?'本批网络请求 / 上限':'网络请求 / 上限', '${value('requests')} / ${value('requestLimit')}'),
+      if(metrics['timeLimitSeconds'] is int) row('本轮时间预算', '${((metrics['timeLimitSeconds'] as int)/60).toStringAsFixed(1)} 分钟'),
       if (metrics['bookRequests'] != null) row('书评 / 气泡 / 段评请求', '${value('bookRequests')} / ${value('bubbleRequests')} / ${value('paragraphRequests')}'),
       row('复用缓存页面', value('reusedPages')),
       row('段落未匹配 / 解析异常', '${value('unresolved')} / ${value('malformed')}'),

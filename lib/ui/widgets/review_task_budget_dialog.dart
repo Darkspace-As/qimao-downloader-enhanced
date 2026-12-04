@@ -13,11 +13,11 @@ Future<int?> chooseReviewTaskBudget(BuildContext context,{required int initial,
         Wrap(spacing:8,runSpacing:8,children:[
           for(final n in [0,100,500,1000])
             ChoiceChip(key:ValueKey('review-budget-$n'),
-              label:Text(n==0?'单轮 100 次':'连续 $n 次'),
+              label:Text(n==0?'单轮 1000 次':'连续 $n 次'),
               selected:selected==n,onSelected:(_)=>update(()=>selected=n)),
         ]),
         const SizedBox(height:12),
-        Text(selected==0?'单轮模式：最多100次，结束后导出。':
+        Text(selected==0?'单轮模式：最多1000次新增网络请求、30分钟，达到目标或预算后结束。':
           '连续模式：共 $selected 次，按批顺序执行，最终仅导出一个文件。暂停或来源拒绝时保留进度。'),
       ]),
       actions:[

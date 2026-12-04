@@ -42,6 +42,36 @@ Map<String, dynamic> paragraphPage(String? cursor) => {
 const options = DownloadEpubOptions(authorizedOnlineReviews: true,
   bookReviewLimit: 2, paragraphReviewLimit: 2, allowWithoutReviews: true);
 void main() {
+  test('RC23 default single collection uses 1000 requests and 30 minutes without an explicit override', () async {
+    for(final count in [215,501]){
+      final catalog=List.generate(count,(i)=>BookChapter(id:'c$i',title:'原创章$i',sort:i+1,contentMd5:hash));
+      final target=book.copyWith(catalog:catalog);
+      final text={for(final c in catalog)c.id:'原创正文'};
+      var requests=0;
+      final events=<Map<String,Object?>>[];
+      final collector=QimaoReviewCollector(minimumInterval:Duration.zero,onMetrics:events.add,
+        bookPage:(_,_,_) async=>throw StateError('book reviews disabled'),
+        bubbles:(_,chapter,_) async {
+          requests++;
+          return {'data':{'chapters':[{'chapter_id':chapter,'bubbles':[{'p':pid('原创正文'),'c':1}]}]}};
+        },
+        paragraphPage:(_,chapter,_,_,_) async {
+          requests++;
+          return {'data':{'time_zone':{'comment_list':[{'comment_id':'r-$chapter','content':'原创评论'}]}}};
+        });
+      expect(collector.maxRequests,1000);
+      expect(collector.timeBudget,const Duration(minutes:30));
+      final result=await collector.collect(target,text,const DownloadEpubOptions(bookReviews:false,
+        authorizedOnlineReviews:true,paragraphReviewLimit:1,allowWithoutReviews:true),null);
+      expect(requests,count==215?430:1000);
+      expect(result.paragraphComplete,count==215);
+      expect(result.reviews.length,count==215?215:500);
+      expect(events.last['requestLimit'],1000);
+      expect(events.last['timeLimitSeconds'],1800);
+    }
+  });
+
+
   test('RC19 one global budget across more than 100 sequential requests; persists accepted pages', () async {
     final catalog = List.generate(215, (i) => BookChapter(id: 'c$i', title: '章$i', sort: i+1, contentMd5: hash));
     final long = book.copyWith(catalog: catalog);

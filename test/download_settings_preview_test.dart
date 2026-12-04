@@ -15,6 +15,8 @@ void main() {
       },child:const Text('open'))))));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
+    expect(find.text('单轮 1000 次'),findsOneWidget);
+    expect(find.textContaining('30分钟'),findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('review-budget-1000')));
     await tester.pumpAndSettle();
     expect(find.textContaining('共 1000 次'),findsOneWidget);

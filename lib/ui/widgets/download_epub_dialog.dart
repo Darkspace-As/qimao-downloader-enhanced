@@ -255,12 +255,13 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('自动连续采集评论'),
                 subtitle: const Text('统一任务，暂停不生成文件，最终仅导出一次'),
                 value: continuousRequests > 0, onChanged: (v) => update(() => continuousRequests = v ? 1000 : 0)),
+              if (continuousRequests == 0) const Text('普通单轮最多1000次新增网络请求、30分钟。'),
               if (continuousRequests > 0) ...[
                 const Text('本任务新增网络请求总额度（须符合来源授权）'),
                 Wrap(spacing: 8, children: [for (final n in [100, 500, 1000])
                   ChoiceChip(label: Text('$n 次'), selected: continuousRequests == n,
                     onSelected: (_) => update(() => continuousRequests = n))]),
-                const Text('顺序访问，不并发；每批最多100次，使用同一个总额度，不自动刷新。'),
+                const Text('顺序访问，不并发；连续模式每批最多100次，共用总额度，不自动刷新。'),
                 Wrap(spacing:8,children:[for(final item in ParagraphCollectionStrategy.values)
                   ChoiceChip(label:Text(switch(item){ParagraphCollectionStrategy.coverage=>'全书覆盖',ParagraphCollectionStrategy.popular=>'热门优先',ParagraphCollectionStrategy.complete=>'完整优先',ParagraphCollectionStrategy.custom=>'章节顺序'}),
                     selected:continuousStrategy==item,onSelected:(_)=>update(()=>continuousStrategy=item))]),

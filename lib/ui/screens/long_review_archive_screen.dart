@@ -195,7 +195,7 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
   Future<void> _onlineIncremental(LongReviewStore unused) async {
     final bookId=_id();
     if(ref.read(downloadProvider).isDownloading)throw StateError('已有下载任务');
-    if(!await _confirm('在线大容量段评补评','仅对有权使用的七猫书籍进行本轮补评。每轮最多100章、100次网络请求、3分钟；保留现有评论及图片，只生成全书新副本。'))return;
+    if(!await _confirm('在线大容量段评补评','仅对有权使用的七猫书籍进行本轮补评。每轮最多100章、1000次网络请求、30分钟；保留现有评论及图片，只生成全书新副本。'))return;
     if(!mounted)return;
     if(!await ref.read(reviewConsentProvider.future))throw StateError('请先在设置开启评论访问授权');
     if(!mounted)return;
