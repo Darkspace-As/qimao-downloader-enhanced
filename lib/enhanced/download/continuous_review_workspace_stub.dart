@@ -33,6 +33,8 @@ class ContinuousReviewWorkspace {
   Map<String,String> get evaluation=>_unsupported();
   Future<EpubSourceSnapshot> snapshot() async=>_unsupported();
   Future<void> reserve() async=>_unsupported();
+  Future<void> startSession() async=>_unsupported();
+  Future<void> closeSession() async=>_unsupported();
   Future<List<Review>> rows() async=>_unsupported();
   Future<List<Review>> preservedRows() async=>_unsupported();
   Future<void> persist(List<Review> rows) async=>_unsupported();

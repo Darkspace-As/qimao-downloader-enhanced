@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import '../reviews/long_review_platform.dart';
+import '../reviews/long_review_store.dart';
 import '../reviews/review.dart';
 import 'download_epub.dart';
 import 'epub_source_snapshot.dart';
@@ -33,6 +34,26 @@ class ContinuousReviewWorkspace {
   List<Review>? _cachedRows;
   Set<String>? _identities;
   int _rowBytes=0;
+  LongReviewStore? _session;
+  Future<LongReviewStore> _openStore()=>openTemporaryReviewStore(p.join(directory.path,'reviews.sqlite'));
+  Future<void> startSession() async {_session??=await _openStore();}
+  Future<void> closeSession() async {final store=_session;_session=null;await store?.close();}
+  Future<T> _withStore<T>(Future<T> Function(LongReviewStore) action) async {
+    final active=_session;
+    if(active!=null)return action(active);
+    final store=await _openStore();
+    try{return await action(store);}finally{await store.close();}
+  }
+  Future<void> _loadLedger() async {
+    final migrated=_state['ledgerV1']==true;
+    if(migrated&&await FileSystemEntity.type(p.join(directory.path,'reviews.sqlite'),followLinks:false)!=FileSystemEntityType.file){
+      throw StateError('连续任务数据库缺失，拒绝恢复联网');
+    }
+    final value=await _withStore((store)=>store.openRequestLedger(used,limit,_state['lastDebit'] as String?,migrated:migrated));
+    _state['used']=value.$1;
+    _state['lastDebit']=value.$2;
+    if(!migrated){_state['ledgerV1']=true;await _write();}
+  }
   int get storedRows=>_cachedRows?.length??0;
   bool get paused=>_state['paused']==true;
   String? get outputDigest=>_state['outputDigest'] as String?;
@@ -95,6 +116,7 @@ class ContinuousReviewWorkspace {
       await workspace.persist(preservedReviews);
       if((await workspace.preservedRows()).length!=preservedReviews.length){throw StateError('原评论无法完整保存');}
       stage='manifest';
+      await workspace._loadLedger();
       await workspace._write();
       ReviewDiagnostics.record('continuous.workspaceReady',{'revision':'rc22','bookId':snapshot.book.bookId,'limit':limit});
       return workspace;
@@ -123,7 +145,9 @@ class ContinuousReviewWorkspace {
       (state['used'] as int)<0||(state['used'] as int)>(state['limit'] as int)){
       throw StateError('连续任务清单异常或已超过24小时');
     }
-    return ContinuousReviewWorkspace._(id,dir,state);
+    final workspace=ContinuousReviewWorkspace._(id,dir,state);
+    await workspace._loadLedger();
+    return workspace;
   }
   static Future<void> discard(String id) async {
     _checkId(id);
@@ -161,15 +185,16 @@ class ContinuousReviewWorkspace {
       final delay=minimumDebitInterval-DateTime.now().difference(previous);
       if(delay>Duration.zero&&delay<=minimumDebitInterval){await Future<void>.delayed(delay);}
     }
-    _state['used']=used+1;
-    _state['lastDebit']=DateTime.now().toUtc().toIso8601String();
-    // A crash can conservatively charge an unissued request, never refund one.
-    await _write();
+    final stamp=DateTime.now().toUtc().toIso8601String();
+    // Commit before issuing the request. An interrupted operation is charged,
+    // and a stale session cannot issue another request with the same balance.
+    final next=await _withStore((store)=>store.debitRequest(used,limit,stamp));
+    _state['used']=next;
+    _state['lastDebit']=stamp;
   }
   Future<List<Review>> rows() async {
     if(_cachedRows!=null){return List.unmodifiable(_cachedRows!);}
-    final store=await openTemporaryReviewStore(p.join(directory.path,'reviews.sqlite'));
-    try{
+    return _withStore((store) async {
       final result=<Review>[];
       var after=0,bytes=0;
       do{
@@ -187,8 +212,8 @@ class ContinuousReviewWorkspace {
       _cachedRows=result;
       _identities=result.map(EpubReviewRecovery.identity).toSet();
       _rowBytes=bytes;
-      return List.unmodifiable(result);
-    }finally{await store.close();}
+      return List<Review>.unmodifiable(result);
+    });
   }
   static String _key(Review row)=>sha256.convert(utf8.encode(EpubReviewRecovery.identity(row))).toString();
   Future<List<Review>> preservedRows() async {
@@ -199,7 +224,7 @@ class ContinuousReviewWorkspace {
   }
   Future<void> persist(List<Review> incoming) async {
     if(incoming.isEmpty){return;}
-    await rows();
+    if(_cachedRows==null)await rows();
     final seen=<String>{};
     final additions=incoming.where((r){
       final key=EpubReviewRecovery.identity(r);
@@ -210,19 +235,21 @@ class ContinuousReviewWorkspace {
       throw StateError('评论达到普通 EPUB 安全容量，已保存的评论保留');
     }
     if(additions.isEmpty){return;}
-    final store=await openTemporaryReviewStore(p.join(directory.path,'reviews.sqlite'));
-    try{
+    await _withStore((store) async {
       await store.add(additions);
       _cachedRows!.addAll(additions);
       _identities!.addAll(seen);
       _rowBytes=bytes;
-    }finally{await store.close();}
+    });
   }
   Future<void> saveReport(DownloadReviewData data,Map<String,Object?> metrics,{required bool bookDone,required bool stopped}) async {
     final counts={...sourceCounts,...data.paragraphSourceCounts};
     _state.addAll({
       'bookComplete':bookDone,'paragraphComplete':data.paragraphComplete,
       'sourceStopped':stopped,'paused':metrics['paused']==true,
+      'networkStop':metrics['rc24NetworkStop'],
+      'chapterErrors':{...Map<String,String>.from(_state['chapterErrors'] as Map? ?? const {}),
+        ...Map<String,String>.from(metrics['rc24ChapterErrors'] as Map? ?? const {})},
       'evaluation':{...evaluation,...data.evaluationFields},
       'warnings':data.sourceWarnings.take(8).toList(),
       'coverage':metrics['paragraphCoverageV1']??coverage,

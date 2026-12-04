@@ -399,6 +399,8 @@ class BookDownloader {
 
   Future<void> _runContinuous(ContinuousReviewWorkspace workspace,String path,void Function(String) status,
       void Function(List<String>)? warnings,{required bool exportOnly}) async {
+    await workspace.startSession();
+    try {
     final snapshot=await workspace.snapshot();
     ReviewDiagnostics.record('continuous.snapshotReady',{'revision':'rc22','bookId':snapshot.book.bookId,'chapters':snapshot.book.catalog.length});
     onMetrics?.call({'rc19Continuous':true,'bodyPhase':'verified','bodyChapters':snapshot.book.catalog.length,
@@ -448,6 +450,7 @@ class BookDownloader {
       'writtenParagraph':result.paragraphReviewCount,'complete':complete});
     onMetrics?.call(outputMetrics);
     warnings?.call(finalWarnings);
+    } finally {await workspace.closeSession();}
   }
 
   Future<void> finalizeContinuous(String id,String path) async {

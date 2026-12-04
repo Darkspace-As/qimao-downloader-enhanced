@@ -9,12 +9,67 @@ import 'package:swiftcat_downloader/enhanced/download/continuous_review_schedule
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_source_snapshot.dart';
 import 'package:swiftcat_downloader/enhanced/download/qimao_review_collector.dart';
+import 'package:swiftcat_downloader/enhanced/download/review_network_error.dart';
 import 'package:swiftcat_downloader/enhanced/download/review_checkpoint.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
 
 void main(){
+  test('RC24 durable ledger survives reopen and rejects stale duplicate debit',() async {
+    final dir=await Directory.systemTemp.createTemp('rc24-ledger-');
+    ContinuousReviewWorkspace.configureDirectory(dir.path);
+    ContinuousReviewWorkspace.minimumDebitInterval=Duration.zero;
+    EpubSourceSnapshot.configureDirectory(dir.path);
+    addTearDown(() async {ContinuousReviewWorkspace.minimumDebitInterval=const Duration(milliseconds:500);await dir.delete(recursive:true);});
+    final book=Book(bookId:'ledger',title:'原创',author:'原创',intro:'',wordsNum:1,tags:'',imgUrl:'',
+      catalog:[BookChapter(id:'c1',title:'一',sort:1,contentMd5:'0123456789abcdef0123456789abcdef')]);
+    const id='task-rc24-ledger';
+    final first=await ContinuousReviewWorkspace.create(id,EpubSourceSnapshot(book,{'c1':'原创正文'},const DownloadEpubOptions(continuousRequests:100),null));
+    final stale=await ContinuousReviewWorkspace.open(id);
+    await first.reserve();
+    await expectLater(stale.reserve(),throwsStateError);
+    final reopened=await ContinuousReviewWorkspace.open(id);
+    expect(reopened.used,1);
+    await reopened.reserve();
+    expect((await ContinuousReviewWorkspace.open(id)).used,2);
+    await ContinuousReviewWorkspace.discard(id);
+  });
+
+  for(final kind in [ReviewNetworkKind.receiveTimeout,ReviewNetworkKind.rateLimited,ReviewNetworkKind.httpDenied]){
+    test('RC24 ${kind.name}: no automatic retry; verified text can export with zero comments',() async {
+      final dir=await Directory.systemTemp.createTemp('rc24-network-');
+      ContinuousReviewWorkspace.configureDirectory(dir.path);
+      ContinuousReviewWorkspace.minimumDebitInterval=Duration.zero;
+      EpubSourceSnapshot.configureDirectory(dir.path);
+      addTearDown(() async {ContinuousReviewWorkspace.minimumDebitInterval=const Duration(milliseconds:500);await dir.delete(recursive:true);});
+      final book=Book(bookId:'network',title:'原创',author:'原创',intro:'',wordsNum:1,tags:'',imgUrl:'',
+        catalog:[BookChapter(id:'c1',title:'一',sort:1,contentMd5:'0123456789abcdef0123456789abcdef')]);
+      const options=DownloadEpubOptions(bookReviews:false,continuousRequests:100,allowWithoutReviews:true,continuousExportPartial:true);
+      final snapshot=EpubSourceSnapshot(book,{'c1':'原创正文'},options,null);
+      const id='task-rc24-network';
+      final target=File('${dir.path}/final.epub');
+      var calls=0;
+      var metrics=<String,Object?>{};
+      final collector=QimaoReviewCollector(minimumInterval:Duration.zero,onMetrics:(v)=>metrics={...metrics,...v},
+        bookPage:(_,_,_) async=>throw StateError('unexpected book request'),
+        bubbles:(_,_,_) async {calls++;throw ReviewNetworkException(kind);},
+        paragraphPage:(_,_,_,_,_) async=>throw StateError('unexpected detail request'));
+      final downloader=BookDownloader(ApiClient(),continuousSource:(workspace,snapshot,status)=>
+        ContinuousReviewScheduler.run(workspace,snapshot,collector,bookDone:true,evaluation:const {},status:status,
+          readMetrics:()=>Map.of(metrics),publish:(v)=>metrics={...metrics,...v}));
+      await downloader.beginContinuousSupplement(id,snapshot,target.path,(_){},null,preservedReviews:const []);
+      expect(calls,1);
+      final workspace=await ContinuousReviewWorkspace.open(id);
+      expect(workspace.sourceStopped,kind!=ReviewNetworkKind.receiveTimeout);
+      expect(workspace.used,1);
+      expect(workspace.paragraphComplete,isFalse);
+      expect(await target.exists(),isTrue);
+      expect(EpubReviewRecovery.read(await target.readAsBytes(),book).rows,isEmpty);
+      await downloader.finalizeContinuous(id,target.path);
+    });
+  }
+
   test('RC21 source failure stops continuous task without exporting or resetting budget',() async {
     final dir=await Directory.systemTemp.createTemp('rc21-source-stop-');
     ContinuousReviewWorkspace.configureDirectory(dir.path);
@@ -68,9 +123,9 @@ void main(){
       await ReviewCheckpoint.clearAll();
       await dir.delete(recursive:true);
     });
-    final catalog=List.generate(120,(i)=>BookChapter(id:'c$i',title:'章$i',sort:i+1,
+    final catalog=List.generate(160,(i)=>BookChapter(id:'c$i',title:'章$i',sort:i+1,
       contentMd5:'0123456789abcdef0123456789abcdef'));
-    final book=Book(bookId:'rc20-history',title:'原创小说',author:'原创',intro:'',wordsNum:120,tags:'',imgUrl:'',catalog:catalog);
+    final book=Book(bookId:'rc20-history',title:'原创小说',author:'原创',intro:'',wordsNum:160,tags:'',imgUrl:'',catalog:catalog);
     final chapters={for(final c in catalog)c.id:'原创正文'};
     const defaults=DownloadEpubOptions(bookReviewLimit:1,paragraphReviewLimit:1,continuousRequests:0,allowWithoutReviews:true,authorizedOnlineReviews:true);
     final options=defaults.withContinuousBudget(1000);
@@ -118,7 +173,7 @@ void main(){
     expect(bookRequests,0);
     final output=EpubReviewRecovery.read(await target.readAsBytes(),book);
     EpubReviewRecovery.verifyPreserved(output,initial.rows);
-    expect(output.rows.where((r)=>r.type==ReviewType.paragraph).length,120);
+    expect(output.rows.where((r)=>r.type==ReviewType.paragraph).length,160);
     expect(output.evaluationFields['评分'],'8.9');
     expect(await source.readAsBytes(),original.bytes);
     expect(metrics['rc19Limit'],1000);
@@ -156,7 +211,7 @@ void main(){
     late QimaoReviewCollector collector;
     void count(){
       requests++;
-      if(requests==75&&!paused){paused=true;collector.pause();}
+      if(requests==150&&!paused){paused=true;collector.pause();}
     }
     collector=QimaoReviewCollector(useCheckpoints:true,minimumInterval:Duration.zero,
       onMetrics:(values)=>metrics={...metrics,...values},
@@ -180,7 +235,7 @@ void main(){
     expect(saved,greaterThan(0));
     workspace=await ContinuousReviewWorkspace.open(id);
     expect((await workspace.rows()).length,saved);
-    expect(workspace.used,75);
+    expect(workspace.used,150);
     await run();
     expect(workspace.used,requests);
     expect(requests,lessThanOrEqualTo(1000));

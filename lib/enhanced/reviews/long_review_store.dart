@@ -236,5 +236,28 @@ class LongReviewStore {
   }
   /// Hold a consistent local view for a streaming export. No network work inside it.
   Future<T> readSnapshot<T>(Future<T> Function(DatabaseExecutor) action) => _db.transaction((tx) => action(tx));
+  /// A private task ledger; never used by the shared long review archive.
+  /// The old manifest is only a migration floor, never a fresh allowance.
+  Future<(int,String?)> openRequestLedger(int used,int limit,String? lastDebit,{required bool migrated}) =>
+      _db.transaction((tx) async {
+    await tx.execute('CREATE TABLE IF NOT EXISTS request_ledger (id INTEGER PRIMARY KEY CHECK(id=1), used INTEGER NOT NULL CHECK(used>=0), limit_value INTEGER NOT NULL CHECK(used<=limit_value), last_debit TEXT)');
+    final rows=await tx.query('request_ledger',where:'id=1');
+    if(rows.isEmpty){
+      if(migrated)throw StateError('连续任务请求账本丢失，拒绝恢复联网');
+      await tx.insert('request_ledger',{'id':1,'used':used,'limit_value':limit,'last_debit':lastDebit});
+      return (used,lastDebit);
+    }
+    final row=rows.single;
+    final actual=row['used'] as int;
+    final stamp=row['last_debit'] as String?;
+    if(row['limit_value']!=limit||actual<used||actual>limit)throw StateError('连续任务请求账本不一致');
+    return (actual,stamp);
+  });
+  Future<int> debitRequest(int expected,int limit,String stamp) => _db.transaction((tx) async {
+    final changed=await tx.rawUpdate('UPDATE request_ledger SET used=used+1,last_debit=? WHERE id=1 AND used=? AND limit_value=? AND used<limit_value',
+      [stamp,expected,limit]);
+    if(changed!=1)throw StateError('连续任务额度不足或账本已变化');
+    return expected+1;
+  });
   Future<void> close() => _db.close();
 }
