@@ -14,7 +14,8 @@ class ContinuousReviewScheduler {
       required void Function(Map<String,Object?>) publish}) async {
     final book=snapshot.book,original=snapshot.options;
       final clock=Stopwatch()..start();
-      final duration=Duration(minutes:workspace.limit==100?3:workspace.limit==500?15:30);
+      final duration=Duration(minutes:(workspace.limit==100?8:workspace.limit==500?25:45)+
+        (book.catalog.length>400?(book.catalog.length~/80).clamp(5,20).toInt():0));
       var batch=0;
       var stopReason='taskLimitOrTime';
       ReviewDiagnostics.record('continuous.start',{'bookId':book.bookId,'limit':workspace.limit,'used':workspace.used,'storedRows':(await workspace.rows()).length});
@@ -23,7 +24,8 @@ class ContinuousReviewScheduler {
         final prior=ParagraphCoverage.parse(workspace.coverage,expectedChapters:book.catalog.length);
         final before=workspace.used;
         batch++;
-        final cap=workspace.remaining<100?workspace.remaining:100;
+        final batchCap=workspace.limit==100?80:workspace.limit==500?180:250;
+        final cap=workspace.remaining<batchCap?workspace.remaining:batchCap;
         final options=DownloadEpubOptions.fromJson({...original.toJson(),'bookReviews':original.bookReviews&&!bookDone},
           authorizedOnlineReviews:true,allowWithoutReviews:true,
           collectionPlan:ParagraphCollectionPlan(strategy:original.continuousStrategy,prior:prior,preserved:old));
@@ -51,18 +53,20 @@ class ContinuousReviewScheduler {
           'paragraphCollected':all.where((r)=>r.chapterId!=null).length,'bookComplete':bookDone,'rc19StoredRows':all.length});
         ReviewDiagnostics.record('continuous.batchEnd',{'bookId':book.bookId,'batch':batch,'used':workspace.used,'limit':workspace.limit,
           'storedRows':all.length,'paused':workspace.paused,'hardStop':workspace.sourceStopped,'paragraphComplete':result.paragraphComplete});
+        if(metrics['rc24SoftStop']==true){stopReason='networkInterrupted';break;}
         if(workspace.paused||workspace.sourceStopped||(bookDone&&result.paragraphComplete)){
           stopReason=workspace.paused?'paused':workspace.sourceStopped?'sourceStop':'targetComplete';
           break;
         }
         // Do not spin indefinitely when replay or an ambiguous source produces no useful progress.
-        if(workspace.used==before||(all.length==old.length&&workspace.coverage==prior?.states)){
+        if(workspace.used==before||(all.length==old.length&&workspace.coverage==prior?.states&&
+          ((metrics['rc24VerifiedFreshPages'] as int?)??0)==0)){
           stopReason='noProgress';
           ReviewDiagnostics.record('continuous.noProgress',{'bookId':book.bookId,'used':workspace.used,'limit':workspace.limit});
           break;
         }
       }
-      ReviewDiagnostics.record('continuous.end',{'revision':'rc21','bookId':book.bookId,'batches':batch,'used':workspace.used,'limit':workspace.limit,
+      ReviewDiagnostics.record('continuous.end',{'revision':'rc24','bookId':book.bookId,'batches':batch,'used':workspace.used,'limit':workspace.limit,
         'storedRows':workspace.storedRows,'paused':workspace.paused,'hardStop':workspace.sourceStopped,'paragraphComplete':workspace.paragraphComplete,
         'stopReason':stopReason,'remaining':workspace.remaining});
       publish({'rc19StopReason':stopReason,'rc19Used':workspace.used,'rc19Limit':workspace.limit});

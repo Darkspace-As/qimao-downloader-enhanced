@@ -419,8 +419,10 @@ class BookDownloader {
     }
     final data=await workspace.data();
     final complete=data.bookComplete&&data.paragraphComplete;
-    final autoPartial=snapshot.options.continuousExportPartial&&!workspace.paused&&!workspace.sourceStopped;
-    if (!exportOnly && (workspace.paused || workspace.sourceStopped || (!complete && !autoPartial))) {
+    // Source access and local output permission are independent. Even zero
+    // comments is a valid explicitly permitted partial export of verified text.
+    final autoPartial=snapshot.options.continuousExportPartial&&!workspace.paused;
+    if (!exportOnly && (workspace.paused || (!complete && !autoPartial))) {
       throw const ContinuousReviewPending('已保存采集进度；可在同一任务继续或立即导出，未生成中间 EPUB');
     }
     status('正在统一生成最终 EPUB...');

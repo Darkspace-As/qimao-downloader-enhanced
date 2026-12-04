@@ -28,7 +28,7 @@ void main(){
     });
     final book=Book(bookId:'rc21-stop',title:'原创',author:'原创',intro:'',wordsNum:1,tags:'',imgUrl:'',
       catalog:[BookChapter(id:'c1',title:'一',sort:1,contentMd5:'0123456789abcdef0123456789abcdef')]);
-    const options=DownloadEpubOptions(bookReviews:false,continuousRequests:1000,authorizedOnlineReviews:true);
+    const options=DownloadEpubOptions(bookReviews:false,continuousRequests:1000,authorizedOnlineReviews:true,continuousExportPartial:false);
     final snapshot=EpubSourceSnapshot(book,{'c1':'原创正文'},options,null);
     const id='task-rc21-source-stop';
     final target=File('${dir.path}/final.epub');

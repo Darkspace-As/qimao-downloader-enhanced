@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:async';
+import 'review_network_error.dart';
 import 'dart:collection';
 import 'package:crypto/crypto.dart';
 import '../../models/book.dart';
@@ -206,6 +208,10 @@ class QimaoReviewCollector {
     var requests = 0;
     var textUnits = 0;
     var stopped = false;
+    ReviewNetworkKind? networkStop;
+    final chapterErrors=<String,String>{};
+    var networkMs=0,waitMs=0;
+    var verifiedFreshPages=0;
     var unresolvedCount = 0, malformedCount = 0, checkedChapters = 0;
     var completedParagraphScopes = 0, attemptedParagraphScopes = 0;
     String? firstFormatIssue;
@@ -248,7 +254,11 @@ class QimaoReviewCollector {
       }
       if (requests > 0) {
         final delay = minimumInterval - (clock.elapsed - lastRequest);
-        if (delay > Duration.zero) await Future<void>.delayed(delay);
+        if (delay > Duration.zero) {
+          final wait=Stopwatch()..start();
+          await Future<void>.delayed(delay);
+          waitMs+=wait.elapsedMilliseconds;
+        }
       }
       if (_pauseRequested || (isAuthorized != null && !await isAuthorized!())) {
         stopped = true;
@@ -271,16 +281,32 @@ class QimaoReviewCollector {
       }
       requests++;
       publish();
+      final networkClock=Stopwatch()..start();
       try {
-        return await read().timeout(afterDebitRemaining < const Duration(seconds: 20) ? afterDebitRemaining : const Duration(seconds: 20));
+        return await read().timeout(afterDebitRemaining < const Duration(seconds: 36) ? afterDebitRemaining : const Duration(seconds: 36));
       } on FoldedReviewParameterException {
         // A confirmed local parameter error ends the book scope, not all scopes.
         rethrow;
+      } on ReviewNetworkException catch(e){
+        networkStop=e.kind;
+        stopReason=e.kind.name;
+        stopped=true; // End this online run; no automatic retry after transport failure.
+        ReviewDiagnostics.record('collect.networkStop',{'bookId':book.bookId,'kind':e.kind.name,
+          'status':e.statusCode,'retryAfterSeconds':e.retryAfter?.inSeconds,'soft':e.isSoft});
+        if(e.isSoft)throw _ReviewBudgetStop(e.kind.name);
+        rethrow;
+      } on TimeoutException {
+        networkStop=ReviewNetworkKind.totalTimeout;
+        stopReason=networkStop!.name;
+        stopped=true;
+        ReviewDiagnostics.record('collect.networkStop',{'bookId':book.bookId,'kind':stopReason,'soft':true});
+        throw _ReviewBudgetStop(stopReason!);
       } catch (_) {
         // Do not retry or switch identity on transport or permission failures.
         stopped = true;
         rethrow;
       } finally {
+        networkMs+=networkClock.elapsedMilliseconds;
         lastRequest = clock.elapsed;
       }
     }
@@ -321,6 +347,7 @@ class QimaoReviewCollector {
         }
       }
       final parsed = parse(raw);
+      if(cacheable(parsed))verifiedFreshPages++;
       if (checkpoint != null && cacheable(parsed)) {
         if (!await checkpoint.savePage(id, raw)) checkpointFailed = true;
       }
@@ -532,8 +559,9 @@ class QimaoReviewCollector {
           ReviewDiagnostics.record('bubble.match', {'bookId': book.bookId, 'chapter': i + 1,
             'matched': mapping.matches.length, 'unresolved': mapping.unresolved.length, 'malformedRows': mapping.malformedRows});
         } on _ReviewBudgetStop {
-          // Still inspect cached later chapters; a soft quota is not a source denial.
+          // Keep U/P rather than introducing an incompatible coverage symbol.
           paragraphComplete = false;
+          if(networkStop!=null){chapterErrors['$i']=networkStop!.name;break;}
         } on FormatException catch (error) {
           paragraphComplete = false;
           chapterStates[i] = 'E';
@@ -625,6 +653,7 @@ class QimaoReviewCollector {
           } else {
             paragraphComplete = false;
             if (scopeIssue) chapterStates[work.index] = 'A';
+            if(networkStop!=null)chapterErrors['${work.index}']=networkStop!.name;
             note(scopeStopReason ?? '部分段落未达到收录上限');
           }
         } on FormatException catch (error) {
@@ -652,6 +681,10 @@ class QimaoReviewCollector {
         note('达到请求预算，剩余章节或段落可继续补评');
       }
     }
+    if(networkStop!=null){
+      if(options.paragraphReviews)paragraphComplete=false;
+      note('在线采集已停止：${networkStop!.name}；已验证数据可本地导出');
+    }
     if (_pauseRequested) { if (options.paragraphReviews) paragraphComplete = false; notes.insert(0, '评论收录已暂停；可用相同书籍和收录设置再次下载以恢复'); }
     if (checkpointFailed) note('部分评论检查点未保存（存储空间或写入异常）');
     if (reusedPages > 0) status?.call('已复用 $reusedPages 页本地评论检查点');
@@ -661,7 +694,7 @@ class QimaoReviewCollector {
     if (firstFormatIssue != null) note('首次解析异常：$firstFormatIssue');
     if (scanOnly) note('本轮仅扫描气泡，未采集段评详情');
     if (options.paragraphReviews && !paragraphComplete) note('已核验 $checkedChapters/${book.catalog.length} 章气泡；未保证全量段评');
-    ReviewDiagnostics.record('collect.end', {'revision':'rc23','mode':beforeNetwork==null?'single':'continuous','selectedBudget':options.continuousRequests,'batchLimit':requestLimit,'bookId': book.bookId, 'requests': requests, 'elapsedMs': clock.elapsedMilliseconds, 'checked': checkedChapters, 'attemptedParagraphScopes': attemptedParagraphScopes, 'completedParagraphScopes': completedParagraphScopes, 'bookRows': rows.where((r) => r.chapterId == null).length, 'paragraphRows': rows.where((r) => r.chapterId != null).length, 'bookCompletion': bookCompletion,
+    ReviewDiagnostics.record('collect.end', {'revision':'rc24','mode':beforeNetwork==null?'single':'continuous','selectedBudget':options.continuousRequests,'batchLimit':requestLimit,'bookId': book.bookId, 'requests': requests, 'elapsedMs': clock.elapsedMilliseconds, 'checked': checkedChapters, 'attemptedParagraphScopes': attemptedParagraphScopes, 'completedParagraphScopes': completedParagraphScopes, 'bookRows': rows.where((r) => r.chapterId == null).length, 'paragraphRows': rows.where((r) => r.chapterId != null).length, 'bookCompletion': bookCompletion,
       'bookRatingOnlyRows': bookRatingOnlyRows, 'bookRatingsCollected': bookRatingsWritten, 'bookTextCollected': bookRows - bookRatingsWritten, 'bookRequests': bookRequests, 'bubbleRequests': bubbleRequests,
       'paragraphRequests': paragraphRequests, 'coveredChapters': coveredChapters.length,
       'fullyCoveredChapters': fullyCoveredChapters.length, 'discoveredParagraphScopes': discoveredParagraphScopes, 'malformed': malformedCount, 'unresolved': unresolvedCount, 'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete});
@@ -682,7 +715,11 @@ class QimaoReviewCollector {
       },
     };
     publish(phase: _pauseRequested ? 'paused' : 'finished', extra: {...coverageMetrics,
-      'rc19HardStop': stopped, 'rc19TimeExhausted': clock.elapsed >= durationLimit});
+      'rc19HardStop': stopped && !(networkStop!=null && ReviewNetworkException(networkStop!).isSoft),
+      'rc24NetworkStop':networkStop?.name,'rc24SoftStop':networkStop!=null&&ReviewNetworkException(networkStop!).isSoft,
+      'rc24ChapterErrors':chapterErrors,'rc24VerifiedFreshPages':verifiedFreshPages,
+      'rc24NetworkMs':networkMs,'rc24WaitMs':waitMs,
+      'rc19TimeExhausted': clock.elapsed >= durationLimit});
     final data = DownloadReviewData(reviews: List.unmodifiable(rows),
       evaluationFields: Map.unmodifiable(evaluation.fields), bookComplete: bookComplete,
       paragraphComplete: paragraphComplete, paragraphSourceCounts: Map.unmodifiable(sourceCounts),

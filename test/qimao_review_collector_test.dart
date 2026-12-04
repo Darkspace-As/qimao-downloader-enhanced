@@ -50,7 +50,7 @@ void main() {
       var requests=0;
       final events=<Map<String,Object?>>[];
       final collector=QimaoReviewCollector(minimumInterval:Duration.zero,onMetrics:events.add,
-        bookPage:(_,_,_) async=>throw StateError('book reviews disabled'),
+        bookPage:(_,_,_) async {requests++;return {'data':{'evaluates_info':{'score':'8.0','eval_people_count':0,'eval_comment_count':0},'list':[]}};},
         bubbles:(_,chapter,_) async {
           requests++;
           return {'data':{'chapters':[{'chapter_id':chapter,'bubbles':[{'p':pid('原创正文'),'c':1}]}]}};
@@ -62,10 +62,10 @@ void main() {
       expect(collector.maxRequests,1000);
       expect(collector.timeBudget,const Duration(minutes:30));
       final result=await collector.collect(target,text,const DownloadEpubOptions(bookReviews:false,
-        authorizedOnlineReviews:true,paragraphReviewLimit:1,allowWithoutReviews:true),null);
-      expect(requests,count==215?430:1000);
+        authorizedOnlineReviews:true,paragraphReviewLimit:1,allowWithoutReviews:true,collectionPlan:null),null);
+      expect(requests,count==215?431:1000);
       expect(result.paragraphComplete,count==215);
-      expect(result.reviews.length,count==215?215:500);
+      expect(result.reviews.length,count==215?215:499);
       expect(events.last['requestLimit'],1000);
       expect(events.last['timeLimitSeconds'],1800);
     }

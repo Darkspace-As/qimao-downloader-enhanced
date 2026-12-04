@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:async';
+import 'review_network_error.dart';
 import 'package:dio/dio.dart';
 import '../../core/api_client.dart';
 import 'qimao_review_data.dart';
@@ -16,13 +18,17 @@ class QimaoReviewClient {
     Map<String, String>? query, Map<String, String>? data,
     String appVersion = '73720'}) async {
     final watch = Stopwatch()..start();
+    final token=CancelToken();
+    var deadline=false;
+    final timer=Timer(const Duration(seconds:35),(){deadline=true;token.cancel('deadline');});
     try {
       final result = await _dio.request<ResponseBody>('$_origin$path',
+        cancelToken:token,
         queryParameters: query == null ? null : _api.signParameters(query),
         data: data == null ? null : _api.signParameters(data),
         options: Options(method: method, responseType: ResponseType.stream,
           followRedirects: false, validateStatus: (_) => true,
-          sendTimeout: const Duration(seconds: 15), receiveTimeout: const Duration(seconds: 15),
+          sendTimeout: const Duration(seconds: 15), receiveTimeout: const Duration(seconds: 30),
           headers: {..._api.reviewHeaders(appVersion), 'Accept': 'application/json'},
           contentType: 'application/x-www-form-urlencoded'));
       ReviewDiagnostics.record('http.status', {'endpoint': path, 'status': result.statusCode, 'elapsedMs': watch.elapsedMilliseconds});
@@ -30,12 +36,16 @@ class QimaoReviewClient {
         // Consume no denied response; never retry or reconstruct credentials.
         final stream = result.data?.stream;
         if (stream != null) { await stream.listen((_) {}).cancel(); }
-        throw StateError('来源返回 HTTP ${result.statusCode}，停止请求；可导入有权使用的 JSON');
+        final code=result.statusCode;
+        final retry=int.tryParse(result.headers.value('retry-after')??'');
+        throw ReviewNetworkException(code==429?ReviewNetworkKind.rateLimited:
+          code==401||code==403?ReviewNetworkKind.httpDenied:ReviewNetworkKind.sourceRejected,
+          statusCode:code,retryAfter:retry!=null&&retry>=0?Duration(seconds:retry):null);
       }
       final body = result.data;
       if (body == null) throw const FormatException('响应为空');
       final bytes = <int>[];
-      await for (final chunk in body.stream.timeout(const Duration(seconds: 15))) {
+      await for (final chunk in body.stream.timeout(const Duration(seconds: 30))) {
         if (bytes.length + chunk.length > _maxBytes) {
           throw const FormatException('响应超过 5 MiB');
         }
@@ -54,16 +64,29 @@ class QimaoReviewClient {
           'endpoint': path, 'businessCode': code, 'classification': localParameterError ? 'folded_parameter' : 'unclassified',
         });
         if (localParameterError) throw const FoldedReviewParameterException();
-        throw StateError('来源返回业务错误（$code），停止本次请求');
+        throw const ReviewNetworkException(ReviewNetworkKind.sourceRejected);
       }
       if (root['data'] is! Map<String, dynamic>) throw const FormatException('评论响应缺少 data');
       return root;
     } on DioException catch (error) {
       ReviewDiagnostics.record('http.failure', {'endpoint': path, 'kind': error.type.name});
-      throw StateError('评论来源请求失败，请稍后重试');
+      final kind=deadline?ReviewNetworkKind.totalTimeout:switch(error.type){
+        DioExceptionType.connectionTimeout=>ReviewNetworkKind.connectTimeout,
+        DioExceptionType.sendTimeout=>ReviewNetworkKind.sendTimeout,
+        DioExceptionType.receiveTimeout=>ReviewNetworkKind.receiveTimeout,
+        DioExceptionType.cancel=>ReviewNetworkKind.cancelled,
+        DioExceptionType.connectionError=>ReviewNetworkKind.transport,
+        _=>ReviewNetworkKind.unknown,
+      };
+      throw ReviewNetworkException(kind);
+    } on TimeoutException {
+      throw ReviewNetworkException(deadline?ReviewNetworkKind.totalTimeout:ReviewNetworkKind.streamTimeout);
     } catch (error) {
       ReviewDiagnostics.record('http.failure', {'endpoint': path, 'kind': error.runtimeType.toString()});
       rethrow;
+    } finally {
+      timer.cancel();
+      if(!token.isCancelled)token.cancel('request finished');
     }
   }
 
