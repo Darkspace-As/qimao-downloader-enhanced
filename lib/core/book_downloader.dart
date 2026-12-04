@@ -448,7 +448,7 @@ class BookDownloader {
     }
     await workspace.recordOutput(digest,outputMetrics,finalWarnings);
     await _writeEpub(path,result.bytes);
-    ReviewDiagnostics.record('continuous.export',{'revision':'rc21','bookId':snapshot.book.bookId,
+    ReviewDiagnostics.record('continuous.export',{'revision':'rc25','bookId':snapshot.book.bookId,
       'used':workspace.used,'limit':workspace.limit,'writtenBook':result.bookReviewCount,
       'writtenParagraph':result.paragraphReviewCount,'complete':complete});
     onMetrics?.call(outputMetrics);

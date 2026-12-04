@@ -16,7 +16,8 @@ class ContinuousReviewScheduler {
       final clock=Stopwatch()..start();
       final duration=Duration(minutes:(workspace.limit==100?8:workspace.limit==500?25:45)+
         (book.catalog.length>400?(book.catalog.length~/80).clamp(5,20).toInt():0));
-      var batch=0;
+      var batch=0,revalidated=0;
+      var revalidationStarted=false;
       final index=ReviewTaskIndex(book,snapshot.chapters);
       var networkMs=0,waitMs=0,reusedMappings=0,skippedCompleted=0;
       final startingRows=(await workspace.rows()).length;
@@ -25,6 +26,7 @@ class ContinuousReviewScheduler {
       while(workspace.remaining>0&&clock.elapsed<duration&&!workspace.sourceStopped){
         final old=await workspace.rows();
         final prior=ParagraphCoverage.parse(workspace.coverage,expectedChapters:book.catalog.length);
+        final before=workspace.used;
         batch++;
         final batchCap=workspace.limit==100?80:workspace.limit==500?180:250;
         final cap=workspace.remaining<batchCap?workspace.remaining:batchCap;
@@ -50,6 +52,7 @@ class ContinuousReviewScheduler {
           persistRows:(rows) async {await workspace.persist(rows);report();});
         await workspace.persist(result.reviews);
         final metrics=readMetrics();
+        revalidated+=(metrics['rc25RevalidatedPages'] as int?)??0;
         networkMs+=(metrics['rc24NetworkMs'] as int?)??0;
         waitMs+=(metrics['rc24WaitMs'] as int?)??0;
         reusedMappings+=(metrics['rc24ReusedMappings'] as int?)??0;
@@ -73,21 +76,30 @@ class ContinuousReviewScheduler {
           stopReason=workspace.paused?'paused':workspace.sourceStopped?'sourceStop':'targetComplete';
           break;
         }
+        // A cache-only incomplete round is not evidence of the current source.
+        // Permit one targeted verification pass, using only the existing task
+        // allowance. Never retry an actual network stop, or synthesize cursors.
+        if(!revalidationStarted&&workspace.used==before&&workspace.remaining>0&&
+          (((metrics['rc25TerminalGapScopes'] as int?)??0)>0||((metrics['rc25HashMissing'] as int?)??0)>0)){
+          revalidationStarted=true;index.revalidate=true;
+          ReviewDiagnostics.record('continuous.revalidateGaps',{'bookId':book.bookId,'used':workspace.used,'remaining':workspace.remaining});
+          continue;
+        }
         // Do not spin indefinitely when replay or an ambiguous source produces no useful progress.
         if(all.length==old.length&&workspace.coverage==prior?.states&&
           ((metrics['rc24NewCheckpointPages'] as int?)??0)<=0){
-          stopReason='noProgress';
+          stopReason=(((metrics['rc25TerminalGapScopes'] as int?)??0)>0||((metrics['unresolved'] as int?)??0)>0)?'sourceGaps':'noProgress';
           ReviewDiagnostics.record('continuous.noProgress',{'bookId':book.bookId,'used':workspace.used,'limit':workspace.limit});
           break;
         }
       }
-      ReviewDiagnostics.record('continuous.end',{'revision':'rc24','bookId':book.bookId,'batches':batch,'used':workspace.used,'limit':workspace.limit,
+      ReviewDiagnostics.record('continuous.end',{'revision':'rc25','bookId':book.bookId,'batches':batch,'used':workspace.used,'limit':workspace.limit,
         'storedRows':workspace.storedRows,'paused':workspace.paused,'hardStop':workspace.sourceStopped,'paragraphComplete':workspace.paragraphComplete,
-        'stopReason':stopReason,'remaining':workspace.remaining});
+        'stopReason':stopReason,'remaining':workspace.remaining,'revalidatedPages':revalidated});
       publish({'rc19StopReason':stopReason,'rc19Used':workspace.used,'rc19Limit':workspace.limit,
         'rc24TotalNetworkMs':networkMs,'rc24TotalWaitMs':waitMs,'rc24TotalReusedMappings':reusedMappings,
         'rc24TotalSkippedCompleted':skippedCompleted,'rc24ElapsedMs':clock.elapsedMilliseconds,
-        'rc24NewRows':workspace.storedRows-startingRows});
+        'rc24NewRows':workspace.storedRows-startingRows,'rc25TotalRevalidatedPages':revalidated});
       await ReviewDiagnostics.flush();
   }
 }

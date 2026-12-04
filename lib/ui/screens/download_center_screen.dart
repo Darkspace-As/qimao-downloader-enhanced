@@ -644,8 +644,13 @@ class _TaskMetrics extends StatelessWidget {
       row('当前采集批次',value('rc19Batch')),
       if(metrics['rc19StopReason']!=null) row('连续任务停止原因',switch(metrics['rc19StopReason']){
         'targetComplete'=>'达到收录目标','sourceStop'=>'来源停止或授权失效','paused'=>'主动暂停',
-        'networkInterrupted'=>'网络中断，已保留进度','noProgress'=>'无有效新增进度','taskLimitOrTime'=>'达到任务额度或时间限制',_=>'未确认'}),
+        'sourceGaps'=>'来源缺少后续游标或段落无法唯一匹配，已保留原评论','networkInterrupted'=>'网络中断，已保留进度','noProgress'=>'无有效新增进度','taskLimitOrTime'=>'达到任务额度或时间限制',_=>'未确认'}),
       row('已持久化评论', '${value('rc19StoredRows')} 条'),
+      if(metrics['rc25TotalRevalidatedPages'] is int)...[
+        row('本次缺口重新核验页数',value('rc25TotalRevalidatedPages')),
+        row('来源数量不足且无游标的段落',value('rc25TerminalGapScopes')),
+        row('原文哈希未匹配 / 重复冲突','${value('rc25HashMissing')} / ${value('rc25Ambiguous')}'),
+      ],
       if(metrics['rc24ElapsedMs'] is int)...[
         row('本次采集耗时','${((metrics['rc24ElapsedMs'] as int)/60000).toStringAsFixed(1)} 分钟'),
         row('本次新增有效评论',value('rc24NewRows')),

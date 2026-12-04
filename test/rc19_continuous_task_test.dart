@@ -12,11 +12,68 @@ import 'package:swiftcat_downloader/enhanced/download/epub_source_snapshot.dart'
 import 'package:swiftcat_downloader/enhanced/download/qimao_review_collector.dart';
 import 'package:swiftcat_downloader/enhanced/download/review_network_error.dart';
 import 'package:swiftcat_downloader/enhanced/download/review_checkpoint.dart';
+import 'package:swiftcat_downloader/enhanced/download/paragraph_collection_plan.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
 
 void main(){
+  for(final updated in [true,false]){
+    test('RC25 stale terminal checkpoint: one targeted verification, preserve old rows (updated=$updated)',() async {
+      final dir=await Directory.systemTemp.createTemp('rc25-cache-gap-');
+      ContinuousReviewWorkspace.configureDirectory(dir.path);
+      ContinuousReviewWorkspace.minimumDebitInterval=Duration.zero;
+      EpubSourceSnapshot.configureDirectory(dir.path);
+      ReviewCheckpoint.configureDirectory(dir.path,useFfi:true);
+      addTearDown(() async {
+        ContinuousReviewWorkspace.minimumDebitInterval=const Duration(milliseconds:500);
+        await ReviewCheckpoint.clearAll();await dir.delete(recursive:true);
+      });
+      final book=Book(bookId:'rc25-gap',title:'原创',author:'原创',intro:'',wordsNum:2,tags:'',imgUrl:'',
+        catalog:[for(var i=1;i<=2;i++)BookChapter(id:'c$i',title:'章$i',sort:i,contentMd5:'0123456789abcdef0123456789abcdef')]);
+      final chapters={'c1':'原创正文','c2':'原创正文'};
+      const options=DownloadEpubOptions(bookReviews:false,paragraphReviewLimit:2,continuousRequests:1000,
+        allowWithoutReviews:true,continuousExportPartial:true,authorizedOnlineReviews:true);
+      final pid=md5.convert(utf8.encode('原创正文')).toString().substring(0,8);
+      var prime=true,bubbleCalls=0,detailCalls=0;
+      var metrics=<String,Object?>{};
+      final collector=QimaoReviewCollector(useCheckpoints:true,minimumInterval:Duration.zero,
+        onMetrics:(v)=>metrics={...metrics,...v},
+        bookPage:(_,_,_) async=>throw StateError('unexpected book request'),
+        bubbles:(_,chapter,_) async{
+          bubbleCalls++;
+          return {'data':{'chapters':[{'chapter_id':chapter,'bubbles':[{'p':pid,'c':chapter=='c1'?2:1}]}]}};
+        },paragraphPage:(_,chapter,_,_,_) async{
+          detailCalls++;
+          return {'data':{'time_zone':{'comment_list':[
+            {'comment_id':'r-$chapter','content':'原创评论'},
+            if(!prime&&updated&&chapter=='c1'){'comment_id':'new-c1','content':'新增原创评论'},
+          ]}}};
+        });
+      final first=await collector.collect(book,chapters,DownloadEpubOptions.fromJson(options.toJson(),
+        authorizedOnlineReviews:true,allowWithoutReviews:true,collectionPlan:ParagraphCollectionPlan()),null);
+      expect(first.reviews.length,2);
+      expect(first.paragraphComplete,isFalse);
+      expect(bubbleCalls,2);expect(detailCalls,2);
+      prime=false;metrics={};bubbleCalls=0;detailCalls=0;
+      final downloader=BookDownloader(ApiClient(),onMetrics:(v)=>metrics={...metrics,...v},
+        continuousSource:(workspace,snapshot,status)=>ContinuousReviewScheduler.run(workspace,snapshot,collector,
+          bookDone:true,evaluation:const {},status:status,readMetrics:()=>Map.of(metrics),publish:(v)=>metrics={...metrics,...v}));
+      const id='task-rc25-cache';
+      final output=File('${dir.path}/final.epub');
+      await downloader.beginContinuousSupplement(id,EpubSourceSnapshot(book,chapters,options,null),output.path,(_){},null,preservedReviews:first.reviews);
+      expect(bubbleCalls,0,reason:'complete bubble pages are not refreshed');
+      expect(detailCalls,1,reason:'only the deficient cached terminal scope is revalidated once');
+      final workspace=await ContinuousReviewWorkspace.open(id);
+      expect(workspace.used,1);
+      expect(workspace.paragraphComplete,updated);
+      expect(metrics['rc25TotalRevalidatedPages'],1);
+      expect(metrics['rc19StopReason'],updated?'targetComplete':'sourceGaps');
+      expect(EpubReviewRecovery.read(await output.readAsBytes(),book).rows.length,updated?3:2);
+      await downloader.finalizeContinuous(id,output.path);
+    });
+  }
+
   test('RC24 transient timeout resumes the same task and exact budget without an intermediate EPUB',() async {
     final dir=await Directory.systemTemp.createTemp('rc24-resume-');
     ContinuousReviewWorkspace.configureDirectory(dir.path);

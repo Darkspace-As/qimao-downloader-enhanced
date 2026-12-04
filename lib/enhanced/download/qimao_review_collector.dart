@@ -100,9 +100,15 @@ class ReviewTaskIndex {
   final Map<String,String> chapters;
   final _mappings=<(String,String),(String,BubbleMapping)>{};
   int _units=0;
+  // Only explicitly started online tasks can enter one bounded revalidation pass.
+  bool revalidate=false;
+  final _freshPages=<String>{};
+  bool mayRefresh(String id)=>revalidate&&!_freshPages.contains(id);
+  void markFresh(String id)=>_freshPages.add(id);
   (String,BubbleMapping)? lookup(BookChapter chapter)=>_mappings[(chapter.id,chapter.contentMd5??'')];
-  void remember(BookChapter chapter,String version,BubbleMapping mapping){
+  void remember(BookChapter chapter,String version,BubbleMapping mapping,{bool replace=false}){
     final key=(chapter.id,chapter.contentMd5??'');
+    if(replace)_mappings.remove(key);
     if(_mappings.containsKey(key)||_mappings.length>=2048||mapping.malformedRows>0)return;
     final units=mapping.matches.fold<int>(mapping.unresolved.length*32,(n,m)=>n+64+
       m.anchor.text.length+(m.anchor.previousText?.length??0)+(m.anchor.nextText?.length??0));
@@ -243,7 +249,7 @@ class QimaoReviewCollector {
     ReviewNetworkKind? networkStop;
     final chapterErrors=<String,String>{};
     var networkMs=0,waitMs=0;
-    var verifiedFreshPages=0;
+    var verifiedFreshPages=0,revalidatedPages=0,terminalGapScopes=0,hashMissing=0,ambiguous=0;
     var unresolvedCount = 0, malformedCount = 0, checkedChapters = 0;
     var completedParagraphScopes = 0, attemptedParagraphScopes = 0;
     String? firstFormatIssue;
@@ -345,17 +351,21 @@ class QimaoReviewCollector {
     }
     Future<T> verifiedPage<T>(List<Object?> scope, Future<Map<String, dynamic>> Function() read,
         T Function(Map<String, dynamic>) parse, bool Function(T) cacheable,
-        {bool allowNetwork = true, String limitReason = '达到本次分页上限'}) async {
+        {bool allowNetwork = true, String limitReason = '达到本次分页上限',bool Function(T)? revalidateCached}) async {
       if (_pauseRequested || (isAuthorized != null && !await isAuthorized!())) {
         stopped = true;
         throw StateError('评论收录已暂停或授权已关闭');
       }
       final id = ReviewCheckpoint.pageKey(scope);
       final saved = await checkpoint?.readStoredPage(id);
+      var refresh=false;
       if (saved != null) {
         try {
           final parsed = parse(saved);
           if (cacheable(parsed)) {
+            refresh=allowNetwork&&!stopped&&requests<requestLimit&&clock.elapsed<durationLimit&&
+              taskIndex?.mayRefresh(id)==true&&revalidateCached?.call(parsed)==true;
+            if(!refresh){
             reusedPages++;
             switch (scope.first) {
               case 'book': bookCacheHits++;
@@ -363,14 +373,20 @@ class QimaoReviewCollector {
               case 'paragraph': paragraphCacheHits++;
             }
             return parsed;
+            }
           }
         } catch (_) { /* invalid cache is not trusted */ }
-        await checkpoint?.discardStoredPage(id);
+        // Keep the old page until a fresh validated response replaces it.
+        if(!refresh)await checkpoint?.discardStoredPage(id);
       }
       if (!allowNetwork) throw _ReviewBudgetStop(limitReason);
       final before = requests;
       late Map<String, dynamic> raw;
-      try { raw = await request(read); }
+      try {
+        raw = await request(read);
+        taskIndex?.markFresh(id);
+        if(refresh)revalidatedPages++;
+      }
       finally {
         final used = requests - before;
         switch (scope.first) {
@@ -439,7 +455,9 @@ class QimaoReviewCollector {
         if (next == null) {
           if (terminalComplete?.call() == true) return true;
           final expected = expectedCount?.call();
-          return expected != null && kept >= (expected < limit ? expected : limit);
+          final complete=expected != null && kept >= (expected < limit ? expected : limit);
+          if(!complete)scopeStopReason='来源返回数量不足且未提供后续游标';
+          return complete;
         }
         cursor = next;
       }
@@ -539,8 +557,11 @@ class QimaoReviewCollector {
           note('部分章节缺少目录校验值或原文');
           continue;
         }
-        final indexed=taskIndex?.lookup(chapter);
-        final chapterVersion=indexed?.$1??_chapterVersion(chapter,text);
+        final cachedMapping=taskIndex?.lookup(chapter);
+        final chapterVersion=cachedMapping?.$1??_chapterVersion(chapter,text);
+        final refreshMapping=cachedMapping!=null&&cachedMapping.$2.unresolvedReasons.containsValue('原文哈希无匹配')&&
+          taskIndex?.mayRefresh(ReviewCheckpoint.pageKey(['bubble',chapterVersion]))==true;
+        final indexed=refreshMapping?null:cachedMapping;
         showStatus('正在核验段评气泡 ${i + 1}/${book.catalog.length} 章');
         try {
           final BubbleMapping mapping = indexed?.$2??await verifiedPage<BubbleMapping>(['bubble', chapterVersion],
@@ -548,14 +569,16 @@ class QimaoReviewCollector {
             (raw) => BubbleMapping.parse(chapter.id, text, raw),
             (parsed) => parsed.malformedRows == 0,
             allowNetwork: bubbleRequests < bubbleQuota || discoveredParagraphScopes == 0,
-            limitReason: '本次气泡核验配额已用尽');
-          if(indexed!=null){reusedMappings++;}else{taskIndex?.remember(chapter,chapterVersion,mapping);}
+            limitReason: '本次气泡核验配额已用尽',
+            revalidateCached:(parsed)=>parsed.unresolvedReasons.containsValue('原文哈希无匹配'));
+          if(indexed!=null){reusedMappings++;}else{taskIndex?.remember(chapter,chapterVersion,mapping,replace:refreshMapping);}
           if (mapping.unresolved.isNotEmpty || mapping.malformedRows > 0) {
             paragraphComplete = false;
             unresolvedCount += mapping.unresolved.length;
             malformedCount += mapping.malformedRows;
+            final missing = mapping.unresolvedReasons.values.where((v)=>v == '原文哈希无匹配').length;
+            hashMissing+=missing;ambiguous+=mapping.unresolved.length-missing;
             if (unmatchedReport.length < 100) {
-              final missing = mapping.unresolvedReasons.values.where((v)=>v == '原文哈希无匹配').length;
               unmatchedReport.add('本轮范围内第 ${i+1} 章：哈希无匹配 $missing；重复/冲突 ${mapping.unresolved.length-missing}；格式异常 ${mapping.malformedRows}');
             }
           }
@@ -678,7 +701,9 @@ class QimaoReviewCollector {
               (raw) => QimaoReviewImport.paragraph(book: book, chapterId: chapter.id,
                 paragraphId: match.id, anchor: match.anchor, preferTimeZone: options.sort == ReviewSort.newest, root: raw),
               (parsed) => !parsed.cursorInvalid && parsed.skippedRows == 0 &&
-                (parsed.nextId == null || !paragraphCursors.contains(parsed.nextId)), allowNetwork: allowNetwork);
+                (parsed.nextId == null || !paragraphCursors.contains(parsed.nextId)), allowNetwork: allowNetwork,
+              revalidateCached:(parsed)=>parsed.nextId==null&&
+                {...existingIds,...parsed.reviews.map((r)=>r.id).whereType<String>()}.length<limit);
             if (parsed.nextId != null) paragraphCursors.add(parsed.nextId!);
             if (parsed.cursorInvalid) { scopeIssue = true; paragraphComplete = false; note('部分段评分页游标格式异常'); }
             if (parsed.skippedRows > 0) {
@@ -700,6 +725,7 @@ class QimaoReviewCollector {
             paragraphComplete = false;
             if (scopeIssue) chapterStates[work.index] = 'A';
             if(networkStop!=null)chapterErrors['${work.index}']=networkStop!.name;
+            if(scopeStopReason=='来源返回数量不足且未提供后续游标')terminalGapScopes++;
             note(scopeStopReason ?? '部分段落未达到收录上限');
           }
         } on FormatException catch (error) {
@@ -740,10 +766,11 @@ class QimaoReviewCollector {
     if (firstFormatIssue != null) note('首次解析异常：$firstFormatIssue');
     if (scanOnly) note('本轮仅扫描气泡，未采集段评详情');
     if (options.paragraphReviews && !paragraphComplete) note('已核验 $checkedChapters/${book.catalog.length} 章气泡；未保证全量段评');
-    ReviewDiagnostics.record('collect.end', {'revision':'rc24','mode':beforeNetwork==null?'single':'continuous','selectedBudget':options.continuousRequests,'batchLimit':requestLimit,'bookId': book.bookId, 'requests': requests, 'elapsedMs': clock.elapsedMilliseconds, 'checked': checkedChapters, 'attemptedParagraphScopes': attemptedParagraphScopes, 'completedParagraphScopes': completedParagraphScopes, 'bookRows': rows.where((r) => r.chapterId == null).length, 'paragraphRows': rows.where((r) => r.chapterId != null).length, 'bookCompletion': bookCompletion,
+    ReviewDiagnostics.record('collect.end', {'revision':'rc25','mode':beforeNetwork==null?'single':'continuous','selectedBudget':options.continuousRequests,'batchLimit':requestLimit,'bookId': book.bookId, 'requests': requests, 'elapsedMs': clock.elapsedMilliseconds, 'checked': checkedChapters, 'attemptedParagraphScopes': attemptedParagraphScopes, 'completedParagraphScopes': completedParagraphScopes, 'bookRows': rows.where((r) => r.chapterId == null).length, 'paragraphRows': rows.where((r) => r.chapterId != null).length, 'bookCompletion': bookCompletion,
       'bookRatingOnlyRows': bookRatingOnlyRows, 'bookRatingsCollected': bookRatingsWritten, 'bookTextCollected': bookRows - bookRatingsWritten, 'bookRequests': bookRequests, 'bubbleRequests': bubbleRequests,
       'paragraphRequests': paragraphRequests, 'coveredChapters': coveredChapters.length,
-      'fullyCoveredChapters': fullyCoveredChapters.length, 'discoveredParagraphScopes': discoveredParagraphScopes, 'malformed': malformedCount, 'unresolved': unresolvedCount, 'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete});
+      'fullyCoveredChapters': fullyCoveredChapters.length, 'discoveredParagraphScopes': discoveredParagraphScopes, 'malformed': malformedCount, 'unresolved': unresolvedCount,'hashMissing':hashMissing,'ambiguous':ambiguous,
+      'terminalGapScopes':terminalGapScopes,'revalidatedPages':revalidatedPages,'bookComplete': bookComplete, 'paragraphComplete': paragraphComplete});
     final report = options.paragraphReviews ? ParagraphCoverage.parse(chapterStates.join()) : null;
     final coverageMetrics = <String, Object?>{
       if (report != null) 'paragraphCoverageV1': report.states,
@@ -764,6 +791,7 @@ class QimaoReviewCollector {
       'rc19HardStop': stopped && !(networkStop!=null && ReviewNetworkException(networkStop!).isSoft),
       'rc24NetworkStop':networkStop?.name,'rc24SoftStop':networkStop!=null&&ReviewNetworkException(networkStop!).isSoft,
       'rc24ChapterErrors':chapterErrors,'rc24VerifiedFreshPages':verifiedFreshPages,
+      'rc25RevalidatedPages':revalidatedPages,'rc25TerminalGapScopes':terminalGapScopes,'rc25HashMissing':hashMissing,'rc25Ambiguous':ambiguous,
       'rc24NetworkMs':networkMs,'rc24WaitMs':waitMs,
       'rc24ReusedMappings':reusedMappings,'rc24SkippedCompleted':skippedCompleted,
       'rc24NewCheckpointPages':(checkpoint?.pageCount??0)-checkpointStart,
