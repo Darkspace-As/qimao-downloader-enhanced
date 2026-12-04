@@ -7,6 +7,17 @@ import 'package:swiftcat_downloader/providers/theme_provider.dart';
 import 'package:swiftcat_downloader/providers/book_provider.dart';
 
 void main() {
+  test('RC24 metrics observer is throttled but internal totals and terminal values remain exact',(){
+    final shown=<Map<String,Object?>>[];
+    final buffer=DownloadMetricsBuffer(shown.add);
+    buffer.reset({'requests':0});
+    for(var i=1;i<=100;i++){buffer.publish({'reviewPhase':'collecting','requests':i});}
+    expect(buffer.read()['requests'],100);
+    expect(shown.length,lessThan(100));
+    buffer.publish({'reviewPhase':'finished','requests':100});
+    expect(shown.last['requests'],100);
+    expect(shown.last['reviewPhase'],'finished');
+  });
   test('RC22 custom color and grayscale presets remain distinct', () {
     final mono=appTheme(AppPalette.monochrome,Brightness.light).colorScheme;
     final graphite=appTheme(AppPalette.graphite,Brightness.light).colorScheme;

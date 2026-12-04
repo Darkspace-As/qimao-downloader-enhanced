@@ -16,6 +16,58 @@ import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
 
 void main(){
+  for(final size in [936,4000]){
+    test('RC24 $size chapters: multi-batch bounded partial output and mapping reuse',() async {
+      final dir=await Directory.systemTemp.createTemp('rc24-scale-');
+      ContinuousReviewWorkspace.configureDirectory(dir.path);
+      ContinuousReviewWorkspace.minimumDebitInterval=Duration.zero;
+      EpubSourceSnapshot.configureDirectory(dir.path);
+      ReviewCheckpoint.configureDirectory(dir.path,useFfi:true);
+      addTearDown(() async {
+        ContinuousReviewWorkspace.minimumDebitInterval=const Duration(milliseconds:500);
+        await ReviewCheckpoint.clearAll();await dir.delete(recursive:true);
+      });
+      final catalog=List.generate(size,(i)=>BookChapter(id:'c$i',title:'原创章$i',sort:i+1,
+        contentMd5:'0123456789abcdef0123456789abcdef'));
+      final book=Book(bookId:'rc24-scale-$size',title:'原创长书',author:'原创',intro:'',wordsNum:size,tags:'',imgUrl:'',catalog:catalog);
+      final chapters={for(final c in catalog)c.id:'原创正文'};
+      final limit=size==936?1000:500;
+      final options=DownloadEpubOptions(bookReviews:false,paragraphReviewLimit:1,continuousRequests:limit,allowWithoutReviews:true);
+      final snapshot=EpubSourceSnapshot(book,chapters,options,null);
+      final target=File('${dir.path}/final.epub');
+      final bubbles=<String>{},details=<String>{};
+      var requests=0;
+      var metrics=<String,Object?>{};
+      final pid=md5.convert(utf8.encode('原创正文')).toString().substring(0,8);
+      final collector=QimaoReviewCollector(useCheckpoints:true,minimumInterval:Duration.zero,
+        onMetrics:(v)=>metrics={...metrics,...v},bookPage:(_,_,_) async=>throw StateError('unexpected book request'),
+        bubbles:(_,chapter,_) async {
+          requests++;expect(bubbles.add(chapter),isTrue,reason:'verified bubble must not be requested again');
+          return {'data':{'chapters':[{'chapter_id':chapter,'bubbles':[{'p':pid,'c':1}]}]}};
+        },paragraphPage:(_,chapter,_,_,_) async{
+          requests++;expect(details.add(chapter),isTrue,reason:'completed detail must not be requested again');
+          return {'data':{'time_zone':{'comment_list':[{'comment_id':'r-$chapter','content':'原创评论'}]}}};
+        });
+      final downloader=BookDownloader(ApiClient(),onMetrics:(v)=>metrics={...metrics,...v},
+        continuousSource:(workspace,snapshot,status)=>ContinuousReviewScheduler.run(workspace,snapshot,collector,
+          bookDone:true,evaluation:const {},status:status,readMetrics:()=>Map.of(metrics),publish:(v)=>metrics={...metrics,...v}));
+      const id='task-rc24-scale';
+      await downloader.beginContinuousSupplement(id,snapshot,target.path,(_){},null,preservedReviews:const []);
+      expect(requests,limit);
+      expect(metrics['rc19Batch'],greaterThan(1));
+      expect(metrics['rc24TotalReusedMappings'],greaterThan(0));
+      final workspace=await ContinuousReviewWorkspace.open(id);
+      expect(workspace.used,requests);
+      expect(workspace.paragraphComplete,isFalse,reason:'bounded fixture cannot meet every target');
+      expect(workspace.coverage?.length,size);
+      expect(workspace.coverage, matches(RegExp(r'^[UEANPC]+$')));
+      expect(EpubReviewRecovery.read(await target.readAsBytes(),book).rows.length,details.length);
+      expect((await dir.list().where((e)=>e is File&&e.path.endsWith('.epub')).toList()).length,1);
+      await downloader.finalizeContinuous(id,target.path);
+    },timeout:const Timeout(Duration(minutes:5)));
+  }
+
+
   test('RC24 durable ledger survives reopen and rejects stale duplicate debit',() async {
     final dir=await Directory.systemTemp.createTemp('rc24-ledger-');
     ContinuousReviewWorkspace.configureDirectory(dir.path);

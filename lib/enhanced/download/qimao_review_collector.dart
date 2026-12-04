@@ -208,6 +208,12 @@ class QimaoReviewCollector {
     final checkpoint = useCheckpoints ? await ReviewCheckpoint.open(_checkpointKey(book, options)) : null;
     ReviewDiagnostics.record('checkpoint.open', {'bookId': book.bookId, 'schema': 'chapter-scoped-v2', 'storedPages': checkpoint?.pageCount ?? 0, 'enabled': useCheckpoints});
     final clock = Stopwatch()..start();
+    var lastStatus=-500;
+    void showStatus(String message){
+      if(clock.elapsedMilliseconds-lastStatus<500)return;
+      lastStatus=clock.elapsedMilliseconds;
+      status?.call(message);
+    }
     final checkpointStart=checkpoint?.pageCount??0;
     var reusedMappings=0,skippedCompleted=0;
     var reusedPages = 0, bookCacheHits = 0, bubbleCacheHits = 0, paragraphCacheHits = 0;
@@ -443,7 +449,7 @@ class QimaoReviewCollector {
     var bookPagesComplete = false;
     if (!scanOnly && (plan == null || options.bookReviews)) {
     try {
-      status?.call('正在获取评分、评价人数及书评');
+      showStatus('正在获取评分、评价人数及书评');
       bookPagesComplete = await collectPages(options.bookReviewLimit, (cursor, allowNetwork) async {
         final parsed = await verifiedPage(['book', 'folded-v2', cursor],
           () => bookPage(book.bookId, cursor, options.sort),
@@ -535,7 +541,7 @@ class QimaoReviewCollector {
         }
         final indexed=taskIndex?.lookup(chapter);
         final chapterVersion=indexed?.$1??_chapterVersion(chapter,text);
-        status?.call('正在核验段评气泡 ${i + 1}/${book.catalog.length} 章');
+        showStatus('正在核验段评气泡 ${i + 1}/${book.catalog.length} 章');
         try {
           final BubbleMapping mapping = indexed?.$2??await verifiedPage<BubbleMapping>(['bubble', chapterVersion],
             () => bubbles(book.bookId, chapter.id, hash),
@@ -658,7 +664,7 @@ class QimaoReviewCollector {
           paragraphComplete = false;
           continue;
         }
-        status?.call('段评 ${work.index + 1}/${book.catalog.length} 章 · ${j + 1}/${work.mapping.matches.length} 段');
+        showStatus('段评 ${work.index + 1}/${book.catalog.length} 章 · ${j + 1}/${work.mapping.matches.length} 段');
         attemptedParagraphScopes++;
         var scopeIssue = false;
         final beforeRows = paragraphRows;
