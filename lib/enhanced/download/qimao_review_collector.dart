@@ -409,7 +409,7 @@ class QimaoReviewCollector {
     Object identity(Review r) => r.id != null ? ('id', r.id!) : ('legacy', r.nickname, r.body);
     Future<bool> collectPages(int limit, Future<(List<Review>, String?)> Function(String?, bool) page,
         {required bool retain, int? Function()? expectedCount, bool Function()? terminalComplete,
-        int? freshPageLimit, Set<String> existingIds = const {}}) async {
+        int? freshPageLimit, Set<String> existingIds = const {}, bool paragraphScope=false}) async {
       scopeStopReason = null;
       final startRequests = requests;
       final seen = <String>{};
@@ -456,7 +456,7 @@ class QimaoReviewCollector {
           if (terminalComplete?.call() == true) return true;
           final expected = expectedCount?.call();
           final complete=expected != null && kept >= (expected < limit ? expected : limit);
-          if(!complete)scopeStopReason='来源返回数量不足且未提供后续游标';
+          if(!complete&&paragraphScope)scopeStopReason='来源返回数量不足且未提供后续游标';
           return complete;
         }
         cursor = next;
@@ -712,7 +712,7 @@ class QimaoReviewCollector {
               paragraphComplete = false;
             }
             return (parsed.reviews, parsed.nextId);
-          }, retain: true, expectedCount: () => match.count, freshPageLimit: fairLimit, existingIds: existingIds);
+          }, retain: true, expectedCount: () => match.count, freshPageLimit: fairLimit, existingIds: existingIds,paragraphScope:true);
           if (complete && !scopeIssue) {
             completedParagraphScopes++;
             final done = (completeByChapter[work.index] ?? 0) + 1;

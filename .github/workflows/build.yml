@@ -62,7 +62,7 @@ jobs:
     name: RC18 scale (${{ matrix.rows }} rows)
     needs: validation
     if: >-
-      ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.24') || (github.event_name == 'workflow_dispatch' && inputs.prerelease_tag == 'v3.0.0-rc.24')) }}
+      ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.25') || (github.event_name == 'workflow_dispatch' && inputs.prerelease_tag == 'v3.0.0-rc.25')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -333,7 +333,7 @@ jobs:
     name: Publish requested unsigned iOS prerelease
     needs: [validation, build_ios, rc18_scale]
     if: >-
-      ${{ github.ref == 'refs/heads/main' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' && ((github.event_name == 'workflow_dispatch' && inputs.prerelease_tag == 'v3.0.0-rc.24') || (github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.24')) }}
+      ${{ github.ref == 'refs/heads/main' && github.repository == 'Darkspace-As/qimao-downloader-enhanced' && ((github.event_name == 'workflow_dispatch' && inputs.prerelease_tag == 'v3.0.0-rc.25') || (github.event_name == 'push' && github.event.head_commit.message == 'release: request v3.0.0-rc.25')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -348,7 +348,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.sha }}
-          RELEASE_TAG: ${{ github.event_name == 'push' && 'v3.0.0-rc.24' || inputs.prerelease_tag }}
+          RELEASE_TAG: ${{ github.event_name == 'push' && 'v3.0.0-rc.25' || inputs.prerelease_tag }}
         run: |
           set -eu
           tag="$RELEASE_TAG"
@@ -382,7 +382,9 @@ jobs:
 
           本候选从 main 的确切提交构建，已通过静态分析、Flutter 测试、EPUBCheck 和 IPA 文件完整性校验。详见项目开发日志与附件 manifest.json。
 
-          RC24：网络异常结构化、超时取消及本地导出解耦；任务账本迁移至 SQLite，复用数据库连接及已验证气泡映射，动态批次与缺口预算，诊断缓冲和UI指标合并。普通单轮1000次/30分钟保留；连续总额度和500ms访问间隔不变，来源拒绝/限流立即停止联网，不自动重试。936/4000章本地合成回归及原门禁；真实网络性能和签名真机仍须验证。
+          RC25：修复历史缓存存在缺口却零网络请求结束的情况。在现有额度内对缺少游标的不足页、哈希不匹配的旧气泡做有界重新核验，已完成段落继续复用；保留已有评论、原文件和来源保护。若来源仍无更多游标或无法唯一匹配，则明确报告，不能保证全部收录。
+
+          此版本为暂停开发前的最后预发行候选，不是正式稳定版。通过工程门禁不等于实际来源与签名真机验收；后续问题和恢复步骤写入封存文档。
 
           若下载 IPA 后签名工具报告 missingEndOfCentralDirectoryRecord，请核对附件 SHA256SUMS、manifest.json 中的文件大小及 SHA-256，也可使用同次 Actions 构建的 ZIP artifact 解压取得原 IPA。
 
@@ -392,3 +394,45 @@ jobs:
             --repo "$GH_REPO" --target "$HEAD_SHA" --prerelease --latest=false \
             --title "$tag | 猫番 MaoFan · iOS 预发行" --notes-file notes.md
           gh release view "$tag" --repo "$GH_REPO" --json url,isPrerelease,assets
+
+  finalize_rc25_freeze:
+    name: Verify published RC25 and finalize documentation
+    needs: [publish_prerelease]
+    if: ${{ needs.publish_prerelease.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify released bytes, CI and exact tag before freezing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+          BUILD_RUN: ${{ github.run_id }}
+        run: |
+          set -eu
+          tag=v3.0.0-rc.25
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$HEAD_SHA"
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$HEAD_SHA"
+          ci=""
+          for n in $(seq 1 12); do
+            ci=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA" --jq '[.workflow_runs[] | select(.head_branch == "main" and .status == "completed" and .conclusion == "success") | .id] | first // empty')
+            if [ -n "$ci" ]; then break; fi
+            sleep 10
+          done
+          test -n "$ci" || { echo "Exact main CI has not passed; no freeze documentation published"; exit 1; }
+          assets=$(mktemp -d)
+          gh release download "$tag" --repo "$GH_REPO" --dir "$assets" --pattern 'qimao-ios-unsigned.ipa' --pattern 'SHA256SUMS' --pattern 'manifest.json'
+          (cd "$assets" && sha256sum -c SHA256SUMS)
+          python3 tool/finalize_rc25_freeze.py "$assets" "$HEAD_SHA" "$ci" "$BUILD_RUN"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md docs/README_ARCHIVE_RC24.md docs/PROJECT_FREEZE.md docs/ROADMAP.md docs/CHANGELOG.md
+          git commit -m "docs: freeze MaoFan after verified RC25 prerelease [skip ci]"
+          # A non-fast-forward push is rejected: never overwrite later user work.
+          git push origin HEAD:refs/heads/main
