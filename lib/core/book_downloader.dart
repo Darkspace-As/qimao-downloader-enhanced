@@ -78,6 +78,8 @@ class BookDownloader {
       final zipBytes = Uint8List.fromList(response.data!);
 
       // 2. 在内存中解压文件
+      stage='unzip';
+      ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage,'bookId':book.bookId});
       onStatusUpdate('正在解压文件...');
       final archive = ZipDecoder().decodeBytes(zipBytes);
       onProgressUpdate(0.5); // 解压完成，进度50%
@@ -106,6 +108,7 @@ class BookDownloader {
       final verified = book.catalog.where((c) => decryptedChapters[c.id]?.trim().isNotEmpty == true).length;
       onMetrics?.call({'bodyPhase': 'verified', 'bodyChapters': verified});
       if (verified != book.catalog.length || book.catalog.isEmpty) throw StateError('正文不完整：$verified/${book.catalog.length} 章');
+      stage='export';
       onStatusUpdate('正在生成文件...');
       Uint8List fileData;
       switch (format) {
@@ -125,6 +128,7 @@ class BookDownloader {
       return fileData;
     } catch (e) {
       onStatusUpdate('下载失败: $e');
+      ReviewDiagnostics.record('download.failed',{'revision':'rc22','stage':stage,'bookId':book.bookId,'kind':e.runtimeType.toString()});
       developer.log('Web download failed: $e');
       rethrow;
     }
@@ -152,6 +156,7 @@ class BookDownloader {
       'book_downloader_${book.bookId}_',
     );
 
+    var stage='transfer';
     try {
       onStatusUpdate('正在获取缓存文件链接...');
       onProgressUpdate(0.0);
@@ -215,6 +220,8 @@ class BookDownloader {
       onProgressUpdate(0.5); // 解压完成，进度50%
 
       // 3. 解密章节
+      stage='decode';
+      ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage,'bookId':book.bookId});
       onMetrics?.call({'bodyPhase': 'decode'});
       onStatusUpdate('正在解密章节...');
       final chapterFiles = await extractDir.list().toList();

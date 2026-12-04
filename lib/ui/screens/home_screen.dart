@@ -365,7 +365,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
       const Center(child:AppBrandIcon(size:72)),
       const SizedBox(height: 12),
       const Center(child: Text('猫番 MaoFan · EPUB First')),
-      Center(child: Text(globalPackageInfo?.version ?? '开发候选')),
+      Center(child: Text(globalPackageInfo==null?'开发候选':'${globalPackageInfo!.version} · 构建 ${globalPackageInfo!.buildNumber}')),
       const SizedBox(height: 20),
       ListTile(title: const Text('项目源码'), trailing: const Icon(Icons.open_in_new),
         onTap: () => _openLink('https://github.com/Darkspace-As/qimao-downloader-enhanced')),
@@ -413,7 +413,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
           const VerticalDivider(width: 1),
         ],
         Expanded(child: Column(children: [
-          Expanded(child: FadeTransition(opacity:Tween<double>(begin:.78,end:1).animate(CurvedAnimation(parent:_tabMotion,curve:Curves.easeOutCubic)),child:pages)),
+          Expanded(child: FadeTransition(opacity:_tabMotion.drive(CurveTween(curve:Curves.easeOutCubic)).drive(Tween<double>(begin:.78,end:1)),child:pages)),
           const StatusBar(),
         ])),
       ])),

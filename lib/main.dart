@@ -50,7 +50,8 @@ Future<void> main() async {
 ThemeData appTheme(AppPalette palette, Brightness brightness, {Color? customColor}) {
   final seed=palette==AppPalette.custom?customColor??palette.seed:palette.seed;
   final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness,
-    dynamicSchemeVariant: palette==AppPalette.monochrome||palette==AppPalette.graphite||palette==AppPalette.silver?DynamicSchemeVariant.monochrome:DynamicSchemeVariant.tonalSpot);
+    dynamicSchemeVariant: palette==AppPalette.monochrome?DynamicSchemeVariant.monochrome:
+      palette==AppPalette.graphite||palette==AppPalette.silver||palette==AppPalette.custom?DynamicSchemeVariant.fidelity:DynamicSchemeVariant.tonalSpot);
   final dark=brightness==Brightness.dark;
   return ThemeData(
     colorScheme: scheme,

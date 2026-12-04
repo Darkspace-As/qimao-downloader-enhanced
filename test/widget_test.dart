@@ -7,6 +7,16 @@ import 'package:swiftcat_downloader/providers/theme_provider.dart';
 import 'package:swiftcat_downloader/providers/book_provider.dart';
 
 void main() {
+  test('RC22 custom color and grayscale presets remain distinct', () {
+    final mono=appTheme(AppPalette.monochrome,Brightness.light).colorScheme;
+    final graphite=appTheme(AppPalette.graphite,Brightness.light).colorScheme;
+    final silver=appTheme(AppPalette.silver,Brightness.light).colorScheme;
+    expect(graphite, isNot(mono));
+    expect(silver, isNot(graphite));
+    final red=appTheme(AppPalette.custom,Brightness.light,customColor:const Color(0xFFCC5533)).colorScheme;
+    final blue=appTheme(AppPalette.custom,Brightness.light,customColor:const Color(0xFF3355CC)).colorScheme;
+    expect(red.primary,isNot(blue.primary));
+  });
   testWidgets('Home exposes offline tools without network requests', (tester) async {
     await tester.pumpWidget(ProviderScope(overrides: [downloadHistoryLoaderProvider.overrideWithValue(() async => [])], child: const MyApp()));
     await tester.pumpAndSettle();

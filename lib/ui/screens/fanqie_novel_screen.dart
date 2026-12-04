@@ -92,15 +92,12 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
   }
 
   Future<void> _batchImport() async {
-    final input=TextEditingController();
-    String? raw;
-    try{
-      raw=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
+    var input='';
+    final raw=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
         title:const Text('番茄批量导入'),
-        content:TextField(controller:input,maxLines:6,maxLength:1200,decoration:const InputDecoration(labelText:'小说 ID（每行一个）',hintText:'仅支持数字 ID，最多30本')),
+        content:TextField(onChanged:(value)=>input=value,maxLines:6,maxLength:1200,decoration:const InputDecoration(labelText:'小说 ID（每行一个）',hintText:'仅支持数字 ID，最多30本')),
         actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('取消')),
-          FilledButton(onPressed:()=>Navigator.pop(ctx,input.text),child:const Text('获取信息'))]));
-    }finally{input.dispose();}
+          FilledButton(onPressed:()=>Navigator.pop(ctx,input),child:const Text('获取信息'))]));
     if(!mounted||raw==null)return;
     final ids=raw.split(RegExp(r'[\s,，;；]+')).where((s)=>s.isNotEmpty).toSet().toList();
     if(ids.isEmpty||ids.length>30||ids.any((id)=>!RegExp(r'^[0-9]{1,30}$').hasMatch(id))){
@@ -116,7 +113,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     final selection=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
       title:Text('已获取 ${books.length} 本小说'),
       content:SizedBox(width:420,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-        const Text('可选择单本查看，或顺序下载全部已授权书籍的前60章（不足60章则全部）。'),
+        const Text('可选择单本查看，或确认仅下载有权保存的官网可见正文；每本前60章（不足60章则全部），来源拒绝即停止。'),
         for(final b in books)ListTile(title:Text(b.title),subtitle:Text('${b.author} · ${b.catalog.length} 章'),onTap:()=>Navigator.pop(ctx,b.bookId)),
       ]))),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('取消')),
