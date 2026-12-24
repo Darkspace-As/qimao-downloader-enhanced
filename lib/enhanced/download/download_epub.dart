@@ -190,14 +190,15 @@ typedef DownloadContextReviewSource = Future<DownloadReviewData> Function(
 
 class DownloadEpubResult {
   const DownloadEpubResult(this.bytes, this.warnings, this.bookReviewCount, this.paragraphReviewCount,
-    {this.paragraphChapterCount, this.bookTextCount, this.bookRatingOnlyCount});
+    {this.paragraphChapterCount, this.bookTextCount, this.bookRatingOnlyCount, this.bookImageCount});
   final Uint8List bytes;
   final List<String> warnings;
   final int bookReviewCount, paragraphReviewCount;
   /// Null for legacy/other export paths without subtype evidence.
-  final int? bookTextCount, bookRatingOnlyCount;
+  final int? bookTextCount, bookRatingOnlyCount, bookImageCount;
   Map<String, Object?> get bookWriteMetrics => {
     'writtenBook': bookReviewCount,
+    if (bookImageCount != null) 'writtenBookImages': bookImageCount,
     if (bookTextCount != null) 'writtenBookText': bookTextCount,
     if (bookRatingOnlyCount != null) 'writtenBookRatings': bookRatingOnlyCount,
     if (bookTextCount != null && bookRatingOnlyCount != null)
@@ -206,7 +207,7 @@ class DownloadEpubResult {
   DownloadEpubResult withWarnings(Iterable<String> values) => DownloadEpubResult(
     bytes, List.unmodifiable(values), bookReviewCount, paragraphReviewCount,
     paragraphChapterCount: paragraphChapterCount, bookTextCount: bookTextCount,
-    bookRatingOnlyCount: bookRatingOnlyCount);
+    bookRatingOnlyCount: bookRatingOnlyCount, bookImageCount: bookImageCount);
   /// Chapters with at least one actually written, linked paragraph review.
   /// Not a measure of source completeness.
   final int? paragraphChapterCount;
@@ -356,10 +357,15 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
   if (audit.bookTextRows != expectedText || audit.bookRatingRows != expectedRatings) {
     warnings.add('实际写入分类：文字书评 ${audit.bookTextRows}/$expectedText，纯评分 ${audit.bookRatingRows}/$expectedRatings');
   }
+  final expectedImages = options.commentImages
+    ? expectedBookRows.fold<int>(0, (n, row) => n + (reviews.images[row]?.length ?? 0)) : 0;
+  if (audit.bookImageRows != expectedImages) {
+    warnings.add('实际写入书评图片 ${audit.bookImageRows}/$expectedImages 张');
+  }
   if (!options.allowWithoutReviews && warnings.isNotEmpty) throw StateError(warnings.join('；'));
   return DownloadEpubResult(result.bytes, List.unmodifiable(warnings), audit.bookRows, audit.paragraphRows,
     paragraphChapterCount: audit.paragraphChapterCount, bookTextCount: audit.bookTextRows,
-    bookRatingOnlyCount: audit.bookRatingRows);
+    bookRatingOnlyCount: audit.bookRatingRows, bookImageCount: audit.bookImageRows);
 }
 
 /// Shared metadata for the EPUB and the visual preview.

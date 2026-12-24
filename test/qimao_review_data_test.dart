@@ -170,6 +170,22 @@ void main() {
     expect(warning, isNotNull);
   });
 
+  test('explicit same-book image bundle stays attached to the review and exports locally', () {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5XkAAAAASUVORK5CYII=';
+    final root = {'bookId': '123', 'bookResponse': {'data': {
+      'list': [{'comment_id': 'r1', 'content': '原创书评'}],
+    }}, 'reviewImages': [{'reviewId': 'r1', 'images': [png]}]};
+    final session = QimaoReviewImport.bundle(book, root);
+    expect(session.reviewImages.length, 1);
+    final output = buildDownloadEpub(book, {'c1': '原创正文'},
+      options: const DownloadEpubOptions(paragraphReviews: false, allowWithoutReviews: true),
+      reviews: session.toDownload(book));
+    expect(output.bookImageCount, 1);
+    expect(() => QimaoReviewImport.bundle(book, {...root, 'reviewImages': [
+      {'reviewId': 'missing', 'images': [png]},
+    ]}), throwsFormatException);
+  });
+
   test('evaluation distribution keeps only valid source values', () {
     final evaluation = BookEvaluation.fromJson({
       'positive_percent': '86%', 'normal_percent': '11', 'negative_percent': '3',

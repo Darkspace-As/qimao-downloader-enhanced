@@ -597,7 +597,7 @@ final downloadProvider =
       // Do not infer completeness from mixed snapshots.
       final bookRows = QimaoReviewImport.selectBookEvaluations([
         ...result.reviews.where((r) => r.chapterId == null),
-        if (!result.bookComplete)
+        if (!result.bookComplete || (options.commentImages && (imported?.images.isNotEmpty ?? false)))
           ...(imported?.reviews.where((r) => r.chapterId == null) ?? const []),
       ], limit: options.bookReviewLimit);
       return DownloadReviewData(reviews: List.unmodifiable([

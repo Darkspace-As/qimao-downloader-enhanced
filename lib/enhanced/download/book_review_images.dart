@@ -20,7 +20,9 @@ class BookReviewImages {
   static Map<Review, List<EpubIllustration>> parse(Object? raw, Iterable<Review> rows,
       {required String source, required String bookId}) {
     if (raw == null) return const {};
-    if (raw is! List || raw.length > 100) throw const FormatException('书评图片资料格式无效或超限');
+    if (raw is! List || raw.length > 100) {
+      throw const FormatException('书评图片资料格式无效或超限');
+    }
     final byId = <String, List<Review>>{};
     for (final row in rows) {
       if (row.type == ReviewType.book && row.source == source && row.bookId == bookId && row.id != null) {
@@ -49,7 +51,9 @@ class BookReviewImages {
         }
         final bytes = base64Decode(encoded);
         if (bytes.length > maxImageBytes || total + bytes.length > maxTotalBytes ||
-            !supportedBytes(bytes)) throw const FormatException('图片格式或容量无效');
+            !supportedBytes(bytes)) {
+          throw const FormatException('图片格式或容量无效');
+        }
         total += bytes.length;
         decoded.add(EpubIllustration(bytes: bytes, alt: '书评图片'));
       }

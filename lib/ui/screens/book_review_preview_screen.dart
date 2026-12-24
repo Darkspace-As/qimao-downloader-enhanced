@@ -36,7 +36,8 @@ class _BookReviewPreviewScreenState extends State<BookReviewPreviewScreen> {
         padding: const EdgeInsets.all(16),
         itemCount: filtered.length + 1,
         itemBuilder: (context, index) {
-          if (index == 0) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (index == 0) {
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(widget.title, style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 12),
             Card(child: Padding(padding: const EdgeInsets.all(16),
@@ -58,7 +59,8 @@ class _BookReviewPreviewScreenState extends State<BookReviewPreviewScreen> {
             Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(
               filtered.isEmpty ? '没有匹配的书评' : '显示 ${filtered.length} 条',
               style: Theme.of(context).textTheme.labelMedium)),
-          ]);
+            ]);
+          }
           final row = filtered[index - 1];
           return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: [

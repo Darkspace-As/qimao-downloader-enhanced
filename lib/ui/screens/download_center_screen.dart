@@ -493,6 +493,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         if(record['reviewTaskBudget'] is int) Text('采集模式：${record['reviewTaskBudget']==0?'单轮（上限见实际请求统计）':'连续 ${record['reviewTaskBudget']} 次总额度'}'),
         if (record['metrics'] case final Map values) ...[
           Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
+          if (values['writtenBookImages'] is int) Text('实写书评图片：${values['writtenBookImages']} 张'),
           if (values['writtenBookText'] is int && values['writtenBookRatings'] is int)
             Text('文字书评 ${values['writtenBookText']} · 纯评分 ${values['writtenBookRatings']}'
               '${(values['writtenBookUnclassified'] as int? ?? 0) > 0 ? ' · 未分类 ${values['writtenBookUnclassified']}' : ''}'),

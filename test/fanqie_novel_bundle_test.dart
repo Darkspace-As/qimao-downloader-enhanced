@@ -60,6 +60,22 @@ void main() {
       throwsFormatException);
   });
 
+  test('local review pictures survive shared EPUB and respect the image switch', () {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5XkAAAAASUVORK5CYII=';
+    final bundle = FanqieNovelBundle.parse(jsonEncode({...data, 'reviewImages': [
+      {'reviewId': 'r1', 'images': [png]},
+    ]}));
+    expect(bundle.reviewImages.length, 1);
+    expect(bundle.exportEpub(const DownloadEpubOptions(paragraphReviews: false), 1, 2).bookImageCount, 1);
+    expect(bundle.exportEpub(const DownloadEpubOptions(commentImages: false), 1, 2).bookImageCount, 0);
+    expect(() => FanqieNovelBundle.parse(jsonEncode({...data, 'reviewImages': [
+      {'reviewId': 'other', 'images': [png]},
+    ]})), throwsFormatException);
+    expect(() => FanqieNovelBundle.parse(jsonEncode({...data, 'reviewImages': [
+      {'reviewId': 'r1', 'images': ['https://example.org/picture.png']},
+    ]})), throwsFormatException);
+  });
+
   test('reject wrong source, mixed book and invalid chapter range', () {
     expect(() => FanqieNovelBundle.parse(jsonEncode({...data, 'source': 'qimao'})), throwsFormatException);
     expect(() => FanqieNovelBundle.parse(jsonEncode({...data, 'reviews': [

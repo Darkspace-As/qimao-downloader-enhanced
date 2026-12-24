@@ -5,7 +5,9 @@ import '../reviews/review.dart';
 class ReviewSourceFields {
   static String? text(Object? value, {int max = 20000, bool allowEmpty = false}) {
     if (value is! String || value.length > max ||
-        (!allowEmpty && value.trim().isEmpty)) return null;
+        (!allowEmpty && value.trim().isEmpty)) {
+      return null;
+    }
     if (value.runes.any((c) => (c < 32 && c != 9 && c != 10 && c != 13) ||
         c == 0xfffe || c == 0xffff || (c >= 0xd800 && c <= 0xdfff))) {
       return null;
@@ -16,7 +18,9 @@ class ReviewSourceFields {
   static String? stableId(Object? value) {
     if (value is int && value >= 0) return value.toString();
     if (value is! String || value.trim() != value ||
-        RegExp(r'[\s\x00-\x1f\x7f]').hasMatch(value)) return null;
+        RegExp(r'[\s\x00-\x1f\x7f]').hasMatch(value)) {
+      return null;
+    }
     return text(value, max: 200);
   }
 

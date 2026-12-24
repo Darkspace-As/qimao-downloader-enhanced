@@ -2,14 +2,16 @@ import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 import '../reviews/review.dart';
+import 'book_review_images.dart';
 
 class ReviewEpubAudit {
   const ReviewEpubAudit(this.bookRows, this.paragraphRows, this.warnings, {
     this.paragraphChapterCount = 0, this.bookTextRows = 0, this.bookRatingRows = 0,
+    this.bookImageRows = 0,
   });
   final int bookRows, paragraphRows, paragraphChapterCount;
   /// Verified from both the embedded identity and the visible XHTML.
-  final int bookTextRows, bookRatingRows;
+  final int bookTextRows, bookRatingRows, bookImageRows;
   int get bookUnclassifiedRows => bookRows - bookTextRows - bookRatingRows;
   final List<String> warnings;
   static ReviewEpubAudit inspect(List<int> bytes) =>
@@ -37,7 +39,8 @@ class ReviewEpubAudit {
   static ReviewEpubAudit inspectArchive(Archive archive) {
     final warnings = <String>[];
     var books = 0, paragraphs = 0, paragraphChapters = 0;
-    var bookTexts = 0, bookRatings = 0;
+    var bookTexts = 0, bookRatings = 0, bookImages = 0;
+    final resources = {for (final file in archive.files) file.name: file};
     bool css(XmlElement e, String name) => (e.getAttribute('class') ?? '').split(' ').contains(name);
     bool review(XmlElement e) => e.name.local == 'article' && css(e, 'review');
     for (final file in archive.files) {
@@ -48,6 +51,17 @@ class ReviewEpubAudit {
         for (final article in elements.where((e) => review(e) &&
             !e.descendants.whereType<XmlElement>().any((v) => css(v, 'unlocated')))) {
           books++;
+          for (final image in article.descendants.whereType<XmlElement>().where((e) => e.name.local == 'img')) {
+            final src = image.getAttribute('src');
+            final local = src != null && RegExp(r'^images/review-\d+-\d+\.(png|jpg)$').hasMatch(src);
+            final asset = local ? resources['EPUB/$src'] : null;
+            if (asset == null || asset.size > BookReviewImages.maxImageBytes ||
+                !BookReviewImages.supportedBytes(asset.content)) {
+              warnings.add('书评图片缺失或资源格式无效');
+            } else {
+              bookImages++;
+            }
+          }
           final row = _bookRecord(article);
           if (row == null) continue;
           // A review body must be a visible direct paragraph, not only
@@ -96,6 +110,7 @@ class ReviewEpubAudit {
       if (paragraphs > before) paragraphChapters++;
     }
     return ReviewEpubAudit(books, paragraphs, List.unmodifiable(warnings.toSet()),
-      paragraphChapterCount: paragraphChapters, bookTextRows: bookTexts, bookRatingRows: bookRatings);
+      paragraphChapterCount: paragraphChapters, bookTextRows: bookTexts, bookRatingRows: bookRatings,
+      bookImageRows: bookImages);
   }
 }

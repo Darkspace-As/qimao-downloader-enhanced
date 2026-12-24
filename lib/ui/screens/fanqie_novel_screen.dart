@@ -214,9 +214,10 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       'format': epub ? 'epub' : 'singleTxt', 'path': path, 'requestedChapters': book.catalog.length,
       'status': '进行中', 'progress': 0.0, 'startedAt': DateTime.now().toUtc().toIso8601String()};
     final id = await DownloadHistory.begin(record);
-    final temp = await dir.createTemp('.fanqie-export-');
+    Directory? temp;
     var saved = false;
     try {
+      temp = await dir.createTemp('.fanqie-export-');
       final pending = File(p.join(temp.path, 'output.$ext'));
       await pending.writeAsBytes(bytes, flush: true);
       if (await pending.length() != bytes.length ||
@@ -232,7 +233,9 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
         if (result != null) 'metrics': {...result.bookWriteMetrics,
           'writtenParagraph': result.paragraphReviewCount,
           'writtenParagraphChapters': result.paragraphChapterCount,
-          'bodyChapters': book.catalog.length, 'totalChapters': book.catalog.length},
+          'bodyChapters': book.catalog.length, 'totalChapters': book.catalog.length,
+          'outputEpubSha256': sha256.convert(bytes).toString()},
+        'warnings': warnings,
         'reviewFinalized': true, 'bytes': await DownloadHistory.outputBytes(path), 'outputModified': await DownloadHistory.outputModified(path),
         'finishedAt': DateTime.now().toUtc().toIso8601String()});
       final description = result == null ? 'TXT 正文' : '书评 ${result.bookReviewCount} 条 · 段评 ${result.paragraphReviewCount} 条';
@@ -245,7 +248,11 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
         rethrow;
       }
     } finally {
-      await temp.delete(recursive: true);
+      try {
+        if (temp != null && await temp.exists()) await temp.delete(recursive: true);
+      } catch (_) {
+        if (mounted) setState(() => _status = '$_status；临时文件清理失败，请检查存储。');
+      }
     }
   }
 

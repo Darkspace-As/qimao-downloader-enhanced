@@ -307,6 +307,8 @@ void main() {
           customMarkerBase64: marker == DownloadReviewMarker.customImage ? base64Encode(image.bytes) : null));
       expect(result.warnings, isEmpty);
       final zip = ZipDecoder().decodeBytes(result.bytes, verify: true);
+      expect(result.bookImageCount, 1);
+      expect(result.bookWriteMetrics['writtenBookImages'], 1);
       expect(zip.findFile('EPUB/images/review-1-1.png')!.content, image.bytes);
       expect(zip.findFile('EPUB/images/review-2-1.png')!.content, image.bytes);
       expect(read(zip, 'EPUB/reviews.xhtml'), contains('src="images/review-1-1.png"'));

@@ -356,13 +356,15 @@ class FanqieServiceClient {
     if (rejected > 0 && stopReason == 'target') stopReason = 'invalid_rows';
     final report = FanqieBookReviewResult(List.unmodifiable(rows), limit, pages, rejected, stopReason,
       duplicates: duplicates);
-    if (limit > 0) ReviewDiagnostics.record('fanqie.book.end', {
+    if (limit > 0) {
+      ReviewDiagnostics.record('fanqie.book.end', {
       'source': 'fanqie', 'bookId': bookId, 'mode': retainPartialOnFailure ? 'preview' : 'download',
       'target': limit, 'pages': pages, 'rows': rows.length, 'rejected': rejected,
       'duplicates': duplicates, 'textRows': report.textCount, 'ratingRows': report.ratingCount,
       'knownLikes': report.knownLikes, 'knownTimes': report.knownTimes,
-      'complete': report.complete, 'stopReason': stopReason,
-    });
+        'complete': report.complete, 'stopReason': stopReason,
+      });
+    }
     return report;
   }
 
