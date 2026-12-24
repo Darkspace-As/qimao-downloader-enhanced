@@ -139,6 +139,7 @@ class ReviewEpubAudit {
   static ReviewEpubAudit inspectArchive(Archive archive, {
     void Function(ArchiveFile, XmlDocument, Map<String,String>)? onDocument,
     void Function(XmlDocument)? onPackage,
+    void Function(int, int)? onChapterChecked,
     void Function(EpubPackageIndex)? onIndex,
     void Function(ArchiveFile, XmlDocument, Map<String,String>, ReviewDocumentChecks)? onRecovery,
     bool releaseContents = false,
@@ -221,6 +222,10 @@ class ReviewEpubAudit {
       return count;
     }
 
+    var checked = 0;
+    void chapterChecked() {
+      if (package != null) onChapterChecked?.call(++checked, package.chapterCount);
+    }
     final buffer = _ChapterBuffer();
     for (final file in archive.files) {
       if (file.name != 'EPUB/reviews.xhtml' && !chapterPath.hasMatch(file.name)) continue;
@@ -228,6 +233,7 @@ class ReviewEpubAudit {
       if (onDocument == null && onRecovery == null && file.name != 'EPUB/reviews.xhtml' &&
           _plainChapter(xml)) {
         if (releaseContents) file.clear();
+        chapterChecked();
         continue;
       }
       final doc = XmlDocument.parse(xml);
@@ -327,6 +333,7 @@ class ReviewEpubAudit {
         }
       }
       if (paragraphs > before) paragraphChapters++;
+      chapterChecked();
     }
     // Once chapter payloads are released the navigation document no longer
     // competes with their raw ZIP state. It is still checked before success.

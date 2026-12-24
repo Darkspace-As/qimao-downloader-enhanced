@@ -45,8 +45,24 @@ void main() {
           ('正在增量合并，已处理 8/0 章', null),
           ('正在增量合并，已处理 章', null),
           ('正在核验 EPUB 内容与评论', null),
+          ('正在核验 EPUB，已检查 3020/4000 章', .755),
+          ('正在核验 EPUB，已检查 4000/4000 章', 1.0),
+          ('正在核验 EPUB，已检查 100/10 章', null),
+          ('正在核验目录、配图与收录数量', null),
         ]) {
-          await tester.pumpWidget(page(PublicationActivity(status)));
+          await tester.pumpWidget(
+            page(PublicationActivity(status, progress: .65)),
+          );
+          if (status == '正在核验 EPUB，已检查 4000/4000 章') {
+            expect(
+              find.bySemanticsLabel('$status，章节已检查，仍需核验资源并保存文件'),
+              findsOneWidget,
+            );
+            expect(
+              find.byIcon(Icons.fact_check_outlined),
+              size.width > 900 ? findsOneWidget : findsNothing,
+            );
+          }
           expect(
             tester
                 .widget<LinearProgressIndicator>(

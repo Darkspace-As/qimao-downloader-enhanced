@@ -17,6 +17,9 @@ import 'review_diagnostics.dart';
 class FileEpub extends EpubData {
   FileEpub(this._file, this.length, {this.deferPhotos = false});
   final bool deferPhotos;
+  void Function(int, int)? _report;
+  @override
+  void Function(int, int)? get onChapterChecked => _report;
   @override
   EpubImageRef? retainPhoto(
     ArchiveFile file,
@@ -161,8 +164,19 @@ class StagedPublication {
     final result = job((entries) {
       final file = stage.write(progress == null ? entries : track(entries));
       progress?.send('正在核验 EPUB 内容与评论');
+      if (progress != null) {
+        stage._output!._report = (checked, total) {
+          const phase = PublicationProgress.verify;
+          if (phase.shouldReport(checked, total)) {
+            progress.send(phase.message(checked, total));
+          }
+          if (checked == total) progress.send('正在核验目录、配图与收录数量');
+        };
+      }
       return file;
     });
+    // The result can outlive its worker and be reopened by history.
+    stage._output?._report = null;
     return (result, stage._digest!);
   }, debugName: 'maofan-epub-render');
 

@@ -187,8 +187,9 @@ class IncrementalReviewAudit {
     Map<String, String> chapterIds,
     Map<String, String> expectedXml,
     int limit,
-    void Function() check,
-  ) async {
+    void Function() check, {
+    void Function(int, int)? onChapterChecked,
+  }) async {
     final opf = await zip.bytes(
       zip.require('EPUB/package.opf'),
       limit: 4 * 1024 * 1024,
@@ -203,6 +204,7 @@ class IncrementalReviewAudit {
     index.verifyNavigation(utf8.decode(nav));
     String? media(String path) =>
         path.startsWith('EPUB/') ? index.media[path.substring(5)] : null;
+    var checked = 0;
     for (final e in zip.entries) {
       check();
       final name = e.name;
@@ -251,6 +253,9 @@ class IncrementalReviewAudit {
             bookId,
             chapterIds[name],
           );
+          if (chapterIds.containsKey(name)) {
+            onChapterChecked?.call(++checked, chapterIds.length);
+          }
         }
       } else if (name != 'EPUB/package.opf') {
         await zip.read(e).drain<void>();

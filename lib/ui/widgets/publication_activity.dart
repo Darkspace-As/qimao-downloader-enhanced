@@ -13,11 +13,31 @@ class PublicationActivity extends StatelessWidget {
     final colors = theme.colorScheme;
     final text = status.trim().isEmpty ? '正在处理，请稍候' : status;
     final phase = PublicationProgress.fraction(text);
-    final value = phase ?? progress?.clamp(0.0, 1.0).toDouble();
+    // A previously reported network fraction must never follow the task
+    // into an indeterminate phase such as final readback or commit.
+    final checking = text.startsWith('正在核验') || text.startsWith('核验成品');
+    final publishing =
+        checking ||
+        text.startsWith('正在保存') ||
+        text.startsWith('正在准备 EPUB') ||
+        PublicationProgress.values.any((p) => text.startsWith(p.label));
+    final value =
+        phase ??
+        (publishing || progress?.isFinite != true
+            ? null
+            : progress!.clamp(0.0, 1.0).toDouble());
     final label = phase != null || value == null
         ? text
         : '$text · ${(value * 100).round()}%';
-    const pending = '本步完成，文件仍需核验和保存';
+    final pending = checking ? '章节已检查，仍需核验资源并保存文件' : '本步完成，文件仍需核验和保存';
+    final wide =
+        MediaQuery.sizeOf(context).width >= 600 &&
+        MediaQuery.textScalerOf(context).scale(14) <= 21;
+    final icon = checking
+        ? Icons.fact_check_outlined
+        : text.startsWith(PublicationProgress.stage.label)
+        ? Icons.photo_library_outlined
+        : Icons.menu_book_outlined;
     final compact = MediaQuery.sizeOf(context).height < 480;
     return Semantics(
       container: true,
@@ -50,11 +70,23 @@ class PublicationActivity extends StatelessWidget {
                     backgroundColor: colors.surfaceContainerHighest,
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    label,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurface,
-                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (wide && publishing) ...[
+                        Icon(icon, size: 20, color: colors.primary),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: Text(
+                          label,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.onSurface,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   if (phase == 1)
                     Text(

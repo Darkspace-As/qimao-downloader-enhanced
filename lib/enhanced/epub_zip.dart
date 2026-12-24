@@ -46,6 +46,10 @@ abstract class EpubData {
   Uint8List get bytes;
   InputStream open();
 
+  /// Available during the background readback only. The denominator comes
+  /// from the serialized spine, not from the original download request.
+  void Function(int, int)? get onChapterChecked => null;
+
   EpubImageRef? retainPhoto(
     ArchiveFile file,
     Uint8List bytes, {

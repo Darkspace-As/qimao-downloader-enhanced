@@ -74,7 +74,8 @@ class EpubReviewRecovery {
     var packageVerified = false;
     var description = '';
     final chapters = <int>{};
-    final audit = ReviewEpubAudit.inspectArchive(archive, releaseContents: true, onIndex: (index) {
+    final audit = ReviewEpubAudit.inspectArchive(archive,
+        onChapterChecked: data.onChapterChecked, releaseContents: true, onIndex: (index) {
       description = index.description;
       packageVerified = index.identifier == book.bookId;
     }, onRecovery: (file, document, resources, checks) {

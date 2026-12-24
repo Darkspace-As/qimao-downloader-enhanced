@@ -376,6 +376,8 @@ void main() {
             '正在整理配图，已暂存 1/1 张',
             '正在写入 EPUB，已压缩 1/1 章',
             '正在核验 EPUB 内容与评论',
+            '正在核验 EPUB，已检查 1/1 章',
+            '正在核验目录、配图与收录数量',
           ]),
         );
         expect(output.bookRatingOnlyCount, 1);
@@ -418,6 +420,15 @@ void main() {
       final rendered = await result;
       expect(messages, contains('正在写入 EPUB，已压缩 1 章'));
       expect(messages.last, contains('核验'));
+      expect(
+        messages,
+        containsAllInOrder([
+          '正在核验 EPUB，已检查 1/2 章',
+          '正在核验 EPUB，已检查 2/2 章',
+          '正在核验目录、配图与收录数量',
+        ]),
+      );
+      expect(rendered.data.onChapterChecked, isNull);
       final path = '${root.path}/published.epub';
       await stage.commit(path);
       await stage.dispose();

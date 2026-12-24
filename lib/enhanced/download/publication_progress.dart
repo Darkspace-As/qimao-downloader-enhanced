@@ -3,7 +3,8 @@
 enum PublicationProgress {
   stage('正在整理配图，已暂存', '张'),
   compress('正在写入 EPUB，已压缩', '章'),
-  merge('正在增量合并，已处理', '章');
+  merge('正在增量合并，已处理', '章'),
+  verify('正在核验 EPUB，已检查', '章');
 
   const PublicationProgress(this.label, this.unit);
   final String label, unit;

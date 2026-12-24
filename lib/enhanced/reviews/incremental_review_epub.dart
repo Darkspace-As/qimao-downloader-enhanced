@@ -573,7 +573,13 @@ class IncrementalReviewEpub {
     final audit=IncrementalReviewAudit();
     await audit.verify(verified,book.bookId,{
       for(final entry in chapterPaths.entries)entry.key:book.catalog[entry.value].id,
-    },expectedXmlHashes,maxChapterXml,check);
+    },expectedXmlHashes,maxChapterXml,check,onChapterChecked:(checked,total) {
+      const phase = PublicationProgress.verify;
+      if (phase.shouldReport(checked, total)) {
+        pages.progress(phase.message(checked, total));
+      }
+      if (checked == total) pages.progress('正在核验资源、配图与收录数量');
+    });
     if(audit.total!=original+added)throw StateError('成品实际评价数量不一致');
     final after={for(final e in verified.entries)e.name:e};
     if(!after.keys.toSet().containsAll({...addedAssets.keys,...expectedXmlHashes.keys})) {
