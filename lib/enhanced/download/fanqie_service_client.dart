@@ -293,12 +293,12 @@ class FanqieServiceClient {
     var pages = 0, rejected = 0, duplicates = 0;
     int? reportedTotal;
     var stopReason = limit == 0 ? 'disabled' : 'page_limit';
-    for (var page = 0; texts.length < limit && page < 10; page++) {
+    for (var page = 0; seen.length < limit && page < 10; page++) {
       onStatus?.call('正在获取书评 ${texts.length}/$limit');
       try {
         pages++;
         final data = await get('/api/comment', {'book_id': bookId,
-          'count': '${limit - texts.length}', 'cursor': ?cursor});
+          'count': '${limit - seen.length}', 'cursor': ?cursor});
         final response = FanqieBookReviewPage.parse(data, bookId);
         rejected += response.rejected;
         final inconsistentTotal = response.totalInvalid ||
@@ -318,7 +318,7 @@ class FanqieServiceClient {
           seen[id] = signature;
           if ((row['body'] as String?)?.trim().isNotEmpty == true) {
             texts.add(row);
-            if (texts.length >= limit) {
+            if (seen.length >= limit) {
               break;
             }
           } else if (ratings.length < limit) {
@@ -340,7 +340,7 @@ class FanqieServiceClient {
           stopReason = 'repeated_cursor';
           break;
         }
-        if (texts.length >= limit) {
+        if (seen.length >= limit) {
           stopReason = 'target';
           break;
         }
@@ -367,7 +367,7 @@ class FanqieServiceClient {
       }
     }
     final rows = [...texts, ...ratings].take(limit).toList();
-    if (rows.length >= limit && rejected == 0 &&
+    if (seen.length >= limit && rejected == 0 &&
         (stopReason == 'page_limit' || stopReason == 'missing_cursor')) {
       stopReason = 'target';
     }
@@ -376,7 +376,7 @@ class FanqieServiceClient {
       duplicates: duplicates, reportedTotal: reportedTotal);
     if (limit > 0) {
       ReviewDiagnostics.record('fanqie.book.end', {
-      'source': 'fanqie', 'bookId': bookId, 'mode': retainPartialOnFailure ? 'preview' : 'download',
+      'source': 'fanqie', 'mode': retainPartialOnFailure ? 'preview' : 'download',
       'target': limit, 'pages': pages, 'rows': rows.length, 'rejected': rejected,
       'duplicates': duplicates, 'reportedTotal': reportedTotal,
       'textRows': report.textCount, 'ratingRows': report.ratingCount,

@@ -224,7 +224,7 @@ class QimaoReviewImport {
     final next = invalid ? null : folded
       ? (sourceNext == null ? null : QimaoBookPaging.folded(sourceNext))
       : sourceNext ?? (hasFolded ? QimaoBookPaging.folded(null) : null);
-    ReviewDiagnostics.record('book.parse', {'bookId': bookId, 'rows': rows.length,
+    ReviewDiagnostics.record('book.parse', {'rows': rows.length,
       'ratingOnly': ratingOnly.length, 'skipped': skipped, 'source': folded ? 'folded' : 'normal',
       'hasFolded': hasFolded, 'cursor': invalid ? 'invalid' : sourceNext == null ? 'missing' : 'present',
       'hasContinuation': next != null, 'reportedTotal': BookEvaluation.fromJson(info).commentCount});
@@ -305,7 +305,7 @@ class QimaoReviewImport {
     final parsed = _rows(rows, book.bookId, chapterId: chapterId,
       paragraphId: paragraphId, anchor: anchor, onInvalidRow: () => skipped++);
     final (next, invalid) = _safeCursor(time is Map<String, dynamic> ? time['next_id'] ?? data['next_id'] : data['next_id']);
-    ReviewDiagnostics.record('paragraph.parse', {'bookId': book.bookId, 'rows': parsed.length, 'skipped': skipped, 'cursor': invalid ? 'invalid' : next == null ? 'missing' : 'present'});
+    ReviewDiagnostics.record('paragraph.parse', { 'rows': parsed.length, 'skipped': skipped, 'cursor': invalid ? 'invalid' : next == null ? 'missing' : 'present'});
     return QimaoParagraphReviews(parsed, timeCount ?? hotCount ?? BookEvaluation._count(data['comment_count']),
       nextId: next, cursorInvalid: invalid, skippedRows: skipped);
   }
@@ -390,7 +390,7 @@ class QimaoReviewImport {
       warning ??= '部分书评记录或分页格式异常，已保留有效评价';
       sourceExhausted = false;
     }
-    ReviewDiagnostics.record('book.previewEnd', {'source': 'qimao', 'bookId': bookId, 'rows': rows.length, 'target': limit,
+    ReviewDiagnostics.record('book.previewEnd', {'source': 'qimao', 'rows': rows.length, 'target': limit,
       'pages': pagesRead, 'rejected': skipped, 'textRows': rows.where((r) => !r.isRatingOnly).length,
       'ratingRows': rows.where((r) => r.isRatingOnly).length,
       'knownLikes': rows.where((r) => r.likes != null).length, 'knownTimes': rows.where((r) => r.time != null).length, 'reportedTotal': evaluation.commentCount, 'complete': warning == null, 'stopReason': warning == null ? (sourceExhausted ? 'source_exhausted' : 'target_or_source_total') : next == null ? 'no_verified_continuation' : 'partial'});

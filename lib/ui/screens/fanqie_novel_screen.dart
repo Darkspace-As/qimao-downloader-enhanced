@@ -157,7 +157,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       BookReviewPreviewScreen(title: book.title, source: '番茄', status: report.statusLabel,
         rows: report.rows.map(Review.fromJson).toList(growable: false),
         target: report.requested, pages: report.pages,
-        rejected: report.rejected, duplicates: report.duplicates, reportedTotal: report.reportedTotal)));
+        rejected: report.rejected, duplicates: report.duplicates)));
     if (mounted) setState(() => _status = '书评测试：${report.rows.length} 条 · ${report.statusLabel}');
   }
 
