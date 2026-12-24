@@ -264,7 +264,8 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
           final report=await IncrementalReviewEpub.merge(local,reader,File(path),File(target),
             onProgress:(v){status(v);_progress(v);},cancelled:()=>_cancelMerge);
           final metrics=<String,Object?>{...?notifier.readMetrics?.call(),'rc17OriginalRows':report.original,'rc17AddedRows':report.added,
-            'rc17Duplicates':report.duplicates,'rc17Unlocated':report.unlocated,'rc17Outside':report.outside,'rc17Conflicts':report.conflicts};
+            'rc17Duplicates':report.duplicates,'rc17Unlocated':report.unlocated,'rc17Outside':report.outside,'rc17Conflicts':report.conflicts,
+            'outputEpubSha256':(await sha256.bind(File(target).openRead()).first).toString()};
           // Collector chapter metrics refer only to the requested range.
           metrics.remove('paragraphCoverageV1');
           metrics['rc17ScopeCoverage']=notifier.readMetrics?.call()['paragraphCoverageV1'];

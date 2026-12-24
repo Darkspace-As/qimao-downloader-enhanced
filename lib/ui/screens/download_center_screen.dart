@@ -513,7 +513,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           icon:const Icon(Icons.book_outlined),label:const Text('继续大容量补评')),
         if (large) const Text('通过大容量处理区续采；保留最初的正文快照'),
         if (large && metrics is Map) Text('本轮未定位 ${metrics['rc17Unlocated'] ?? '—'} · 冲突 ${metrics['rc17Conflicts'] ?? '—'}'),
-        if (finalized) const Text('评论临时数据已清理'),
+        if (finalized) const Text('评论任务已结束'),
         if (id is String && exists && record['format'] == 'epub' && status == '部分完成' && !finalized && !_selecting && !large)
           TextButton.icon(onPressed: manageable ? () => _supplement(id) : null,
             icon: const Icon(Icons.play_arrow), label: const Text('继续采集评论')),

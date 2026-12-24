@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import 'package:xml/xml.dart';
 import '../reviews/review.dart';
 import 'book_review_images.dart';
@@ -41,6 +42,36 @@ class ReviewEpubAudit {
     var books = 0, paragraphs = 0, paragraphChapters = 0;
     var bookTexts = 0, bookRatings = 0, bookImages = 0;
     final resources = {for (final file in archive.files) file.name: file};
+    // Ordinary and incremental exports share the same local manifest rules.
+    // Incremental image names also encode their content digest.
+    final manifest = <String, String>{};
+    final opf = resources['EPUB/package.opf'];
+    if (opf != null && opf.size <= 4 * 1024 * 1024) {
+      final doc = XmlDocument.parse(utf8.decode(opf.content));
+      for (final item in doc.descendants.whereType<XmlElement>().where((e) => e.name.local == 'item')) {
+        final href = item.getAttribute('href'), media = item.getAttribute('media-type');
+        if (href != null && media != null) manifest[href] = media;
+      }
+    }
+    final checkedImages = <String, bool>{};
+    bool validImage(String? src) {
+      if (src == null) return false;
+      return checkedImages.putIfAbsent(src, () {
+        final normal = RegExp(r'^images/review-\d+-\d+\.(png|jpg)$').firstMatch(src);
+        final incremental = RegExp(r'^images/rc18-([a-f0-9]{64})\.(png|jpg)$').firstMatch(src);
+        if (normal == null && incremental == null) return false;
+        final ext = normal?.group(1) ?? incremental!.group(2);
+        final mime = ext == 'png' ? 'image/png' : 'image/jpeg';
+        final asset = resources['EPUB/$src'];
+        if (asset == null || asset.size > BookReviewImages.maxImageBytes || manifest[src] != mime) {
+          return false;
+        }
+        final bytes = asset.content;
+        if (!BookReviewImages.supportedBytes(bytes)) return false;
+        if ((ext == 'png') != (bytes.first == 137)) return false;
+        return incremental == null || sha256.convert(bytes).toString() == incremental.group(1);
+      });
+    }
     bool css(XmlElement e, String name) => (e.getAttribute('class') ?? '').split(' ').contains(name);
     bool review(XmlElement e) => e.name.local == 'article' && css(e, 'review');
     for (final file in archive.files) {
@@ -53,10 +84,7 @@ class ReviewEpubAudit {
           books++;
           for (final image in article.descendants.whereType<XmlElement>().where((e) => e.name.local == 'img')) {
             final src = image.getAttribute('src');
-            final local = src != null && RegExp(r'^images/review-\d+-\d+\.(png|jpg)$').hasMatch(src);
-            final asset = local ? resources['EPUB/$src'] : null;
-            if (asset == null || asset.size > BookReviewImages.maxImageBytes ||
-                !BookReviewImages.supportedBytes(asset.content)) {
+            if (!validImage(src)) {
               warnings.add('书评图片缺失或资源格式无效');
             } else {
               bookImages++;

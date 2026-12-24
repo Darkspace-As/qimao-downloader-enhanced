@@ -9,6 +9,7 @@ import 'package:swiftcat_downloader/enhanced/reviews/long_review_store.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_source_snapshot.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
+import 'package:swiftcat_downloader/enhanced/download/review_epub_audit.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
 
@@ -51,6 +52,37 @@ void main(){
     expect(utf8.decode(await b.bytes(b.require('EPUB/package.opf'))),contains(newImages.single.name.substring(5)));
     const sampleDir=String.fromEnvironment('RC18_SAMPLE_DIR');
     if(sampleDir.isNotEmpty){await Directory(sampleDir).create(recursive:true);await output.copy('$sampleDir/sample-rc18-incremental.epub');}
+  });
+
+  test('incremental book-review pictures remain compatible with final audit', () async {
+    sqfliteFfiInit();
+    final dir = await Directory.systemTemp.createTemp('rc27-book-images-');
+    final store = await LongReviewStore.open(databaseFactoryFfi, '${dir.path}/temp.sqlite');
+    EpubSourceSnapshot.configureDirectory(dir.path);
+    addTearDown(() async { await store.close(); await dir.delete(recursive: true); });
+    final book = Book(bookId: 'book-images', title: '原创图书', author: '原创',
+      intro: '', wordsNum: 0, tags: '', imgUrl: '', catalog: [BookChapter(id: 'c', title: '章', sort: 1)]);
+    const texts = {'c': '原创正文'};
+    const options = DownloadEpubOptions(bookReviews: false, paragraphReviews: false);
+    final initial = buildDownloadEpub(book, texts, options: options);
+    final source = File('${dir.path}/source.epub');
+    await source.writeAsBytes(initial.bytes);
+    await EpubSourceSnapshot.save(initial.bytes, EpubSourceSnapshot(book, texts, options, null));
+    final reader = await EpubSourceSnapshot.open(source.path);
+    final row = Review(type: ReviewType.book, bookId: book.bookId, source: 'synthetic',
+      id: 'r1', body: '原创书评');
+    await store.add([row]);
+    final png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/eWQAAAAASUVORK5CYII=');
+    final target = File('${dir.path}/target.epub');
+    final report = await IncrementalReviewEpub.merge(store, reader, source, target,
+      imageAttachments: {IncrementalReviewEpub.imageIdentity(row): [png]});
+    expect(report.added, 1);
+    final audit = ReviewEpubAudit.inspect(await target.readAsBytes());
+    expect(audit.warnings, isEmpty);
+    expect(audit.bookRows, 1);
+    expect(audit.bookTextRows, 1);
+    expect(audit.bookImageRows, 1);
+    expect(await source.readAsBytes(), initial.bytes);
   });
 
   const requested=int.fromEnvironment('RC17_ROWS',defaultValue:20);
