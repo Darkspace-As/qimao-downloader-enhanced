@@ -5,6 +5,7 @@ import 'package:xml/xml.dart';
 import '../reviews/review.dart';
 import 'book_review_images.dart';
 import 'review_marker_audit.dart';
+import 'review_photo_binding.dart';
 
 class ReviewEpubAudit {
   const ReviewEpubAudit(this.bookRows, this.paragraphRows, this.warnings, {
@@ -99,29 +100,34 @@ class ReviewEpubAudit {
       }
     }
     final markers = ReviewMarkerAudit();
-    final checkedImages = <String, bool>{};
-    bool validImage(String? src) {
-      if (src == null) return false;
-      return checkedImages.putIfAbsent(src, () {
+    final checkedImages = <String, String>{};
+    bool validImage(String src, String? expected) {
+      final actual = checkedImages.putIfAbsent(src, () {
         final normal = RegExp(r'^images/review-\d+-\d+\.(png|jpg)$').firstMatch(src);
         final incremental = RegExp(r'^images/rc18-([a-f0-9]{64})\.(png|jpg)$').firstMatch(src);
-        if (normal == null && incremental == null) return false;
+        if (normal == null && incremental == null) return '';
         final ext = normal?.group(1) ?? incremental!.group(2);
         final mime = ext == 'png' ? 'image/png' : 'image/jpeg';
         final asset = resources['EPUB/$src'];
         if (asset == null || asset.size > BookReviewImages.maxImageBytes || manifest[src] != mime) {
-          return false;
+          return '';
         }
         final bytes = asset.content;
         if (releaseContents) asset.clear();
-        if (!BookReviewImages.supportedBytes(bytes)) return false;
-        if ((ext == 'png') != (bytes.first == 137)) return false;
-        return incremental == null || sha256.convert(bytes).toString() == incremental.group(1);
+        if (!BookReviewImages.supportedBytes(bytes)) return '';
+        if ((ext == 'png') != (bytes.first == 137)) return '';
+        final digest = sha256.convert(bytes).toString();
+        return incremental == null || digest == incremental.group(1) ? digest : '';
       });
+      return actual.isNotEmpty && (expected == null || actual == expected);
     }
     bool css(XmlElement e, String name) => (e.getAttribute('class') ?? '').split(' ').contains(name);
     bool review(XmlElement e) => e.name.local == 'article' && css(e, 'review');
     int images(XmlElement article, {required bool note}) {
+      if (!ReviewPhotoBinding.matches(article)) {
+        warnings.add('评论图片归属或顺序不一致');
+        return 0;
+      }
       var count = 0, ordinal = 0;
       for (final image in article.descendants.whereType<XmlElement>().where((e) => e.name.local == 'img')) {
         final src = image.getAttribute('src') ?? '';
@@ -131,7 +137,8 @@ class ReviewEpubAudit {
         if (owner != null && (article.getAttribute('id') != 'review-note-${owner[1]}' ||
             owner[2] != '$ordinal')) {
           warnings.add('评论图片归属或顺序不一致');
-        } else if ((!note || src.startsWith('../')) && validImage(path)) {
+        } else if ((!note || src.startsWith('../')) &&
+            validImage(path, image.getAttribute(ReviewPhotoBinding.digestKey))) {
           count++;
         } else {
           warnings.add(note ? '段评图片缺失或资源格式无效' : '书评图片缺失或资源格式无效');

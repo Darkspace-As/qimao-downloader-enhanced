@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import '../download/file_digest.dart';
+import '../download/book_review_images.dart';
 import '../download/review_marker_audit.dart';
+import '../download/review_photo_binding.dart';
 import 'dart:isolate';
 import 'incremental_pages.dart';
 import 'package:xml/xml.dart';
@@ -130,7 +132,10 @@ class IncrementalReviewEpub {
   static Future<IncrementalEpubReport> merge(LongReviewStore store,EpubSnapshotReader baseline,
       File source,File target,{void Function(String)? onProgress,bool Function()? cancelled,
         Future<void> Function(IncrementalEpubReport report, String digest)? beforeCommit,
-        Map<String,List<List<int>>> imageAttachments=const {}}) async {
+        File? imageFile, Map<String,List<List<int>>> imageAttachments=const {}}) async {
+    if (imageFile != null && imageAttachments.isNotEmpty) {
+      throw ArgumentError('只能选择一种图片输入');
+    }
     void check(){if(cancelled?.call()==true)throw StateError('合并已取消，原文件与临时评论保留');}
     if(await FileSystemEntity.type(target.path,followLinks:false)!=FileSystemEntityType.notFound){
       throw StateError('输出文件已存在');
@@ -140,7 +145,7 @@ class IncrementalReviewEpub {
     final output=File('${pending.path}/book.epub');
     try{
       final (report,outputDigest,digest)=await IncrementalPages.run(
-        store,baseline.book.bookId,_job(baseline,source,output,imageAttachments),
+        store,baseline.book.bookId,_job(baseline,source,output,imageAttachments,imageFile),
         onProgress:onProgress,cancelled:cancelled);
       final bytes=report.bytes;
       Future<void> verifyCopy(File file) async {
@@ -167,12 +172,66 @@ class IncrementalReviewEpub {
     }
   }
 
+  // Decode each data field as soon as the chunked JSON parser finishes it.
+  // Only the worker holds the resulting pixels, never a second UI-side map.
+  static Future<Map<String,List<List<int>>>> _readImages(
+      File file, String bookId, IncrementalPages pages) async {
+    const fileLimit = 28 * 1024 * 1024;
+    if (await file.length() > fileLimit) throw StateError('图片资料超过28MiB');
+    var size = 0, received = 0;
+    final decoder = JsonDecoder((key, value) {
+      if (key != 'data' || value is! String) return value;
+      if (value.length > ((BookReviewImages.maxImageBytes + 2) ~/ 3) * 4) {
+        throw StateError('图片资料超限');
+      }
+      final bytes = base64Decode(value);
+      size += bytes.length;
+      if (size > maxAddedImageBytes || bytes.length > BookReviewImages.maxImageBytes) {
+        throw StateError('图片资料超限');
+      }
+      if (!BookReviewImages.supportedBytes(bytes)) throw const FormatException();
+      return bytes;
+    });
+    try {
+      final value = await file.openRead().map((chunk) {
+        pages.check();
+        received += chunk.length;
+        if (received > fileLimit) throw StateError('图片资料超过28MiB');
+        return chunk;
+      }).transform(utf8.decoder).transform(decoder).single;
+      if (value is! Map || value['version'] != 1 || value['images'] is! List) {
+        throw const FormatException();
+      }
+      final result = <String,List<List<int>>>{};
+      for (final item in value['images'] as List) {
+        if (item is! Map || item['review'] is! Map<String,dynamic> ||
+            item['data'] is! List<int>) {
+          throw const FormatException();
+        }
+        final row = Review.fromJson(item['review'] as Map<String,dynamic>);
+        if (row.bookId != bookId) throw StateError('图片书籍身份不一致');
+        final group = result.putIfAbsent(imageIdentity(row), () => []);
+        if (group.length >= 20) throw StateError('单条图片数量超过20');
+        group.add(item['data'] as List<int>);
+      }
+      return result;
+    } on FormatException {
+      throw StateError('图片资料格式不正确');
+    } on TypeError {
+      throw StateError('图片资料格式不正确');
+    }
+  }
+
   // Created outside merge() so no database, history or UI callback can be
   // captured in the worker closure. Rename stays on the transaction owner.
   static Future<(IncrementalEpubReport,String,String)> Function(IncrementalPages) _job(
-    EpubSnapshotReader baseline,File source,File output,Map<String,List<List<int>>> imageAttachments,
+    EpubSnapshotReader baseline,File source,File output,Map<String,List<List<int>>> supplied, File? imageFile,
   ) => (pages) async {
     final check=pages.check;
+    if (imageFile != null) pages.progress('正在读取并核验本地评论配图');
+    final imageAttachments = imageFile == null ? supplied :
+        await _readImages(imageFile, baseline.book.bookId, pages);
+    check();
     final zip=await BoundedEpubZip.open(source);
     final digest=fileDigestSync(source.path);
     await _validate(baseline,zip,digest);
@@ -282,8 +341,11 @@ class IncrementalReviewEpub {
                 manifest.children.add(_el('item',{'id':itemId,'href':'images/$name','media-type':png?'image/png':'image/jpeg'}));
                 opfChanged=true;
               }
-              article.children.add(_el('p',{'class':'no-indent review-image'},[_el('img',{'src':(chapterId.isEmpty?'images/':'../images/')+name,'alt':'评论图片'})]));
+              article.children.add(_el('p',{'class':'no-indent review-image'},[_el('img',{
+                'src':(chapterId.isEmpty?'images/':'../images/')+name,'alt':'评论图片',
+                ReviewPhotoBinding.digestKey:digest})]));
             }
+            ReviewPhotoBinding.bind(article);
             consumedImages.add(key);
             return article;
           }

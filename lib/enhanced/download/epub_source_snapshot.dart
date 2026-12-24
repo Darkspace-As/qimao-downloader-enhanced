@@ -29,9 +29,37 @@ class EpubSnapshotReader {
   Future<EpubReviewRecovery> readReviews() async {
     final file = File(_sourcePath);
     if (await file.length() > EpubReviewRecovery.maxFileBytes) throw StateError('原 EPUB 超过补评读取上限');
-    final selected = book;
-    return FileEpub.verified(file, _digest, (data) => EpubReviewRecovery.readData(data, selected), background: true);
+    return FileEpub.verified(file, _digest, _readVerified, background: true);
   }
+
+  EpubReviewRecovery _readVerified(FileEpub data) {
+    final positions = {for (final (i, c) in book.catalog.indexed) c.id: i};
+    return EpubReviewRecovery.readData(data, book, onChapter: (id, body) {
+      final index = positions[id]!;
+      final legacy = _legacy;
+      String original;
+      if (legacy != null) {
+        original = legacy[id] ?? '';
+      } else {
+        // The normal LF case needs no extra snapshot I/O. readRange checks
+        // the actual stored bytes again when opening the selected range.
+        final expected = _hashes[index];
+        if (EpubSourceSnapshot._digest(utf8.encode(body)) == expected) return;
+        final file = File(p.join(_root!.path, 'chapter-$index.txt'));
+        if (FileSystemEntity.typeSync(file.path, followLinks: false) != FileSystemEntityType.file ||
+            file.lengthSync() > EpubSourceSnapshot.maxChapterBytes) {
+          throw StateError('章节快照缺失或超限');
+        }
+        final bytes = file.readAsBytesSync();
+        if (EpubSourceSnapshot._digest(bytes) != expected) throw StateError('章节快照校验失败');
+        original = utf8.decode(bytes);
+      }
+      if (original.replaceAll('\r\n', '\n').replaceAll('\r', '\n') != body) {
+        throw StateError('原 EPUB 与快照正文不一致，无法安全合并');
+      }
+    });
+  }
+
   Future<EpubSourceSnapshot> readRange(int first,int last) async {
     if (first<1 || last<first || last>book.catalog.length) throw RangeError('Invalid chapter range');
     final catalog = book.catalog.sublist(first-1,last);

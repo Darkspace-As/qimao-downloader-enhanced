@@ -168,27 +168,12 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
     final selected=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['epub'],withData:false);
     return selected?.files.single.path;
   }
-  Future<Map<String,List<List<int>>>> _pickImages() async {
-    if(!await _confirm('添加本地评论图片？','可选：JSON 文件，version=1，images 为数组；每项包含完整 Review JSON（review）和 base64 编码的 PNG/JPEG（data）。再次导入相同图片会自动去重，冲突时保留原图。取消即仅合并文字。'))return const {};
+  Future<File?> _pickImages() async {
+    if(!await _confirm('添加本地评论图片？','可选：JSON 文件，version=1，images 为数组；每项包含完整 Review JSON（review）和 base64 编码的 PNG/JPEG（data）。再次导入相同图片会自动去重，冲突时保留原图。取消即仅合并文字。'))return null;
     final selected=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json'],withData:false);
     final path=selected?.files.single.path;
-    if(path==null)return const {};
-    final file=File(path);
-    if(await file.length()>28*1024*1024)throw StateError('图片资料超过28MiB');
-    final value=jsonDecode(await file.readAsString()) as Map<String,dynamic>;
-    if(value['version']!=1||value['images'] is! List)throw StateError('图片资料格式不正确');
-    final result=<String,List<List<int>>>{};
-    var size=0;
-    for(final raw in value['images'] as List){
-      final item=raw as Map;
-      final row=Review.fromJson(Map<String,dynamic>.from(item['review'] as Map));
-      if(row.bookId!=_id())throw StateError('图片书籍身份不一致');
-      final bytes=base64Decode(item['data'] as String);
-      size+=bytes.length;
-      if(size>IncrementalReviewEpub.maxAddedImageBytes||bytes.length>5*1024*1024)throw StateError('图片资料超限');
-      result.putIfAbsent(IncrementalReviewEpub.imageIdentity(row),()=>[]).add(bytes);
-    }
-    return result;
+    if(path==null)return null;
+    return File(path);
   }
   Future<void> _incremental(LongReviewStore s) async {
     final book=_id();
@@ -223,7 +208,7 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
       pending=commit;
       final report=await ref.read(downloadProvider.notifier).runIncrementalTask(reader.book,reader.options,(status)=>
         IncrementalReviewEpub.merge(s,reader,File(path),File(target),beforeCommit:commit.prepare,
-          onProgress:(v){status(v);_progress(v);},cancelled:()=>_cancelMerge,imageAttachments:images));
+          onProgress:(v){status(v);_progress(v);},cancelled:()=>_cancelMerge,imageFile:images));
       await commit.finish();
       pending=null;
       _sourcePath=target;

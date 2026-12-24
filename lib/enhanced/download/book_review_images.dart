@@ -1,4 +1,3 @@
-import 'dart:convert';
 import '../epub3_exporter.dart';
 import '../reviews/review.dart';
 
@@ -53,13 +52,15 @@ class BookReviewImages {
             !RegExp(r'^[A-Za-z0-9+/]+={0,2}$').hasMatch(encoded)) {
           throw const FormatException('图片仅接受有界 PNG/JPEG Base64 字节');
         }
-        final bytes = base64Decode(encoded);
+        final image = EpubIllustration.fromBase64(encoded,
+            alt: matches.single.type == ReviewType.book ? '书评图片' : '段评图片');
+        final bytes = image.bytes;
         if (bytes.length > maxImageBytes || total + bytes.length > maxTotalBytes ||
             !supportedBytes(bytes)) {
           throw const FormatException('图片格式或容量无效');
         }
         total += bytes.length;
-        decoded.add(EpubIllustration(bytes: bytes, alt: matches.single.type == ReviewType.book ? '书评图片' : '段评图片'));
+        decoded.add(image);
       }
       result[matches.single] = List.unmodifiable(decoded);
     }

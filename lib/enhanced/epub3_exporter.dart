@@ -38,6 +38,11 @@ class EpubIllustration {
 
   EpubIllustration.stored(EpubImageRef ref, {this.alt = '', this.width, this.height})
       : _bytes = null, storage = ref;
+  // The decoder owns its fresh typed buffer. External callers supplying
+  // mutable bytes still go through the copying constructor.
+  EpubIllustration.fromBase64(String encoded, {this.alt = ''})
+      : _bytes = base64Decode(encoded).asUnmodifiableView(),
+        storage = null, width = null, height = null;
   EpubIllustration._shared(this._bytes, this.storage, this.alt, this.width, this.height);
 
   /// Repeated references can share immutable pixels but have different labels.
@@ -383,7 +388,7 @@ a { text-decoration: none; }
           _element('dc:rights', {}, [XmlText(book.copyright!)]),
         _element('meta', {'property': 'dcterms:modified'}, [XmlText(timestamp)]),
       ]);
-    addText('EPUB/package.opf', '${_declaration}<package xmlns="http://www.idpf.org/2007/opf" '
+    addText('EPUB/package.opf', '$_declaration<package xmlns="http://www.idpf.org/2007/opf" '
         'version="3.0" unique-identifier="book-id">$metadata'
         '<manifest>$manifest</manifest><spine>$spine</spine></package>');
     // Use the supplied publication time for every ZIP entry as well as OPF.
@@ -483,7 +488,7 @@ body { font-family: sans-serif; color: #292929; background: #ffffff; font-size: 
     final lang = defaultEntityMapping.encodeAttributeValueWithQuotes(
       book.language, XmlAttributeType.DOUBLE_QUOTE,
     );
-    return StringBuffer('${_declaration}<html xmlns="${_xhtml}" xmlns:epub="${_epub}" '
+    return StringBuffer('$_declaration<html xmlns="$_xhtml" xmlns:epub="$_epub" '
         'lang=$lang xml:lang=$lang><head><title>${defaultEntityMapping.encodeText(title)}</title>'
         '<link rel="stylesheet" type="text/css" href="$css"/></head><body>');
   }

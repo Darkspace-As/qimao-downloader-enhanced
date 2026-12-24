@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
+import '../download/review_photo_binding.dart';
 import 'package:xml/xml.dart';
 import '../epub3_exporter.dart';
 import '../epub_zip.dart';
@@ -96,7 +98,7 @@ class ReviewEpubExporter {
       // Reserve the original ordinal and image budget before grouping by chapter.
       // An interleaved supplement must never displace an earlier review's image.
       final batches = <int, List<int>>{};
-      final photos = <int, List<(String, String)>>{};
+      final photos = <int, List<(String, String, String)>>{};
       for (final (i, review) in selected.indexed) {
         final number = i + 1;
         final chapter = review.type == ReviewType.book ? -1 : chapterIndices[review.chapterId] ?? -1;
@@ -114,7 +116,8 @@ class ReviewEpubExporter {
           imageBytes += image.byteLength;
           final name = 'review-$number-${++imageNumber}.$extension';
           addAsset(name, extension == 'png' ? 'image/png' : 'image/jpeg', bytes, ref: ref);
-          (photos[number] ??= []).add((name, image.alt.isEmpty ? '评论图片' : image.alt));
+          (photos[number] ??= []).add((name, image.alt.isEmpty ? '评论图片' : image.alt,
+              ref?.digest ?? sha256.convert(bytes).toString()));
         }
       }
 
@@ -173,11 +176,13 @@ class ReviewEpubExporter {
             if (review.time != null)
               _el('p', {}, [XmlText('时间：${review.time}')]),
           ]);
-          for (final (name, alt) in photos[number] ?? const <(String, String)>[]) {
+          for (final (name, alt, digest) in photos[number] ?? const <(String, String, String)>[]) {
             note.children.add(_el('p', {'class': 'no-indent review-image'}, [
-              _el('img', {'src': '$imagePrefix$name', 'alt': alt}),
+              _el('img', {'src': '$imagePrefix$name', 'alt': alt,
+                if (downloadMarker != null) ReviewPhotoBinding.digestKey: digest}),
             ]));
           }
+          if (downloadMarker != null && photos.containsKey(number)) ReviewPhotoBinding.bind(note);
           if (review.type == ReviewType.book) {
             bookNotes.add(note);
             continue;

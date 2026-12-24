@@ -23,9 +23,12 @@ EpubIllustration picture(int seed) {
   final random = Random(seed);
   const w = 140, h = 124;
   List<int> u32(int x) => (ByteData(4)..setUint32(0, x)).buffer.asUint8List();
-  final out = BytesBuilder()..add([137, 80, 78, 71, 13, 10, 26, 10]);
+  final out = BytesBuilder(copy: false)..add([137, 80, 78, 71, 13, 10, 26, 10]);
   void chunk(String key, List<int> bytes) {
-    final content = Uint8List.fromList([...ascii.encode(key), ...bytes]);
+    // Do not expand a compressed PNG into a list of machine words.
+    final content = Uint8List(bytes.length + 4)
+      ..setRange(0, 4, ascii.encode(key))
+      ..setRange(4, bytes.length + 4, bytes);
     out
       ..add(u32(bytes.length))
       ..add(content)

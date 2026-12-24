@@ -407,8 +407,11 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
         continue;
       }
       for (var i = 0; i < first.length; i++) {
-        final a = first[i].bytes, b = entry.value[i].bytes;
-        if (a.length != b.length || !identical(a, b) && sha256.convert(a) != sha256.convert(b)) {
+        final a = first[i], b = entry.value[i];
+        // Stored slices are revalidated by the writer before publication.
+        String digest(EpubIllustration image) =>
+            image.storage?.digest ?? sha256.convert(image.bytes).toString();
+        if (a.byteLength != b.byteLength || !identical(a, b) && digest(a) != digest(b)) {
           photoConflict = true;
           break;
         }

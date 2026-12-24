@@ -17,19 +17,33 @@ Future<EpubRender> stagePhotos(
   void Function() onCreated,
 ) async {
   final candidates = <EpubIllustration, EpubIllustration?>{};
+  // A batch of small distinct thumbnails can be as large as a few photos.
+  // Keep tiny batches in memory to avoid a disk transaction per icon.
+  final small = <EpubIllustration>{};
+  var smallBytes = 0;
   var total = 0;
   for (final group in input.images.values) {
     for (final image in group) {
       final size = image.byteLength;
       if (image.storage != null ||
-          size < FilePhoto.threshold ||
           size > BookReviewImages.maxImageBytes ||
           candidates.containsKey(image) ||
           !BookReviewImages.supportedBytes(image.bytes)) {
         continue;
       }
+      if (size < FilePhoto.threshold) {
+        if (small.length < 10000 && small.add(image)) smallBytes += size;
+        continue;
+      }
       if (total + size > 50 * 1024 * 1024) continue;
       total += size;
+      candidates[image] = null;
+    }
+  }
+  if (smallBytes >= 1024 * 1024) {
+    for (final image in small) {
+      if (total + image.byteLength > 50 * 1024 * 1024) continue;
+      total += image.byteLength;
       candidates[image] = null;
     }
   }

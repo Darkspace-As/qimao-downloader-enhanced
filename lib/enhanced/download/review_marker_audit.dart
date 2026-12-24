@@ -41,7 +41,10 @@ class ReviewMarkerAudit {
     var visible = count;
     if (source != null) {
       final reported = int.tryParse(source[2]!);
-      if (reported == null || reported < 1 || source[3] != '$count') {
+      if (reported == null ||
+          reported < 1 ||
+          (source[1] == null && reported < count) ||
+          source[3] != '$count') {
         throw StateError('段评脚注来源或写入数量不符');
       }
       if (source[1] == null) visible = reported;

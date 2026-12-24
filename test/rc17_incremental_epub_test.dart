@@ -15,6 +15,7 @@ import 'package:swiftcat_downloader/enhanced/download/review_epub_audit.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
+import '../tool/benchmark_illustrated_supplement.dart' show picture;
 
 void main(){
   test('RC17 retains original review pictures, chapter illustrations and old comment nodes',() async {
@@ -168,6 +169,48 @@ void main(){
     expect(conflict.added,0);
     expect(conflict.verified['rc17BookImages'],1);
     expect(EpubReviewRecovery.read(await mismatch.readAsBytes(),book).media.reviews.values.single.single.bytes,png);
+
+    // The file path crosses isolates. Its Base64 field spans input chunks.
+    final local = File('${dir.path}/input.json');
+    final other = picture(611).bytes;
+    final fromFile = File('${dir.path}/file.epub');
+    await local.writeAsString(jsonEncode({'version': 1, 'images': [
+      for (final bytes in [png, other]) {'review': row.toJson(), 'data': base64Encode(bytes)},
+    ]}));
+    final status = <String>[];
+    final viaFile = await IncrementalReviewEpub.merge(store, reader, source, fromFile,
+        imageFile: local, onProgress: status.add);
+    expect(status, contains('正在读取并核验本地评论配图'));
+    expect(viaFile.verified['rc17BookImages'], 2);
+    final raw = await fromFile.readAsBytes();
+    final saved = EpubReviewRecovery.read(raw, book).media.reviews.values.single;
+    expect(saved.map((e) => e.bytes), [png, other]);
+    // Each image, path, manifest and CRC remains valid after swapping.
+    final swapped = Archive();
+    for (final entry in ZipDecoder().decodeBytes(raw).files) {
+      if (entry.name != 'EPUB/reviews.xhtml') {
+        swapped.add(entry);
+        continue;
+      }
+      final first = sha256.convert(png).toString(), second = sha256.convert(other).toString();
+      final xml = utf8.decode(entry.content);
+      final changed = xml.replaceAll(first, 'temporary').replaceAll(second, first)
+          .replaceAll('temporary', second);
+      expect(changed, isNot(xml));
+      swapped.add(ArchiveFile.string(entry.name, changed));
+    }
+    final altered = encodeEpubZip(swapped);
+    expect(ReviewEpubAudit.inspect(altered).warnings, contains('评论图片归属或顺序不一致'));
+    expect(() => EpubReviewRecovery.read(altered, book), throwsStateError);
+    final broken = await File('${dir.path}/swapped.epub').writeAsBytes(altered);
+    final rejected = File('${dir.path}/rejected.epub');
+    await store.deleteBook(book.bookId);
+    await expectLater(IncrementalReviewEpub.merge(store, reader, broken, rejected), throwsStateError);
+    await local.writeAsString('{"version":1,"images":[{"data":"secret-invalid!"}]}');
+    await expectLater(IncrementalReviewEpub.merge(store, reader, source, rejected, imageFile: local),
+        throwsA(isA<StateError>().having((e) => e.message, 'safe error', '图片资料格式不正确')));
+    expect(await rejected.exists(), isFalse);
+    expect(await fromFile.readAsBytes(), raw);
   });
 
   const requested=int.fromEnvironment('RC17_ROWS',defaultValue:20);

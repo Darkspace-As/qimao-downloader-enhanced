@@ -5,6 +5,7 @@ import 'package:xml/xml.dart';
 
 import '../download/book_review_images.dart';
 import '../download/review_epub_audit.dart';
+import '../download/review_photo_binding.dart';
 import '../download/review_marker_audit.dart';
 import 'bounded_epub_zip.dart';
 import 'review.dart';
@@ -17,7 +18,8 @@ class IncrementalReviewAudit {
   int get total => bookTexts + ratings + paragraphs + legacy;
   final _markers = ReviewMarkerAudit();
   final _references = <String>{};
-  final _verified = <String>{};
+  final _expectedHashes = <String, String>{};
+  final _actualHashes = <String, String>{};
   final _photo = RegExp(
     r'^EPUB/images/(?:review-(\d+)-(\d+)|rc18-([a-f0-9]{64}))\.(png|jpg)$',
   );
@@ -73,6 +75,9 @@ class IncrementalReviewAudit {
     for (final article
         in doc.findAllElements('article').where((e) => _has(e, 'review'))) {
       final raw = article.getAttribute('data-maofan-review');
+      if (!ReviewPhotoBinding.matches(article)) {
+        throw StateError('评论图片归属或顺序不一致');
+      }
       if (raw == null) {
         legacy++;
         continue;
@@ -142,6 +147,11 @@ class IncrementalReviewAudit {
           throw StateError('成品评论配图归属或顺序不一致');
         }
         _references.add(path);
+        final digest = img.getAttribute(ReviewPhotoBinding.digestKey);
+        if (digest != null &&
+            _expectedHashes.putIfAbsent(path, () => digest) != digest) {
+          throw StateError('同一图片存在不同摘要');
+        }
         if (chapterId == null) {
           bookImages++;
         } else {
@@ -208,13 +218,14 @@ class IncrementalReviewAudit {
       } else if (photo != null) {
         final bytes = await zip.bytes(e, limit: BookReviewImages.maxImageBytes);
         final png = photo[4] == 'png';
+        final hash = sha256.convert(bytes).toString();
         if (!BookReviewImages.supportedBytes(bytes) ||
             png != (bytes.first == 137) ||
             types[name] != (png ? 'image/png' : 'image/jpeg') ||
-            photo[3] != null && sha256.convert(bytes).toString() != photo[3]) {
+            photo[3] != null && hash != photo[3]) {
           throw StateError('成品配图清单、类型或摘要不一致');
         }
-        _verified.add(name);
+        _actualHashes[name] = hash;
       } else if (chapterIds.containsKey(name) ||
           name == 'EPUB/reviews.xhtml' ||
           expectedXml.containsKey(name)) {
@@ -240,8 +251,11 @@ class IncrementalReviewAudit {
       }
     }
     if (_markers.missing.isNotEmpty) throw StateError('成品脚注缺少气泡图片');
-    if (!_verified.containsAll(_references) ||
-        legacy == 0 && !_references.containsAll(_verified)) {
+    if (_expectedHashes.entries.any((e) => _actualHashes[e.key] != e.value)) {
+      throw StateError('评论图片内容与收录记录不一致');
+    }
+    if (!_references.every(_actualHashes.containsKey) ||
+        legacy == 0 && !_references.containsAll(_actualHashes.keys)) {
       throw StateError('成品评论图片缺失或无法确定归属');
     }
   }

@@ -7,6 +7,32 @@ import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 
 void main() {
+  test('recovery compares visible body to the snapshot except for line separators', () async {
+    final dir = await Directory.systemTemp.createTemp('epub-source-body-');
+    EpubSourceSnapshot.configureDirectory(dir.path);
+    addTearDown(() => dir.delete(recursive: true));
+    final book = Book(bookId:'1', title:'书', author:'作者', intro:'', tags:'', imgUrl:'', wordsNum:4,
+        catalog:[BookChapter(id:'a', title:'一', sort:1)]);
+    const options = DownloadEpubOptions(bookReviews:false,paragraphReviews:false);
+    const chapters = {'a':' 开头\r\n中间\r结尾\n'};
+    final exported = buildDownloadEpub(book, chapters, options: options);
+    final path = await File('${dir.path}/book.epub').writeAsBytes(exported.bytes);
+    await EpubSourceSnapshot.save(exported.bytes, EpubSourceSnapshot(book,chapters,options,null));
+    final reader = await EpubSourceSnapshot.open(path.path);
+    expect((await reader.readReviews()).supportsLosslessMerge, isTrue);
+    expect((await reader.readRange(1,1)).chapters, chapters);
+    final root = '${dir.path}/epub-source-v1/${reader.epubDigest}.parts';
+    final file = File('$root/manifest.json');
+    final data = jsonDecode(await file.readAsString()) as Map;
+    final changed = utf8.encode('开头\n中间\n结尾\n');
+    await File('$root/chapter-0.txt').writeAsBytes(changed);
+    data['hashes'] = [sha256.convert(changed).toString()];
+    await file.writeAsString(jsonEncode(data));
+    final reopened = await EpubSourceSnapshot.open(path.path);
+    await expectLater(reopened.readReviews(), throwsStateError);
+    expect(await path.readAsBytes(), exported.bytes);
+  });
+
   test('startup cleanup removes only abandoned staging and keeps committed files', () async {
     final dir = await Directory.systemTemp.createTemp('snapshot-staging-test-');
     EpubSourceSnapshot.configureDirectory(dir.path);

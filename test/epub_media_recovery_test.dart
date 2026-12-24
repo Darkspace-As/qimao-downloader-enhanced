@@ -133,6 +133,50 @@ DownloadEpubResult _interrupted(EpubWriter writer, ReviewPhotos photos) {
 
 void main() {
   test(
+    'small photos stage together when their distinct total exceeds 1 MiB',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('small-photos-');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/photos.tmp');
+      final groups = {
+        for (var i = 0; i < 10; i++)
+          row('fanqie', 'row-$i'): [
+            for (var j = 0; j < 10; j++)
+              EpubIllustration(bytes: [...a.bytes, ...Uint8List(11000), i, j]),
+          ],
+      };
+      final job = EpubRender(groups, _background);
+      final prepared = await stagePhotos(job, file, () {});
+      final saved = prepared.images.values.expand((list) => list);
+      expect(saved.length, 100);
+      expect(saved.map((e) => e.storage), everyElement(isA<FilePhoto>()));
+      expect(saved.last.bytes, groups.values.last.last.bytes);
+      expect(await file.length(), saved.first.byteLength * 100);
+    },
+  );
+
+  for (final source in ['qimao-response', 'fanqie']) {
+    test('$source refuses a different valid PNG at the original path', () {
+      final base = initial(source);
+      final altered = Archive();
+      var changed = 0;
+      for (final entry in ZipDecoder().decodeBytes(base.bytes).files) {
+        if (entry.name.startsWith('EPUB/images/review-') && changed == 0) {
+          altered.add(ArchiveFile.bytes(entry.name, cover));
+          changed++;
+        } else {
+          altered.add(entry);
+        }
+      }
+      expect(changed, 1);
+      expect(
+        () => EpubReviewRecovery.read(encodeEpubZip(altered), book),
+        throwsStateError,
+      );
+    });
+  }
+
+  test(
     'new photos stage once, verify every slice and never overwrite an existing file',
     () async {
       final root = await Directory.systemTemp.createTemp('photo-stage-');
