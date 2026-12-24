@@ -190,14 +190,15 @@ typedef DownloadContextReviewSource = Future<DownloadReviewData> Function(
 
 class DownloadEpubResult {
   const DownloadEpubResult(this.bytes, this.warnings, this.bookReviewCount, this.paragraphReviewCount,
-    {this.paragraphChapterCount, this.bookTextCount, this.bookRatingOnlyCount, this.bookImageCount});
+    {this.paragraphChapterCount, this.bookTextCount, this.bookRatingOnlyCount, this.bookImageCount, this.paragraphImageCount});
   final Uint8List bytes;
   final List<String> warnings;
   final int bookReviewCount, paragraphReviewCount;
   /// Null for legacy/other export paths without subtype evidence.
-  final int? bookTextCount, bookRatingOnlyCount, bookImageCount;
+  final int? bookTextCount, bookRatingOnlyCount, bookImageCount, paragraphImageCount;
   Map<String, Object?> get bookWriteMetrics => {
     'writtenBook': bookReviewCount,
+    if (paragraphImageCount != null) 'writtenParagraphImages': paragraphImageCount,
     if (bookImageCount != null) 'writtenBookImages': bookImageCount,
     if (bookTextCount != null) 'writtenBookText': bookTextCount,
     if (bookRatingOnlyCount != null) 'writtenBookRatings': bookRatingOnlyCount,
@@ -207,7 +208,7 @@ class DownloadEpubResult {
   DownloadEpubResult withWarnings(Iterable<String> values) => DownloadEpubResult(
     bytes, List.unmodifiable(values), bookReviewCount, paragraphReviewCount,
     paragraphChapterCount: paragraphChapterCount, bookTextCount: bookTextCount,
-    bookRatingOnlyCount: bookRatingOnlyCount, bookImageCount: bookImageCount);
+    bookRatingOnlyCount: bookRatingOnlyCount, bookImageCount: bookImageCount, paragraphImageCount: paragraphImageCount);
   /// Chapters with at least one actually written, linked paragraph review.
   /// Not a measure of source completeness.
   final int? paragraphChapterCount;
@@ -277,7 +278,7 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
     final seen = {...identities};
     final rows = ReviewExporter.select(reviews.reviews.where((r) => r.type == ReviewType.paragraph),
       bookId: book.bookId, sort: options.sort).where((row) => seen.add(EpubReviewRecovery.identity(row)));
-    final paragraphs = <String, List<String>>{};
+    final paragraphs = <String, ReviewAnchorIndex>{};
     final counts = <(String, int), int>{};
     for (final r in [...preservedReviews.where((r) => r.type == ReviewType.paragraph),
         ...rows.where((r) => r.type == ReviewType.paragraph && isNew(r))]) {
@@ -287,8 +288,8 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
         warnings.add('有段评缺少有效章节，未收录');
         continue;
       }
-      final text = paragraphs.putIfAbsent(id, () => chapters[id]!
-        .replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n'));
+      final text = paragraphs.putIfAbsent(id, () => ReviewAnchorIndex(chapters[id]!
+        .replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n')));
       final match = r.anchor?.locate(text);
       if (match == null || match.index == null) {
         if (!preserved) selected.add(r); // exporter reports unresolved notes instead of guessing a position
@@ -362,13 +363,20 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
   }
   final expectedImages = options.commentImages
     ? expectedBookRows.fold<int>(0, (n, row) => n + (reviews.images[row]?.length ?? 0)) : 0;
+  final expectedNoteImages = options.commentImages
+    ? selected.where((r) => r.type == ReviewType.paragraph)
+        .fold<int>(0, (n, row) => n + (reviews.images[row]?.length ?? 0)) : 0;
+  if (audit.paragraphImageRows != expectedNoteImages) {
+    warnings.add('实际写入段评图片 ${audit.paragraphImageRows}/$expectedNoteImages 张');
+  }
   if (audit.bookImageRows != expectedImages) {
     warnings.add('实际写入书评图片 ${audit.bookImageRows}/$expectedImages 张');
   }
   if (!options.allowWithoutReviews && warnings.isNotEmpty) throw StateError(warnings.join('；'));
   return DownloadEpubResult(result.bytes, List.unmodifiable(warnings), audit.bookRows, audit.paragraphRows,
     paragraphChapterCount: audit.paragraphChapterCount, bookTextCount: audit.bookTextRows,
-    bookRatingOnlyCount: audit.bookRatingRows, bookImageCount: audit.bookImageRows);
+    bookRatingOnlyCount: audit.bookRatingRows, bookImageCount: audit.bookImageRows,
+    paragraphImageCount: audit.paragraphImageRows);
 }
 
 /// Shared metadata for the EPUB and the visual preview.

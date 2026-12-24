@@ -228,7 +228,7 @@ class IncrementalReviewEpub {
               return id;
             }
             final ps=paragraphs??const <XmlElement>[];
-            final texts=ps.map(_plain).toList();
+            final texts=ReviewAnchorIndex(ps.map(_plain));
             final elements={for(final e in doc.descendants.whereType<XmlElement>())
               if(e.getAttribute('id')!=null)e.getAttribute('id')!:e};
             final touched=<XmlElement,XmlElement>{};

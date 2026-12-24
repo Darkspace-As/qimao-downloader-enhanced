@@ -27,6 +27,7 @@ class ReaderReviewIndex {
     if (bookId.trim().isEmpty) {
       throw ArgumentError.value(bookId, 'bookId', 'Must not be blank');
     }
+    final indexes = <String, ReviewAnchorIndex>{};
     final groups = <String, Map<int, List<Review>>>{};
     final book = <Review>[];
     final chapter = <String, List<Review>>{};
@@ -56,7 +57,7 @@ class ReaderReviewIndex {
         unlocated.add(ReaderUnlocatedReview(review, '未提供段落锚点'));
         continue;
       }
-      final match = anchor.locate(paragraphs);
+      final match = anchor.locate(indexes.putIfAbsent(chapterId, () => ReviewAnchorIndex(paragraphs)));
       final i = match.index;
       if ((match.status == AnchorStatus.exact ||
               match.status == AnchorStatus.moved) &&

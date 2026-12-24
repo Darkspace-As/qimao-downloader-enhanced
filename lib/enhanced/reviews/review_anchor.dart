@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
@@ -55,31 +56,39 @@ class ReviewAnchor {
   Map<String, dynamic> toJson() => {'index': index, 'text': text, 'hash': hash,
     'previousText': previousText, 'nextText': nextText};
 
-  AnchorMatch locate(List<String> paragraphs) {
-    final target = normalize(text);
-    // 空白段落没有足够的文本身份，不以位置猜测。
-    if (target.isEmpty) return AnchorMatch(AnchorStatus.unmatched, []);
-    final normalized = paragraphs.map(normalize).toList();
-    final candidates = <int>[];
-    for (var i = 0; i < normalized.length; i++) {
-      if (normalized[i] == target && digest(paragraphs[i]) == hash) candidates.add(i);
+  AnchorMatch locate(List<String> paragraphs) =>
+      (paragraphs is ReviewAnchorIndex ? paragraphs : ReviewAnchorIndex(paragraphs))._resolve(this);
+}
+
+/// Build once per chapter. Full normalized text equality implies equal digests
+/// because ReviewAnchor computes (and on import verifies) its own digest.
+class ReviewAnchorIndex extends UnmodifiableListView<String> {
+  ReviewAnchorIndex(Iterable<String> paragraphs)
+      : super(paragraphs.toList(growable: false)) {
+    _lines = map(ReviewAnchor.normalize).toList(growable: false);
+    for (var i = 0; i < _lines.length; i++) {
+      if (_lines[i].isNotEmpty) (_positions[_lines[i]] ??= []).add(i);
     }
-    if (candidates.isEmpty) return AnchorMatch(AnchorStatus.unmatched, []);
+  }
+  late final List<String> _lines;
+  final _positions = <String, List<int>>{};
+
+  AnchorMatch _resolve(ReviewAnchor anchor) {
+    final candidates = _positions[ReviewAnchor.normalize(anchor.text)];
+    if (candidates == null) return AnchorMatch(AnchorStatus.unmatched, []);
     var resolved = candidates;
     if (candidates.length > 1) {
-      final before = previousText == null ? null : normalize(previousText!);
-      final after = nextText == null ? null : normalize(nextText!);
-      final hasBefore = before != null && before.isNotEmpty;
-      final hasAfter = after != null && after.isNotEmpty;
-      if (hasBefore || hasAfter) {
+      final before = ReviewAnchor.normalize(anchor.previousText ?? '');
+      final after = ReviewAnchor.normalize(anchor.nextText ?? '');
+      if (before.isNotEmpty || after.isNotEmpty) {
         resolved = candidates.where((i) =>
-          (!hasBefore || (i > 0 && normalized[i - 1] == before)) &&
-          (!hasAfter || (i + 1 < normalized.length && normalized[i + 1] == after))).toList();
+          (before.isEmpty || (i > 0 && _lines[i - 1] == before)) &&
+          (after.isEmpty || (i + 1 < _lines.length && _lines[i + 1] == after))).take(2).toList();
       }
       if (resolved.length != 1) return AnchorMatch(AnchorStatus.ambiguous, candidates);
     }
     final found = resolved.single;
-    return AnchorMatch(found == index ? AnchorStatus.exact : AnchorStatus.moved,
+    return AnchorMatch(found == anchor.index ? AnchorStatus.exact : AnchorStatus.moved,
       candidates, index: found);
   }
 }

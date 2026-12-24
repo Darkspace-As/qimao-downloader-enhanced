@@ -83,7 +83,7 @@ class ReviewEpubExporter {
       final chapterDocuments = <int, XmlDocument>{};
       final sections = <int, XmlElement>{};
       final paragraphs = <int, List<XmlElement>>{};
-      final paragraphTexts = <int, List<String>>{};
+      final paragraphTexts = <int, ReviewAnchorIndex>{};
       final appendices = <int, XmlElement>{};
       final bookNotes = <XmlNode>[];
       // 使用章节下标 + 已定位段落 ID，不使用可能重复的外部 review.id。
@@ -156,7 +156,7 @@ class ReviewEpubExporter {
           final ps = section.childElements.where((e) =>
               e.name.local == 'p' && e.getAttribute('class') == null).toList();
           paragraphs[chapterIndex] = ps;
-          paragraphTexts[chapterIndex] = ps.map((p) => p.innerText).toList();
+          paragraphTexts[chapterIndex] = ReviewAnchorIndex(ps.map((p) => p.innerText));
           section.setAttribute('id', 'review-chapter-${chapterIndex + 1}');
           for (var p = 0; p < ps.length; p++) {
             ps[p].setAttribute('id', 'review-paragraph-${p + 1}');

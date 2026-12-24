@@ -109,7 +109,7 @@ class FanqieNovelBundle {
     final merged = <(ReviewType, String?, String), Review>{
       for (final row in existing) (row.type, row.chapterId, row.id!): row,
     };
-    final paragraphs = <String, List<String>>{};
+    final indexes = <String, ReviewAnchorIndex>{};
     for (final row in incoming) {
       final rid = row.id;
       if (row.source != 'fanqie' || row.bookId != id || rid == null ||
@@ -129,8 +129,8 @@ class FanqieNovelBundle {
             (sourceAnchor.nextText?.length ?? 0) > 20000) {
           throw const FormatException('段评缺少当前范围内的章节或完整原文锚点');
         }
-        final body = paragraphs.putIfAbsent(chapterId, () => chapters[chapterId]!
-            .replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n'));
+        final body = indexes.putIfAbsent(chapterId, () => ReviewAnchorIndex(chapters[chapterId]!
+            .replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n')));
         final match = sourceAnchor.locate(body);
         if (match.index == null) throw const FormatException('段评原文不匹配或重复，拒绝猜测位置');
         anchor = ReviewAnchor.capture(body, match.index!);

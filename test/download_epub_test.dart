@@ -60,6 +60,31 @@ void main() {
     expect(audit.bookTextRows, 0);
     expect(audit.bookRatingRows, 1);
     expect(audit.bookUnclassifiedRows, 1);
+    expect(audit.warnings, isNotEmpty);
+    expect(() => EpubReviewRecovery.read(ZipEncoder().encode(modified), sample()), throwsStateError);
+  });
+
+  test('reciprocal links alone cannot authenticate a changed note or a moved reference', () {
+    final built = buildDownloadEpub(sample(), chapters, options: const DownloadEpubOptions(), reviews: data);
+    for (final change in [('原创测试段评', '错误内容'), ('原创段落一', '错误段落'), ('data-maofan-review="', 'data-maofan-review="!')]) {
+      final modified = Archive();
+      for (final file in ZipDecoder().decodeBytes(built.bytes).files) {
+        if (file.name == 'EPUB/text/chapter-1.xhtml') {
+          final chapter = utf8.decode(file.content);
+          expect(chapter, contains(change.$1));
+          modified.addFile(ArchiveFile.string(file.name, chapter.replaceFirst(change.$1, change.$2)));
+        } else {
+          modified.addFile(file);
+        }
+      }
+      final audit = ReviewEpubAudit.inspectArchive(modified);
+      expect(audit.paragraphRows, 0);
+      expect(audit.paragraphChapterCount, 0);
+      expect(audit.warnings, isNotEmpty);
+      if (change.$1.startsWith('原创')) {
+        expect(() => EpubReviewRecovery.read(ZipEncoder().encode(modified), sample()), throwsStateError);
+      }
+    }
   });
 
 
@@ -308,6 +333,13 @@ void main() {
       expect(result.warnings, isEmpty);
       final zip = ZipDecoder().decodeBytes(result.bytes, verify: true);
       expect(result.bookImageCount, 1);
+      expect(result.paragraphImageCount, 1);
+      expect(result.withWarnings([]).bookWriteMetrics['writtenParagraphImages'], 1);
+      final damaged = Archive();
+      for (final file in zip.files) {
+        if (file.name != 'EPUB/images/review-2-1.png') damaged.addFile(file);
+      }
+      expect(ReviewEpubAudit.inspectArchive(damaged).warnings, isNotEmpty);
       expect(result.bookWriteMetrics['writtenBookImages'], 1);
       expect(zip.findFile('EPUB/images/review-1-1.png')!.content, image.bytes);
       expect(zip.findFile('EPUB/images/review-2-1.png')!.content, image.bytes);

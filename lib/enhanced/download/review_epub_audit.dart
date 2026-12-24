@@ -8,11 +8,11 @@ import 'book_review_images.dart';
 class ReviewEpubAudit {
   const ReviewEpubAudit(this.bookRows, this.paragraphRows, this.warnings, {
     this.paragraphChapterCount = 0, this.bookTextRows = 0, this.bookRatingRows = 0,
-    this.bookImageRows = 0,
+    this.bookImageRows = 0, this.paragraphImageRows = 0,
   });
   final int bookRows, paragraphRows, paragraphChapterCount;
   /// Verified from both the embedded identity and the visible XHTML.
-  final int bookTextRows, bookRatingRows, bookImageRows;
+  final int bookTextRows, bookRatingRows, bookImageRows, paragraphImageRows;
   int get bookUnclassifiedRows => bookRows - bookTextRows - bookRatingRows;
   final List<String> warnings;
   static ReviewEpubAudit inspect(List<int> bytes) =>
@@ -20,14 +20,13 @@ class ReviewEpubAudit {
 
   /// Legacy articles without recovery metadata remain countable, but their
   /// subtype is unknown. Never infer a text review from a nickname or rating.
-  static Review? _bookRecord(XmlElement article) {
+  static Review? _record(XmlElement article) {
     final encoded = article.getAttribute('data-maofan-review');
     if (encoded == null || encoded.length > 1024 * 1024) return null;
     try {
       final raw = jsonDecode(utf8.decode(base64Decode(encoded)));
       if (raw is! Map<String, dynamic>) return null;
-      final row = Review.fromJson(raw);
-      return row.type == ReviewType.book ? row : null;
+      return Review.fromJson(raw);
     } catch (_) {
       return null;
     }
@@ -38,9 +37,9 @@ class ReviewEpubAudit {
 
   /// Reuse an already verified archive rather than decoding a second copy.
   static ReviewEpubAudit inspectArchive(Archive archive) {
-    final warnings = <String>[];
+    final warnings = <String>{};
     var books = 0, paragraphs = 0, paragraphChapters = 0;
-    var bookTexts = 0, bookRatings = 0, bookImages = 0;
+    var bookTexts = 0, bookRatings = 0, bookImages = 0, noteImages = 0;
     final resources = {for (final file in archive.files) file.name: file};
     // Ordinary and incremental exports share the same local manifest rules.
     // Incremental image names also encode their content digest.
@@ -74,6 +73,38 @@ class ReviewEpubAudit {
     }
     bool css(XmlElement e, String name) => (e.getAttribute('class') ?? '').split(' ').contains(name);
     bool review(XmlElement e) => e.name.local == 'article' && css(e, 'review');
+    bool matches(XmlElement article, Review row) {
+      final plain = article.childElements.where((e) =>
+          e.name.local == 'p' && e.getAttribute('class') == null).map((e) => _lineEndings(e.innerText)).toList();
+      final expected = [
+        if (row.body != null) _lineEndings(row.body!),
+        if (!row.isRatingOnly && row.rating != null) '评分：${row.rating}',
+        if (row.time != null) _lineEndings('时间：${row.time}'),
+      ];
+      if (expected.length != plain.length) return false;
+      for (var i = 0; i < expected.length; i++) {
+        if (plain[i] != expected[i]) return false;
+      }
+      final labels = article.childElements.where((e) =>
+          e.name.local == 'p' && e.getAttribute('class') == 'no-indent');
+      return row.isRatingOnly
+          ? labels.length == 1 && labels.single.innerText == '仅评分 · ${row.evaluationLabel}（无文字正文）'
+          : row.body?.trim().isNotEmpty == true && labels.isEmpty;
+    }
+
+    int images(XmlElement article, {required bool note}) {
+      var count = 0;
+      for (final image in article.descendants.whereType<XmlElement>().where((e) => e.name.local == 'img')) {
+        final src = image.getAttribute('src') ?? '';
+        if (note ? src.startsWith('../') && validImage(src.substring(3)) : validImage(src)) {
+          count++;
+        } else {
+          warnings.add(note ? '段评图片缺失或资源格式无效' : '书评图片缺失或资源格式无效');
+        }
+      }
+      return count;
+    }
+
     for (final file in archive.files) {
       if (file.name != 'EPUB/reviews.xhtml' && !RegExp(r'^EPUB/text/chapter-\d+\.xhtml$').hasMatch(file.name)) continue;
       final doc = XmlDocument.parse(utf8.decode(file.content));
@@ -82,31 +113,28 @@ class ReviewEpubAudit {
         for (final article in elements.where((e) => review(e) &&
             !e.descendants.whereType<XmlElement>().any((v) => css(v, 'unlocated')))) {
           books++;
-          for (final image in article.descendants.whereType<XmlElement>().where((e) => e.name.local == 'img')) {
-            final src = image.getAttribute('src');
-            if (!validImage(src)) {
-              warnings.add('书评图片缺失或资源格式无效');
-            } else {
-              bookImages++;
-            }
-          }
-          final row = _bookRecord(article);
-          if (row == null) continue;
-          // A review body must be a visible direct paragraph, not only
-          // encoded metadata or the header, nickname, score, image or date.
-          final content = article.childElements.where((e) => e.name.local == 'p');
-          if (row.isRatingOnly) {
-            final label = '仅评分 · ${row.evaluationLabel}（无文字正文）';
-            if (content.any((e) => css(e, 'no-indent') && e.innerText == label)) bookRatings++;
-          } else if (row.body?.trim().isNotEmpty == true &&
-              content.any((e) => e.getAttribute('class') == null &&
-                _lineEndings(e.innerText) == _lineEndings(row.body!))) {
+          bookImages += images(article, note: false);
+          if (article.getAttribute('data-maofan-review') == null) continue;
+          final row = _record(article);
+          if (row == null || row.type != ReviewType.book || !matches(article, row)) {
+            warnings.add('书评内容与恢复记录不一致');
+          } else if (row.isRatingOnly) {
+            bookRatings++;
+          } else {
             bookTexts++;
           }
         }
         continue;
       }
       final before = paragraphs;
+      // Exclude the generated reference (including its count and icon) when
+      // resolving the original text. Legacy notes have no embedded anchor.
+      final section = elements.where((e) => e.name.local == 'section' && css(e, 'chapter')).firstOrNull;
+      late final body = section?.childElements.where((e) =>
+          e.name.local == 'p' && e.getAttribute('class') == null).toList() ?? <XmlElement>[];
+      late final index = ReviewAnchorIndex(body.map((p) => p.children
+          .where((n) => n is! XmlElement || !css(n, 'review-reference'))
+          .map((n) => n is XmlText ? n.value : n is XmlElement ? n.innerText : '').join()));
       final ids = <String, XmlElement>{};
       final ambiguous = <String>{};
       final linked = <XmlElement>{};
@@ -135,7 +163,24 @@ class ReviewEpubAudit {
           continue;
         }
         linked.add(ref);
-        paragraphs += foot.childElements.where(review).length;
+        final articles = foot.childElements.where(review);
+        if (articles.isEmpty) warnings.add('段评脚注缺少评论');
+        for (final article in articles) {
+          if (article.getAttribute('data-maofan-review') != null) {
+            final row = _record(article);
+            if (row == null || row.type != ReviewType.paragraph || row.anchor == null || !matches(article, row)) {
+              warnings.add('段评内容与恢复记录不一致');
+              continue;
+            }
+            final position = row.anchor!.locate(index).index;
+            if (position == null || !identical(body[position], parent)) {
+              warnings.add('段评气泡与原文定位不一致');
+              continue;
+            }
+          }
+          noteImages += images(article, note: true);
+          paragraphs++;
+        }
       }
       for (final ref in elements.where((e) => css(e, 'review-reference'))) {
         if (!linked.contains(ref)) {
@@ -144,8 +189,8 @@ class ReviewEpubAudit {
       }
       if (paragraphs > before) paragraphChapters++;
     }
-    return ReviewEpubAudit(books, paragraphs, List.unmodifiable(warnings.toSet()),
+    return ReviewEpubAudit(books, paragraphs, List.unmodifiable(warnings),
       paragraphChapterCount: paragraphChapters, bookTextRows: bookTexts, bookRatingRows: bookRatings,
-      bookImageRows: bookImages);
+      bookImageRows: bookImages, paragraphImageRows: noteImages);
   }
 }
