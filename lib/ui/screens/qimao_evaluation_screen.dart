@@ -113,6 +113,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
     if (window.total != null) evaluation = evaluation.withTotal(window.total!);
     final result = QimaoBookReviews(evaluation, window.rows,
       nextId: online && reason == null && !targetMet ? parsed.nextId : null,
+      received: online ? (parsed.received ?? 0) + (more ? previous!.received ?? 0 : 0) : null,
       target: online ? limit : null, pagesRead: pages, skippedRows: skipped,
       warning: reason, cursorInvalid: parsed.cursorInvalid,
       sourceExhausted: online && !targetMet && parsed.sourceExhausted && reason == null,
@@ -244,7 +245,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
             BookReviewSummary(textCount: observed.reviews.where((r) => !r.isRatingOnly).length,
               ratingCount: observed.reviews.where((r) => r.isRatingOnly).length,
               reportedTotal: observed.evaluation.commentCount,
-              target: observed.target, pages: observed.pagesRead, rejected: observed.skippedRows,
+              received: observed.received, target: observed.target, pages: observed.pagesRead, rejected: observed.skippedRows,
               knownLikes: observed.reviews.where((r) => r.likes != null).length,
               knownTimes: observed.reviews.where((r) => r.time != null).length,
               status: observed.warning ?? (observed.sourceExhausted ? '来源明确结束' :

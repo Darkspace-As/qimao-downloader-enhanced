@@ -212,6 +212,7 @@ void main() {
     expect(bundle.reviewMetrics['bookReceived'], 1);
     expect(bundle.reviewMetrics['bookCollected'], 1);
     expect(bundle.reviewMetrics['bookCompletion'], 'source_error');
+    expect(bundle.reviewMetrics['bookStopReason'], contains('失败'));
     expect(statuses, contains('正在获取书评 1/2'));
     expect(bundle.bookReviewsComplete, isFalse);
     expect(bundle.sourceWarnings.join(), contains('失败'));

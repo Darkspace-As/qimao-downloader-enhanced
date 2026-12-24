@@ -149,10 +149,10 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     final settings = await DownloadSettings.load();
     if (!mounted) return;
     final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('独立书评测试'),
-      content: Text('只读取本书最多 ${settings.bookReviewLimit} 条评价，最多 10 页；不下载正文、不保存评论。仅访问你有权读取的数据。'),
+      title: const Text('预览书评'),
+      content: Text('最多接受 ${settings.bookReviewLimit} 条评价，文字与仅评分共用上限。最多请求 10 页，不下载正文或保存评论。仅访问你有权读取的数据。'),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('测试'))],
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('预览'))],
     ));
     if (confirmed != true || !mounted) return;
     final report = await service.previewBookReviews(book.bookId, settings.bookReviewLimit);
@@ -160,9 +160,9 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (context) =>
       BookReviewPreviewScreen(title: book.title, source: '番茄', status: report.statusLabel,
         rows: report.rows.map(Review.fromJson).toList(growable: false),
-        target: report.requested, pages: report.pages,
+        received: report.received, target: report.requested, pages: report.pages,
         rejected: report.rejected, duplicates: report.duplicates, reportedTotal: report.reportedTotal)));
-    if (mounted) setState(() => _status = '书评测试：${report.rows.length} 条 · ${report.statusLabel}');
+    if (mounted) setState(() => _status = '书评预览已接受 ${report.rows.length} 条 · ${report.statusLabel}');
   }
 
   Future<void> _downloadOnline(bool epub, {bool attachReviews = false}) async {
@@ -300,7 +300,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
         key:const ValueKey('fanqie-batch-box'),decoration:const InputDecoration(contentPadding:EdgeInsets.symmetric(horizontal:16,vertical:16),prefixIcon:Icon(Icons.playlist_add),suffixIcon:Icon(Icons.chevron_right),prefixIconConstraints:BoxConstraints(minWidth:48,minHeight:56),suffixIconConstraints:BoxConstraints(minWidth:48,minHeight:56)),child:Text('批量导入',style:Theme.of(context).textTheme.bodyLarge)))),
       if (_busy || _status.isNotEmpty) const SizedBox(height: 12),
       if (_busy) const LinearProgressIndicator(),
-      if (_status.isNotEmpty) Text(_status),
+      if (_status.isNotEmpty) Semantics(liveRegion: true, child: Text(_status)),
     ]);
     final hasDetail = _onlineBook != null || _onlineResults.isNotEmpty;
     const empty=Card(child:Padding(padding:EdgeInsets.all(24),child:Center(child:Text('请输入小说ID以获取信息'))));
@@ -316,7 +316,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
           const Text('正文与书评下载需要连接自有服务。'),
         ],
         if (_service != null) OutlinedButton.icon(onPressed: _busy ? null : () => _run(_previewBookReviews),
-          icon: const Icon(Icons.chat_bubble_outline), label: const Text('独立书评测试')),
+          icon: const Icon(Icons.chat_bubble_outline), label: const Text('预览书评')),
         FilledButton(onPressed: _busy ? null : () => _run(() => _downloadOnline(true)), child: const Text('下载并导出 EPUB')),
         if (_service != null) TextButton.icon(onPressed: _busy ? null : () => _run(() => _downloadOnline(true, attachReviews: true)),
           icon: const Icon(Icons.add_comment_outlined), label: const Text('附加已授权评论资料')),
@@ -327,7 +327,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       ],
     ])));
     return LayoutBuilder(builder: (context, constraints) {
-      if (constraints.maxWidth >= 720) {
+      if (constraints.maxWidth >= 720 && MediaQuery.textScalerOf(context).scale(14) <= 21) {
         return Padding(padding: const EdgeInsets.all(24), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: SingleChildScrollView(child: header)), const SizedBox(width: 20),
           Expanded(flex: 2, child: hasDetail ? SingleChildScrollView(child: detail) : empty),

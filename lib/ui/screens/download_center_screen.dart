@@ -516,7 +516,16 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         if(record['reviewTaskBudget'] is int) Text('采集模式：${record['reviewTaskBudget']==0?'单轮（上限见实际请求统计）':'连续 ${record['reviewTaskBudget']} 次总额度'}'),
         if (!pendingCommit)
         if (record['metrics'] case final Map values) ...[
-          Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
+          if (values['bookReceived'] is int && values['bookCollected'] is int && !pendingContinuous)
+            Text('本轮响应 ${values['bookReceived']} 条 · 接受 ${values['bookCollected']} 条书评'),
+          if (values['bookReportedTotal'] is int) Text('来源报告 ${values['bookReportedTotal']} 条评价'),
+          if (values['bookCompletion'] == 'target') const Text('达到本次上限，未核实全量'),
+          if (values['bookCompletion'] == 'source_end') const Text('来源明确结束'),
+          if (values['bookStopReason'] case final String reason)
+            Text('书评部分收录 · $reason'),
+          if (values['bookCompletion'] == 'source') const Text('已达到来源报告数量或读到末页'),
+          if (values['writtenBook'] is int || values['writtenParagraph'] is int)
+            Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
           if (values['writtenBookImages'] is int) Text('实写书评图片：${values['writtenBookImages']} 张'),
           if (values['writtenBookText'] is int && values['writtenBookRatings'] is int)
             Text('文字书评 ${values['writtenBookText']} · 纯评分 ${values['writtenBookRatings']}'
@@ -674,7 +683,9 @@ class _TaskMetrics extends StatelessWidget {
     if (metrics['bodyPhase'] == 'transfer')
       row('文件传输', metrics['receivedBytes'] is num ? '${((metrics['receivedBytes'] as num) / 1048576).toStringAsFixed(2)} MiB' : '等待数据', ratio('receivedBytes', 'totalBytes')),
     if (metrics['bookEnabled'] == true)
-      row('书评采集（上限）', '${value('bookCollected')} / ${value('bookTarget')} 条', ratio('bookCollected', 'bookTarget')),
+      row('已接受书评 / 本次上限', '${value('bookCollected')} / ${value('bookTarget')} 条', ratio('bookCollected', 'bookTarget')),
+    if (metrics['bookReceived'] is int)
+      row('本轮响应条目', '${value('bookReceived')} 条（含缓存重放）'),
     if (metrics['paragraphEnabled'] == true) ...[
       row('段评气泡核验', '${value('checkedChapters')} / ${value('totalChapters')} 章', ratio('checkedChapters', 'totalChapters')),
       row('已采集段评', '${value('paragraphCollected')} 条'),

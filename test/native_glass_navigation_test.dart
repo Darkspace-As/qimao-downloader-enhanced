@@ -4,6 +4,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/ui/widgets/native_glass_navigation.dart';
 
 void main() {
+  testWidgets('supported iOS keeps accessible Flutter navigation at high contrast or large text', (tester) async {
+    const channel = MethodChannel('maofan/glass');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var probes = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async { probes++; return true; });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    for (final highContrast in [false, true]) {
+      await tester.pumpWidget(MaterialApp(home: MediaQuery(
+        data: MediaQueryData(size: const Size(390, 844), highContrast: highContrast,
+          textScaler: TextScaler.linear(highContrast ? 1 : 2)),
+        child: NativeGlassNavigation(selectedIndex: 0, onSelected: (_) {},
+          fallback: const Text('可访问导航')))));
+      await tester.pumpAndSettle();
+      expect(find.text('可访问导航'), findsOneWidget);
+      expect(find.byType(UiKitView), findsNothing);
+    }
+    expect(probes, greaterThan(0));
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+
   testWidgets('missing or unsupported native capability retains working Flutter navigation', (tester) async {
     const channel = MethodChannel('maofan/glass');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

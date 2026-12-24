@@ -402,6 +402,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
       body: SafeArea(child: Row(children: [
         if (wide) ...[
           NavigationRail(
+            scrollable: true,
             selectedIndex: _page,
             onDestinationSelected: _select,
             labelType: NavigationRailLabelType.all,
@@ -421,7 +422,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
       bottomNavigationBar: wide ? null : NativeGlassNavigation(
         selectedIndex: _page, onSelected: _select,
         fallback: Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:ClipRRect(borderRadius:BorderRadius.circular(32),child:BackdropFilter(filter:ImageFilter.blur(sigmaX:18,sigmaY:18),child:NavigationBar(
-        animationDuration:const Duration(milliseconds:380),
+        animationDuration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds:380),
+        labelBehavior: MediaQuery.textScalerOf(context).scale(12) > 18
+            ? NavigationDestinationLabelBehavior.onlyShowSelected : NavigationDestinationLabelBehavior.alwaysShow,
         selectedIndex: _page,
         onDestinationSelected: _select,
         destinations: [

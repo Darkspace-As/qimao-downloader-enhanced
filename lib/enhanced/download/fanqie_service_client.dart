@@ -440,6 +440,7 @@ class FanqieServiceClient {
         warnings: reviewResult.warnings, metrics: {
           'bookReceived': reviewResult.received, 'bookCollected': reviewResult.rows.length,
           'bookTarget': reviewLimit, 'bookCompletion': reviewResult.stopReason,
+          if (!reviewResult.complete) 'bookStopReason': reviewResult.statusLabel,
           'bookReportedTotal': ?reviewResult.reportedTotal,
         });
   }

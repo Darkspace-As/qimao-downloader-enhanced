@@ -20,6 +20,7 @@ class _NativeGlassNavigationState extends State<NativeGlassNavigation> {
   MethodChannel? _viewChannel;
   bool _supported = false;
   bool _failed = false;
+  bool _useNative = false;
 
   @override
   void initState() {
@@ -44,7 +45,7 @@ class _NativeGlassNavigationState extends State<NativeGlassNavigation> {
   };
 
   void _created(int id) {
-    if (!mounted) return;
+    if (!mounted || !_useNative) return;
     _viewChannel?.setMethodCallHandler(null);
     final channel = MethodChannel('maofan/glass-navigation/$id');
     _viewChannel = channel;
@@ -74,13 +75,23 @@ class _NativeGlassNavigationState extends State<NativeGlassNavigation> {
   @override
   void didUpdateWidget(covariant NativeGlassNavigation oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedIndex != widget.selectedIndex) _sync();
+    if (_useNative && oldWidget.selectedIndex != widget.selectedIndex) _sync();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _sync();
+    // A removed platform view cannot receive updates. Detach its channel
+    // while the adaptive bar is visible so returning to it can create a
+    // fresh view without an old MissingPluginException disabling the bridge.
+    _useNative = MediaQuery.textScalerOf(context).scale(12) <= 18 &&
+        !MediaQuery.highContrastOf(context) && MediaQuery.sizeOf(context).width >= 320;
+    if (!_useNative) {
+      _viewChannel?.setMethodCallHandler(null);
+      _viewChannel = null;
+    } else {
+      _sync();
+    }
   }
 
   @override
@@ -93,8 +104,7 @@ class _NativeGlassNavigationState extends State<NativeGlassNavigation> {
   Widget build(BuildContext context) {
     // Large accessibility text uses the existing Flutter adaptive bar rather
     // than compressing four labels into a fixed-height native surface.
-    if (!_supported || _failed ||
-        MediaQuery.textScalerOf(context).scale(12) > 18) {
+    if (!_supported || _failed || !_useNative) {
       return widget.fallback;
     }
     return SafeArea(top: false, left: false, right: false,
