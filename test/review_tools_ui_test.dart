@@ -7,8 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/ui/screens/review_tools_body.dart';
-import 'package:swiftcat_downloader/ui/screens/review_tools_screen_native.dart';
-import 'package:swiftcat_downloader/ui/screens/review_tools_screen_stub.dart' as web;
+import 'legacy/review_tools_screen_native.dart';
+import 'legacy/review_tools_screen_stub.dart' as web;
 
 void main() {
   test('body adapter preserves CRLF empty paragraphs and chapter IDs', () {

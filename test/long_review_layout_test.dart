@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:swiftcat_downloader/ui/screens/long_review_archive_screen.dart';
+import 'legacy/long_review_archive_screen.dart';
 
 void main() {
   testWidgets(

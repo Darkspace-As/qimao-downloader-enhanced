@@ -189,9 +189,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
           child: Text('共 ${reviews.length} 条本地评论\n'
             '书评 ${counts[ReviewType.book]} · 章评 ${counts[ReviewType.chapter]} · 段评 ${counts[ReviewType.paragraph]}\n'
             '未定位 ${index.unlocated.length} 条（保留记录，不猜测位置）')),
-        const Padding(padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-          child: Text('仅导入有权使用的评论 JSON，bookId 必须与当前书籍完全一致，最多 5 MB / 10000 条。')),
-        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'import'), child: const Text('导入 / 替换评论 JSON')),
         SimpleDialogOption(onPressed: () => Navigator.pop(context, 'json'), child: const Text('导出评论 JSON')),
         SimpleDialogOption(onPressed: () => Navigator.pop(context, 'md'), child: const Text('导出评论 Markdown')),
         if (reviews.isNotEmpty)
@@ -200,17 +197,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ],
     ));
     if (!mounted || action == null) return;
-    if (action == 'import') {
-      final bytes = await _pick(['json'], libraryReviewLimit);
-      if (!mounted || bytes == null) return;
-      if (reviews.isNotEmpty && !await _confirm('替换评论？',
-          '新文件验证通过后将替换本书原有 ${reviews.length} 条评论，不影响正文或其他书籍。', '替换')) {
-        return;
-      }
-      if (!mounted) return;
-      final count = await _store!.replaceReviews(book.id, utf8.decode(bytes));
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已保存 $count 条评论')));
-    } else if (action == 'clear') {
+    if (action == 'clear') {
       if (await _confirm('清空评论？', '仅删除本书已保存的评论，不删除正文。', '清空') && mounted) {
         await _store!.clearReviews(book.id);
       }
@@ -432,7 +419,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         const SizedBox(height: 12),
         Text('本地书架', style: Theme.of(context).textTheme.headlineSmall),
         Text('共 ${_books.length} 本 · 当前 ${visible.length} 本'),
-        const Text('导入自有或获授权的正文 JSON，最多 10 MB、5000 章；阅读时自动加载该书已导入的本地评论。'),
+        const Text('导入自有或获授权的正文 JSON，最多 10 MB、5000 章；阅读时自动加载该书已有的本地评论。'),
         const SizedBox(height: 16),
         if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (_store == null && !_busy)

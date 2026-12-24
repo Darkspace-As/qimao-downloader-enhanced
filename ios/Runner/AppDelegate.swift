@@ -91,6 +91,7 @@ private final class MaoFanBookExport: NSObject, UIDocumentPickerDelegate, UIAdap
       #if compiler(>=6.2)
       if #available(iOS 26.0, *), let registrar = self.registrar(forPlugin: "MaoFanGlassNavigation") {
         registrar.register(MaoFanGlassFactory(messenger: registrar.messenger()), withId: "maofan/glass-navigation")
+        registrar.register(MaoFanBookBarFactory(messenger: registrar.messenger()), withId: "maofan/book-bar")
         glassSupported = true
       }
       #endif
@@ -404,5 +405,65 @@ private final class MaoFanGlassNavigation: NSObject, FlutterPlatformView {
     apply(nil)
     channel.invokeMethod("selected", arguments: selected)
   }
+}
+#endif
+
+
+#if compiler(>=6.2)
+@available(iOS 26.0, *)
+private final class MaoFanBookBarFactory: NSObject, FlutterPlatformViewFactory {
+  private let messenger: FlutterBinaryMessenger
+  init(messenger: FlutterBinaryMessenger) { self.messenger = messenger; super.init() }
+  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
+    FlutterStandardMessageCodec.sharedInstance()
+  }
+  func create(withFrame frame: CGRect, viewIdentifier id: Int64, arguments args: Any?) -> FlutterPlatformView {
+    MaoFanBookBar(frame: frame, id: id, params: args as? [String: Any] ?? [:], messenger: messenger)
+  }
+}
+
+// UIKit owns the navigation, menu presentation, contrast and toolbar material.
+@available(iOS 26.0, *)
+private final class MaoFanBookBar: NSObject, FlutterPlatformView {
+  private let bar: UIView
+  init(frame: CGRect, id: Int64, params: [String: Any], messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "maofan/book-bar/\(id)", binaryMessenger: messenger)
+    func action(_ name: String, _ title: String, _ symbol: String? = nil) -> UIAction {
+      UIAction(title: title, image: symbol.flatMap { UIImage(systemName: $0) }) { _ in
+        channel.invokeMethod("action", arguments: name)
+      }
+    }
+    if params["top"] as? Bool == true {
+      let nav = UINavigationBar(frame: frame)
+      let item = UINavigationItem(title: params["title"] as? String ?? "书籍详情")
+      let back = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), primaryAction: action("back",""))
+      back.accessibilityLabel = "返回"
+      item.leftBarButtonItem = back
+      let menu = UIMenu(children: [
+        action("catalog","完整目录","list.bullet"),
+        action("reviews","浏览书评","text.bubble"),
+        action("txt","下载 TXT","doc.text"),
+        action("tasks","任务管理","tray.full")
+      ])
+      item.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: menu)
+      item.rightBarButtonItem?.accessibilityLabel = "更多"
+      nav.items = [item]
+      bar = nav
+    } else {
+      let toolbar = UIToolbar(frame: frame)
+      let main = UIBarButtonItem(primaryAction: action("epub","整本 EPUB"))
+      main.style = .prominent
+      toolbar.items = [main, .flexibleSpace(), UIBarButtonItem(primaryAction: action("bookReviews","下载书评")),
+        .flexibleSpace(), UIBarButtonItem(primaryAction: action("notes","下载段评"))]
+      bar = toolbar
+    }
+    super.init()
+    bar.overrideUserInterfaceStyle = params["dark"] as? Bool == true ? .dark : .light
+    if let rgb = (params["accent"] as? NSNumber)?.uint32Value {
+      bar.tintColor = UIColor(red: CGFloat((rgb >> 16) & 255)/255, green: CGFloat((rgb >> 8) & 255)/255,
+        blue: CGFloat(rgb & 255)/255, alpha: 1)
+    }
+  }
+  func view() -> UIView { bar }
 }
 #endif

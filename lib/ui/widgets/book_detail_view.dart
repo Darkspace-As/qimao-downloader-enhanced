@@ -16,11 +16,10 @@ import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/download_paths.dart';
 import '../../enhanced/download/chapter_selection.dart';
 import 'download_epub_dialog.dart';
-import 'review_task_budget_dialog.dart';
-import 'book_review_summary.dart';
-import '../screens/qimao_evaluation_screen.dart';
+import 'reader_book_detail.dart';
+import 'search_result_view.dart';
+import '../../providers/reader_tasks.dart';
 import '../../models/book.dart';
-import '../../enhanced/reviews/review.dart';
 import '../../providers/book_provider.dart';
 
 final bool isAndroid = !kIsWeb && Platform.isAndroid;
@@ -170,25 +169,6 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     final selection = await _chooseTask(book);
     if (!mounted || selection == null) return;
     book = selection;
-    if (!kIsWeb && _selectedFormat==DownloadFormat.epub && _epubOptions.authorizedOnlineReviews && _epubOptions.paragraphReviews) {
-      final hasImages = _epubOptions.commentImages && _epubOptions.bookReviews &&
-        (ref.read(qimaoReviewSessionsProvider)[book.bookId]?.reviewImages.isNotEmpty ?? false);
-      int? budget;
-      if (hasImages) {
-        if (!mounted) return;
-        budget = await showDialog<int>(context: context, builder: (ctx) => AlertDialog(
-        title: const Text('书评图片使用单轮导出'),
-        content: const Text('已导入书评图片。连续模式尚不保存图片，请使用单轮模式保留图片。'),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, 0), child: const Text('单轮导出'))],
-        ));
-      } else {
-        if (!mounted) return;
-        budget = await chooseReviewTaskBudget(context,initial:_epubOptions.continuousRequests,title:'确认本次下载采集额度');
-      }
-      if(!mounted||budget==null)return;
-      _epubOptions=_epubOptions.withContinuousBudget(budget);
-    }
     String? outputPath;
     final fileName = safeBookFileName(book.title, book.bookId) +
       (book.catalog.length == originalCount ? '' : '-${originalCatalog.indexOf(book.catalog.first) + 1}-${originalCatalog.indexOf(book.catalog.last) + 1}');
@@ -358,135 +338,25 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
       }
     });
 
+    void open(Book book)=>Navigator.of(context).push(MaterialPageRoute<void>(
+      builder:(_)=>ReaderBookDetail(book:book,site:ReaderSite.qimao)));
     ref.listen<BookState>(bookProvider, (previous, next) {
-      if (next.error != null && previous?.error == null) {
-        showDialog(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('获取信息失败'),
-            content: Text('请检查小说ID是否正确\n${next.error}'),
-            actions: [
-              TextButton(
-                child: const Text('确定'),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ],
-          ),
-        );
-      }
+      if (previous?.isLoading==true && next.book!=null && ModalRoute.of(context)?.isCurrent==true)open(next.book!);
     });
-
-    final bookState = ref.watch(bookProvider);
-    final book = bookState.book;
-
-    if (bookState.isLoading) {
-      return Container(
-        constraints: const BoxConstraints(minHeight: 400),
-        child: const Center(child: CircularProgressIndicator()),
-      );
+    final bookState=ref.watch(bookProvider);
+    final book=bookState.book;
+    if(bookState.isLoading)return const Center(child:CircularProgressIndicator());
+    if(bookState.error!=null) {
+      return Card(child:ListTile(title:const Text('未取到完整书籍信息'),subtitle:const Text('请检查网络、书籍编号及来源可用性'),trailing:TextButton(onPressed:(){
+      final id=ref.read(selectedBookIdProvider);
+      if(id!=null)ref.read(bookProvider.notifier).fetchBook(id);
+    },child:const Text('重试'))));
     }
-
-    if (book == null) {
-      return Container(
-        constraints: const BoxConstraints(minHeight: 400),
-        child: const Center(child: Text('请输入小说ID以获取信息')),
-      );
-    }
-
-    return Card(
-      margin: EdgeInsets.zero,
-      elevation: 0,
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (book.imgUrl.isNotEmpty)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Image.network(
-                      book.imgUrl,
-                      width: 88,
-                      height: 124,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                      const Icon(Icons.book, size: 88),
-                    ),
-                  ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        book.title,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      Text(
-                        '作者: ${book.author}',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '标签: ${book.tags}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      Text(
-                        '字数: ${book.wordsNum}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Text('简介', style: Theme.of(context).textTheme.titleMedium),
-            const Divider(),
-            Text(book.intro, style: Theme.of(context).textTheme.bodyMedium),
-            const SizedBox(height: 12),
-            _evaluationCard(book),
-            const SizedBox(height: 24),
-            _buildDownloadControls(book),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _evaluationCard(Book book) {
-    final session = ref.watch(qimaoReviewSessionsProvider)[book.bookId];
-    final fields = {...?ref.watch(qimaoEvaluationCacheProvider)[book.bookId], ...?session?.bookReviews?.evaluation.fields};
-    final reviewStatus = ref.watch(autoReviewStatusProvider)[book.bookId];
-    return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('书籍评价', style: Theme.of(context).textTheme.titleMedium),
-        Text('评分：${fields['评分'] ?? "未知"} · 评价人数：${fields['评价人数'] ?? "未知"}'),
-        if (fields['评价评论数'] != null) Text('评价评论数：${fields['评价评论数']}'),
-        if (reviewStatus != null) Text(reviewStatus),
-        if (session?.bookReviews case final reviews?)
-          BookReviewSummary(
-            textCount: reviews.reviews.where((row) => !row.isRatingOnly).length,
-            ratingCount: reviews.reviews.where((row) => row.isRatingOnly).length,
-            reportedTotal: reviews.evaluation.commentCount,
-            pages: reviews.pagesRead, rejected: reviews.skippedRows,
-            status: reviewStatus ?? '当前会话取得的评价',
-          )
-        else
-          const Text('尚未载入书评'),
-        for (final row in session?.bookReviews?.reviews.take(2) ?? const <Review>[])
-          ListTile(contentPadding: EdgeInsets.zero, dense: true,
-            title: Text(row.nickname ?? '匿名'),
-            subtitle: Text(row.body ?? '', maxLines: 3, overflow: TextOverflow.ellipsis)),
-        OutlinedButton.icon(icon: const Icon(Icons.chat_bubble_outline),
-          label: const Text('书评、段评与评分'),
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-            builder: (_) => QimaoEvaluationScreen(book: book)))),
-      ],
-    )));
+    if(book==null)return Container(constraints:const BoxConstraints(minHeight:400),child:const Center(child:Text('请输入小说ID以获取信息')));
+    return Card(child:Column(children:[
+      ListTile(leading:const Icon(Icons.auto_stories_outlined),title:Text(book.title),subtitle:Text('${book.author} · ${book.catalog.length} 章'),trailing:const Icon(Icons.chevron_right),onTap:()=>open(book)),
+      ExpansionTile(title:const Text('自定义下载'),childrenPadding:const EdgeInsets.all(16),children:[_buildDownloadControls(book)])
+    ]));
   }
 
   Widget _buildDownloadControls(Book book) {
