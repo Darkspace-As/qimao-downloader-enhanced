@@ -9,6 +9,12 @@ import 'epub_title_page.dart';
 export 'epub_title_page.dart';
 export 'epub_configuration.dart';
 
+// A typed copy must not silently wrap invalid integers into a valid header.
+Uint8List? _imageCopy(List<int>? bytes) {
+  if (bytes == null || (bytes is! Uint8List && bytes.any((b) => b < 0 || b > 255))) return null;
+  return Uint8List.fromList(bytes).asUnmodifiableView();
+}
+
 /// Local encoded PNG/JPEG bytes, never URLs, paths or base64 strings.
 /// Dimensions are optional positive pixel dimensions supplied as a pair.
 class EpubIllustration {
@@ -16,7 +22,7 @@ class EpubIllustration {
   final String alt;
   final int? width, height;
   EpubIllustration({required List<int> bytes, this.alt = '',
-    this.width, this.height}) : bytes = Uint8List.fromList(bytes).asUnmodifiableView();
+    this.width, this.height}) : bytes = _imageCopy(bytes) ?? const [];
 }
 
 
@@ -72,7 +78,7 @@ class EpubBook {
   }) : titlePageMetadata = Map.unmodifiable(titlePageMetadata),
        infoFields = Map.unmodifiable(infoFields),
        chapters = List.unmodifiable(chapters),
-       coverBytes = coverBytes == null ? null : List.unmodifiable(coverBytes);
+       coverBytes = _imageCopy(coverBytes);
 }
 
 /// In-memory EPUB 3 exporter. No Flutter, filesystem or network dependency.

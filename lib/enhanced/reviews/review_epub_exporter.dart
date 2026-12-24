@@ -80,44 +80,16 @@ class ReviewEpubExporter {
           'id': 'review-asset-${assets.length}', 'href': 'images/$name', 'media-type': media,
         }));
       }
-      final chapterDocuments = <int, XmlDocument>{};
-      final sections = <int, XmlElement>{};
-      final paragraphs = <int, List<XmlElement>>{};
-      final paragraphTexts = <int, ReviewAnchorIndex>{};
-      final appendices = <int, XmlElement>{};
       final bookNotes = <XmlNode>[];
-      // 使用章节下标 + 已定位段落 ID，不使用可能重复的外部 review.id。
-      final groups = <String, XmlElement>{};
-      final groupReferences = <String, XmlElement>{};
-      final styledChapters = <int>{};
-      final groupSourceCounts = <String, Set<int>>{};
       final chapterIndices = {for (var i = 0; i < book.chapters.length; i++) book.chapters[i].id: i};
-      var serial = 0;
-      for (final review in selected) {
-        final number = ++serial;
-        final noteId = 'review-note-$number';
-        final refId = 'review-ref-$number';
-        final note = _el('article', {'id': noteId, 'class': 'review',
-          if (downloadMarker != null) 'data-maofan-review': base64Encode(utf8.encode(jsonEncode(review.toJson()))),
-        }, [
-          if (review.nickname != null || review.likes != null)
-            _el('p', {'class': 'review-meta no-indent'}, [
-              if (review.nickname != null)
-                _el('span', {'class': 'review-nickname'}, [XmlText('昵称：${review.nickname}')]),
-              if (review.nickname != null && review.likes != null) XmlText('\u00a0\u00a0\u00a0'),
-              if (review.likes != null)
-                _el('span', {'class': 'review-likes'}, [XmlText('点赞：${review.likes}')]),
-            ]),
-          if (review.body != null) _el('p', {}, [XmlText(review.body!)]),
-          if (review.isRatingOnly)
-            _el('p', {'class': 'no-indent'}, [XmlText('仅评分 · ${review.evaluationLabel}（无文字正文）')])
-          else if (review.rating != null)
-            _el('p', {}, [XmlText('评分：${review.rating}')]),
-          if (review.time != null)
-            _el('p', {}, [XmlText('时间：${review.time}')]),
-        ]);
-        final chapterExists = chapterIndices.containsKey(review.chapterId);
-        final imagePrefix = review.type == ReviewType.book || !chapterExists ? 'images/' : '../images/';
+      // Reserve the original ordinal and image budget before grouping by chapter.
+      // An interleaved supplement must never displace an earlier review's image.
+      final batches = <int, List<int>>{};
+      final photos = <int, List<(String, String)>>{};
+      for (final (i, review) in selected.indexed) {
+        final number = i + 1;
+        final chapter = review.type == ReviewType.book ? -1 : chapterIndices[review.chapterId] ?? -1;
+        (batches[chapter] ??= []).add(number);
         var imageNumber = 0;
         for (final image in reviewImages[review] ?? const <EpubIllustration>[]) {
           final bytes = image.bytes;
@@ -130,154 +102,196 @@ class ReviewEpubExporter {
           imageBytes += bytes.length;
           final name = 'review-$number-${++imageNumber}.$extension';
           addAsset(name, extension == 'png' ? 'image/png' : 'image/jpeg', bytes);
-          note.children.add(_el('p', {'class': 'no-indent review-image'}, [
-            _el('img', {'src': '$imagePrefix$name', 'alt': image.alt.isEmpty ? '评论图片' : image.alt}),
-          ]));
+          (photos[number] ??= []).add((name, image.alt.isEmpty ? '评论图片' : image.alt));
         }
-        if (review.type == ReviewType.book) {
-          bookNotes.add(note);
-          continue;
-        }
-        final chapterIndex = chapterIndices[review.chapterId] ?? -1;
-        if (chapterIndex < 0) {
-          note.children.add(_el('p', {'class': 'unlocated'},
-              [XmlText('未定位：章节不存在或缺少章节 ID')]));
-          bookNotes.add(note);
-          warnings.add('评论[$number]未定位到章节，仅收入独立附录。');
-          continue;
-        }
-        if (!chapterDocuments.containsKey(chapterIndex)) {
-          final doc = read('EPUB/text/chapter-${chapterIndex + 1}.xhtml');
-          chapterDocuments[chapterIndex] = doc;
-          final section = doc.descendants.whereType<XmlElement>().firstWhere(
+      }
+
+      final rendered = <String, ArchiveFile>{};
+      var groupSerial = 0;
+      // Only the active chapter needs a mutable XML tree and anchor index.
+      // The -1 bucket holds book reviews and unmatched chapter references.
+      void render(int chapterIndex, List<int> numbers) {
+        final path = 'EPUB/text/chapter-${chapterIndex + 1}.xhtml';
+        final imagePrefix = chapterIndex < 0 ? 'images/' : '../images/';
+        final groups = <String, XmlElement>{};
+        final groupReferences = <String, XmlElement>{};
+        final groupSourceCounts = <String, Set<int>>{};
+        late final XmlDocument doc;
+        late final XmlElement section, appendix;
+        late final List<XmlElement> ps;
+        late final ReviewAnchorIndex anchorIndex;
+        if (chapterIndex >= 0) {
+          doc = read(path);
+          section = doc.descendants.whereType<XmlElement>().firstWhere(
               (e) => e.name.local == 'section' &&
                   e.getAttribute('class') == 'chapter');
-          sections[chapterIndex] = section;
-          final ps = section.childElements.where((e) =>
+          ps = section.childElements.where((e) =>
               e.name.local == 'p' && e.getAttribute('class') == null).toList();
-          paragraphs[chapterIndex] = ps;
-          paragraphTexts[chapterIndex] = ReviewAnchorIndex(ps.map((p) => p.innerText));
+          anchorIndex = ReviewAnchorIndex(ps.map((p) => p.innerText));
           section.setAttribute('id', 'review-chapter-${chapterIndex + 1}');
           for (var p = 0; p < ps.length; p++) {
             ps[p].setAttribute('id', 'review-paragraph-${p + 1}');
           }
-          final appendix = _el('section', {'class': 'chapter-reviews'}, [
+          appendix = _el('section', {'class': 'chapter-reviews'}, [
             _el('h2', {}, [XmlText('本章评论')]),
           ]);
-          appendices[chapterIndex] = appendix;
           section.children.add(appendix);
         }
-        XmlElement? target;
-        if (review.type == ReviewType.chapter) {
-          target = sections[chapterIndex]!.childElements
-              .firstWhere((e) => e.name.local == 'h1');
-        } else {
-          final ps = paragraphs[chapterIndex]!;
-          // 使用核心锚点算法，绝不以旧下标猜测重复文本。
-          final match = review.anchor?.locate(paragraphTexts[chapterIndex]!);
-          final index = match?.index;
-          if ((match?.status == AnchorStatus.exact ||
-                  match?.status == AnchorStatus.moved) &&
-              index != null && index >= 0 && index < ps.length) {
-            target = ps[index];
-          } else {
+
+        for (final number in numbers) {
+          final review = selected[number - 1];
+          final noteId = 'review-note-$number';
+          final refId = 'review-ref-$number';
+          final note = _el('article', {'id': noteId, 'class': 'review',
+            if (downloadMarker != null) 'data-maofan-review': base64Encode(utf8.encode(jsonEncode(review.toJson()))),
+          }, [
+            if (review.nickname != null || review.likes != null)
+              _el('p', {'class': 'review-meta no-indent'}, [
+                if (review.nickname != null)
+                  _el('span', {'class': 'review-nickname'}, [XmlText('昵称：${review.nickname}')]),
+                if (review.nickname != null && review.likes != null) XmlText('\u00a0\u00a0\u00a0'),
+                if (review.likes != null)
+                  _el('span', {'class': 'review-likes'}, [XmlText('点赞：${review.likes}')]),
+              ]),
+            if (review.body != null) _el('p', {}, [XmlText(review.body!)]),
+            if (review.isRatingOnly)
+              _el('p', {'class': 'no-indent'}, [XmlText('仅评分 · ${review.evaluationLabel}（无文字正文）')])
+            else if (review.rating != null)
+              _el('p', {}, [XmlText('评分：${review.rating}')]),
+            if (review.time != null)
+              _el('p', {}, [XmlText('时间：${review.time}')]),
+          ]);
+          for (final (name, alt) in photos[number] ?? const <(String, String)>[]) {
+            note.children.add(_el('p', {'class': 'no-indent review-image'}, [
+              _el('img', {'src': '$imagePrefix$name', 'alt': alt}),
+            ]));
+          }
+          if (review.type == ReviewType.book) {
+            bookNotes.add(note);
+            continue;
+          }
+          if (chapterIndex < 0) {
             note.children.add(_el('p', {'class': 'unlocated'},
-                [XmlText('未定位：段落缺失、变化或存在歧义')]));
-            warnings.add('评论[$number]段落未定位，仅收入章末附录。');
+                [XmlText('未定位：章节不存在或缺少章节 ID')]));
+            bookNotes.add(note);
+            warnings.add('评论[$number]未定位到章节，仅收入独立附录。');
+            continue;
           }
-        }
-        if (mode == ReviewEpubMode.groupedFootnotes &&
-            review.type == ReviewType.paragraph && target != null) {
-          final key = '${chapterIndex + 1}-${target.getAttribute('id')}';
-          var group = groups[key];
-          if (group == null) {
-            final groupId = 'review-group-${groups.length + 1}';
-            final groupRefId = '$groupId-ref';
-            final headingId = '$groupId-heading';
-            final doc = chapterDocuments[chapterIndex]!;
-            if (styledChapters.add(chapterIndex)) {
-              doc.rootElement.setAttribute('xmlns:epub', 'http://www.idpf.org/2007/ops');
-              _first(doc, 'head').children.add(_el('style', {'type': 'text/css'}, [
-                XmlText(downloadMarker == null ? _groupedCss : '$_groupedCss\n$_downloadReviewCss\n.download-review-bubble { height: ${markerScale}em; }\n.download-review-count, .review-reference { color: $markerColor; }'),
-              ]));
-            }
-            final ref = _el('a', {
-              'id': groupRefId, 'href': '#$groupId',
-              'class': 'review-reference', 'epub:type': 'noteref',
-              'role': 'doc-noteref',
-            });
-            target.children.add(ref);
-            groupReferences[key] = ref;
-            group = _el('aside', {
-              'id': groupId, 'class': 'review-footnote',
-              'epub:type': 'footnote', 'role': 'doc-footnote',
-              'aria-labelledby': headingId,
-            }, [
-              _el('h3', {'id': headingId}),
-              _el('a', {'href': '#$groupRefId', 'class': 'review-backlink',
-                'aria-label': '返回本段段评入口'}, [XmlText('返回段评入口')]),
-            ]);
-            groups[key] = group;
-            appendices[chapterIndex]!.children.add(group);
-          }
-          final anchor = review.anchor;
-          if (anchor != null && review.chapterId != null) {
-            final reported = paragraphSourceCounts[(review.chapterId!, anchor.index, anchor.hash)];
-            if (reported != null && reported > 0) {
-              groupSourceCounts.putIfAbsent(key, () => <int>{}).add(reported);
+          XmlElement? target;
+          if (review.type == ReviewType.chapter) {
+            target = section.childElements
+                .firstWhere((e) => e.name.local == 'h1');
+          } else {
+            // 使用核心锚点算法，绝不以旧下标猜测重复文本。
+            final match = review.anchor?.locate(anchorIndex);
+            final index = match?.index;
+            if ((match?.status == AnchorStatus.exact ||
+                    match?.status == AnchorStatus.moved) &&
+                index != null && index >= 0 && index < ps.length) {
+              target = ps[index];
+            } else {
+              note.children.add(_el('p', {'class': 'unlocated'},
+                  [XmlText('未定位：段落缺失、变化或存在歧义')]));
+              warnings.add('评论[$number]段落未定位，仅收入章末附录。');
             }
           }
-          group.children.add(note);
-          continue;
-        }
-        if (mode == ReviewEpubMode.linked && target != null) {
-          target.children.add(_el('a', {'id': refId, 'href': '#$noteId',
-            'class': 'review-reference'}, [XmlText(' [评论 $number]')]));
-          note.children.add(_el('a', {'href': '#$refId',
-            'class': 'review-backlink'}, [XmlText('返回正文')]));
-        }
-        appendices[chapterIndex]!.children.add(note);
-      }
-      for (final entry in groups.entries) {
-        final exported = entry.value.childElements
-            .where((e) => e.name.local == 'article').length;
-        final candidates = groupSourceCounts[entry.key];
-        final sourceCount = candidates?.length == 1 ? candidates!.single : null;
-        final count = preferSourceCount ? sourceCount ?? exported : exported;
-        final ref = groupReferences[entry.key]!;
-        if (downloadMarker == 'bubble') {
-          final name = 'comment-marker-$count.svg';
-          addAsset(name, 'image/svg+xml', utf8.encode(_bubbleSvg(count, color: markerColor)));
-          ref.children.add(_el('img', {'class': 'download-review-bubble',
-            'src': '../images/$name', 'alt': '段评 $count 条'}));
-        } else if (downloadMarker == 'topRight' || downloadMarker == 'bottomRight') {
-          const name = 'comment-marker-empty.svg';
-          addAsset(name, 'image/svg+xml', utf8.encode(_bubbleSvg(0, showCount: false, color: markerColor)));
-          ref.children.add(_el('img', {'class': 'download-review-bubble',
-            'src': '../images/$name', 'alt': '段评'}));
-          ref.children.add(_el(downloadMarker == 'topRight' ? 'sup' : 'sub',
-            {'class': 'download-review-count'}, [XmlText('$count')]));
-        } else if (downloadMarker == 'customImage') {
-          final bytes = customMarkerBytes;
-          if (bytes == null || _imageExtension(bytes) != 'png' || bytes.length > 256 * 1024) {
-            throw ArgumentError('Invalid custom PNG marker');
+          if (mode == ReviewEpubMode.groupedFootnotes &&
+              review.type == ReviewType.paragraph && target != null) {
+            final key = target.getAttribute('id')!;
+            var group = groups[key];
+            if (group == null) {
+              final groupId = 'review-group-${++groupSerial}';
+              final groupRefId = '$groupId-ref';
+              final headingId = '$groupId-heading';
+              if (groups.isEmpty) {
+                doc.rootElement.setAttribute('xmlns:epub', 'http://www.idpf.org/2007/ops');
+                _first(doc, 'head').children.add(_el('style', {'type': 'text/css'}, [
+                  XmlText(downloadMarker == null ? _groupedCss : '$_groupedCss\n$_downloadReviewCss\n.download-review-bubble { height: ${markerScale}em; }\n.download-review-count, .review-reference { color: $markerColor; }'),
+                ]));
+              }
+              final ref = _el('a', {
+                'id': groupRefId, 'href': '#$groupId',
+                'class': 'review-reference', 'epub:type': 'noteref',
+                'role': 'doc-noteref',
+              });
+              target.children.add(ref);
+              groupReferences[key] = ref;
+              group = _el('aside', {
+                'id': groupId, 'class': 'review-footnote',
+                'epub:type': 'footnote', 'role': 'doc-footnote',
+                'aria-labelledby': headingId,
+              }, [
+                _el('h3', {'id': headingId}),
+                _el('a', {'href': '#$groupRefId', 'class': 'review-backlink',
+                  'aria-label': '返回本段段评入口'}, [XmlText('返回段评入口')]),
+              ]);
+              groups[key] = group;
+              appendix.children.add(group);
+            }
+            final anchor = review.anchor;
+            if (anchor != null && review.chapterId != null) {
+              final reported = paragraphSourceCounts[(review.chapterId!, anchor.index, anchor.hash)];
+              if (reported != null && reported > 0) {
+                groupSourceCounts.putIfAbsent(key, () => <int>{}).add(reported);
+              }
+            }
+            group.children.add(note);
+            continue;
           }
-          const name = 'comment-marker-custom.png';
-          addAsset(name, 'image/png', bytes);
-          ref.children.add(_el('img', {'class': 'download-review-bubble',
-            'src': '../images/$name', 'alt': '段评'}));
-          ref.children.add(_el('sup', {'class': 'download-review-count'}, [XmlText('$count')]));
-        } else if (downloadMarker == 'number') {
-          ref.children.add(XmlText(' [$count]'));
-        } else {
-          ref.children.add(XmlText(' [段评 $count]'));
+          if (mode == ReviewEpubMode.linked && target != null) {
+            target.children.add(_el('a', {'id': refId, 'href': '#$noteId',
+              'class': 'review-reference'}, [XmlText(' [评论 $number]')]));
+            note.children.add(_el('a', {'href': '#$refId',
+              'class': 'review-backlink'}, [XmlText('返回正文')]));
+          }
+          appendix.children.add(note);
         }
-        ref.setAttribute('aria-label', '查看本段已收录的 $exported 条段评');
-        final heading = !preferSourceCount ? '本段评论（$exported 条）' : sourceCount == null
-          ? '本段评论（已导出 $exported 条；来源总数未知）'
-          : '本段评论（来源 $sourceCount 条；已导出 $exported 条）';
-        entry.value.childElements.first.children.add(XmlText(heading));
+        for (final entry in groups.entries) {
+          final exported = entry.value.childElements
+              .where((e) => e.name.local == 'article').length;
+          final candidates = groupSourceCounts[entry.key];
+          final sourceCount = candidates?.length == 1 ? candidates!.single : null;
+          final count = preferSourceCount ? sourceCount ?? exported : exported;
+          final ref = groupReferences[entry.key]!;
+          if (downloadMarker == 'bubble') {
+            final name = 'comment-marker-$count.svg';
+            addAsset(name, 'image/svg+xml', utf8.encode(_bubbleSvg(count, color: markerColor)));
+            ref.children.add(_el('img', {'class': 'download-review-bubble',
+              'src': '../images/$name', 'alt': '段评 $count 条'}));
+          } else if (downloadMarker == 'topRight' || downloadMarker == 'bottomRight') {
+            const name = 'comment-marker-empty.svg';
+            addAsset(name, 'image/svg+xml', utf8.encode(_bubbleSvg(0, showCount: false, color: markerColor)));
+            ref.children.add(_el('img', {'class': 'download-review-bubble',
+              'src': '../images/$name', 'alt': '段评'}));
+            ref.children.add(_el(downloadMarker == 'topRight' ? 'sup' : 'sub',
+              {'class': 'download-review-count'}, [XmlText('$count')]));
+          } else if (downloadMarker == 'customImage') {
+            final bytes = customMarkerBytes;
+            if (bytes == null || _imageExtension(bytes) != 'png' || bytes.length > 256 * 1024) {
+              throw ArgumentError('Invalid custom PNG marker');
+            }
+            const name = 'comment-marker-custom.png';
+            addAsset(name, 'image/png', bytes);
+            ref.children.add(_el('img', {'class': 'download-review-bubble',
+              'src': '../images/$name', 'alt': '段评'}));
+            ref.children.add(_el('sup', {'class': 'download-review-count'}, [XmlText('$count')]));
+          } else if (downloadMarker == 'number') {
+            ref.children.add(XmlText(' [$count]'));
+          } else {
+            ref.children.add(XmlText(' [段评 $count]'));
+          }
+          ref.setAttribute('aria-label', '查看本段已收录的 $exported 条段评');
+          final heading = !preferSourceCount ? '本段评论（$exported 条）' : sourceCount == null
+            ? '本段评论（已导出 $exported 条；来源总数未知）'
+            : '本段评论（来源 $sourceCount 条；已导出 $exported 条）';
+          entry.value.childElements.first.children.add(XmlText(heading));
+        }
+        if (chapterIndex >= 0) {
+          replacements.remove(path);
+          rendered[path] = ArchiveFile.string(path, doc.toXmlString());
+        }
       }
+      batches.forEach(render);
       if (bookNotes.isNotEmpty) {
         replacements['EPUB/reviews.xhtml'] = XmlDocument([
           XmlProcessing('xml', 'version="1.0" encoding="UTF-8"'),
@@ -330,7 +344,7 @@ class ReviewEpubExporter {
       for (final file in source.files) {
         if (file.name == 'mimetype') continue;
         final doc = replacements.remove(file.name);
-        output.addFile(doc == null ? file :
+        output.addFile(doc == null ? rendered.remove(file.name) ?? file :
             ArchiveFile.string(file.name, doc.toXmlString()));
       }
       for (final entry in replacements.entries) {
@@ -343,8 +357,8 @@ class ReviewEpubExporter {
         file.lastModTime = exportTime.millisecondsSinceEpoch ~/ 1000;
       }
       return ReviewEpubResult(encodeEpubZip(output), warnings);
-    } catch (error) {
-      warnings.add('评论导出失败，已返回未经修改的正文 EPUB：$error');
+    } catch (_) {
+      warnings.add('评论导出失败，已返回未经修改的正文 EPUB。请检查评论资料和文件容量。');
       return ReviewEpubResult(original, warnings);
     }
   }

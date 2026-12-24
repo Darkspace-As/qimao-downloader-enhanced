@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xml/xml.dart';
+import '../tool/export_download_sample.dart' show fixturePng;
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/review_epub_exporter.dart';
 
@@ -41,6 +42,57 @@ class ThrowingAnchor extends ReviewAnchor {
 void main() {
   const grouped = ReviewEpubMode.groupedFootnotes;
   const epubNamespace = 'http://www.idpf.org/2007/ops';
+
+  test('compact image storage preserves valid bytes and rejects wrapping integers', () {
+    final original = <int>[...fixturePng(9, 12)];
+    final photo = EpubIllustration(bytes: original);
+    original[0] += 256;
+    expect(photo.bytes, fixturePng(9, 12));
+    expect(() => photo.bytes[0] = 0, throwsUnsupportedError);
+    expect(EpubIllustration(bytes: original).bytes, isEmpty);
+    final book = EpubBook(identifier: 'book-a', title: '测试', author: '作者',
+      chapters: makeBook().chapters, coverBytes: original);
+    expect(book.coverBytes, isNull);
+  });
+
+  test('interleaved chapters keep original note numbers, image owners and independent groups', () {
+    final a = paragraph(body: '甲');
+    final b = Review(type: ReviewType.paragraph, bookId: 'book-a',
+      chapterId: 'c2', body: '乙', anchor: ReviewAnchor.capture(['另一章'], 0));
+    final c = Review(type: ReviewType.book, bookId: 'book-a', body: '丙');
+    final d = paragraph(body: '丁');
+    final rows = [a, b, c, d];
+    final output = ReviewEpubExporter().export(makeBook(), mode: grouped, modified: stamp,
+      downloadMarker: 'bubble', reviews: rows, reviewImages: {
+        for (final (i, r) in rows.indexed) r: [
+          EpubIllustration(bytes: fixturePng(10 + i, 8), alt: r.body!),
+        ],
+      });
+    expect(output.warnings, isEmpty);
+    final zip = unzip(output);
+    final first = chapter(zip);
+    final second = document(zip, 'EPUB/text/chapter-2.xhtml');
+    final book = document(zip, 'EPUB/reviews.xhtml');
+    for (final (doc, numbers) in [(first, [1,4]), (second, [2]), (book, [3])]) {
+      final articles = elements(doc, 'article');
+      expect(articles.map((a) => a.getAttribute('id')), [for (final n in numbers) 'review-note-$n']);
+      for (final (i, n) in numbers.indexed) {
+        final image = elements(articles[i], 'img').single;
+        final prefix = doc == book ? '' : '../';
+        final path = 'images/review-$n-1.png';
+        expect(image.getAttribute('src'), '$prefix$path');
+        expect(image.getAttribute('alt'), rows[n-1].body);
+        expect(zip.findFile('EPUB/$path')!.content, fixturePng(9 + n, 8));
+      }
+      if (doc != book) {
+        final note = elements(doc,'aside').single;
+        final ref = elements(doc,'a').singleWhere((n) => n.getAttribute('class') == 'review-reference');
+        expect(ref.getAttribute('href'), '#${note.getAttribute('id')}');
+        expect(elements(note,'a').single.getAttribute('href'), '#${ref.getAttribute('id')}');
+        expect(ref.getAttribute('aria-label'), contains('收录的 ${numbers.length} 条'));
+      }
+    }
+  });
 
   test('grouped: one end reference, duplicate IDs, actual count and safe text', () {
     final result = run(makeBook(), [
@@ -152,6 +204,8 @@ void main() {
       final result = run(book, reviews, grouped);
       expect(result.bytes, original);
       expect(result.warnings.last, contains('已返回未经修改'));
+      expect(result.warnings.join(), isNot(contains('review provider failed')));
+      expect(result.warnings.join(), isNot(contains('anchor failed')));
     }
     final result = run(book, [paragraph()], grouped);
     final header = ByteData.sublistView(result.bytes);
