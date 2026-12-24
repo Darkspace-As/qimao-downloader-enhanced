@@ -7,10 +7,10 @@ import '../widgets/book_review_summary.dart';
 class BookReviewPreviewScreen extends StatefulWidget {
   const BookReviewPreviewScreen({super.key, required this.title, required this.source,
     required this.rows, required this.status, this.target, this.pages,
-    this.rejected, this.duplicates});
+    this.rejected, this.duplicates, this.reportedTotal});
   final String title, source, status;
   final List<Review> rows;
-  final int? target, pages, rejected, duplicates;
+  final int? target, pages, rejected, duplicates, reportedTotal;
 
   @override
   State<BookReviewPreviewScreen> createState() => _BookReviewPreviewScreenState();
@@ -43,7 +43,7 @@ class _BookReviewPreviewScreenState extends State<BookReviewPreviewScreen> {
             Card(child: Padding(padding: const EdgeInsets.all(16),
               child: BookReviewSummary(textCount: written, ratingCount: rows.length - written,
                 status: widget.status, target: widget.target, pages: widget.pages,
-                rejected: widget.rejected, duplicates: widget.duplicates,
+                rejected: widget.rejected, duplicates: widget.duplicates, reportedTotal: widget.reportedTotal,
                 knownLikes: likes, knownTimes: times))),
             const SizedBox(height: 12),
             TextField(onChanged: (value) => setState(() => _query = value.trim().toLowerCase()),

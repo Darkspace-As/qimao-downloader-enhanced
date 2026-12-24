@@ -143,14 +143,26 @@ void main() {
     expect(adapter.requests.length, 3);
   });
 
-  test('normal exhaustion enters folded source and skips vote-only pages to reach sixth text', () async {
+  test('a folded vote fills the sixth slot without requesting a seventh row', () async {
     final adapter = PagesAdapter([normalPage(), votesPage(), textPage()]);
     final client = QimaoReviewClient(transport: Dio()..httpClientAdapter = adapter);
     final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 6,
       (cursor) => client.fetchBook('123', nextId: cursor), interval: Duration.zero);
-    expect(result.reviews.map((r) => r.id), ['1', '2', '3', '4', '5', '6']);
+    expect(result.reviews.map((r) => r.id), ['1', '2', '3', '4', '5', 'v1']);
+    expect(result.reviews.last.isRatingOnly, isTrue);
+    expect(result.sourceExhausted, isFalse);
+    expect(adapter.requests, hasLength(2));
+    expect(warning, isNull);
+  });
+
+  test('a seventh slot follows the folded cursor to the sixth text', () async {
+    final adapter = PagesAdapter([normalPage(), votesPage(), textPage()]);
+    final client = QimaoReviewClient(transport: Dio()..httpClientAdapter = adapter);
+    final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 7,
+      (cursor) => client.fetchBook('123', nextId: cursor), interval: Duration.zero);
+    expect(result.reviews.map((r) => r.id), ['1', '2', '3', '4', '5', '6', 'v1']);
     expect(result.ratingOnlyRows, 1);
-    expect(result.reviews.last.rating, 2);
+    expect(result.reviews[5].rating, 2);
     expect(warning, isNull);
     expect(adapter.requests.map((r) => r.path), [
       'https://api-cmnt.wtzw.com/api/v2/community/book-evaluates',

@@ -294,7 +294,7 @@ class FanqieServiceClient {
     int? reportedTotal;
     var stopReason = limit == 0 ? 'disabled' : 'page_limit';
     for (var page = 0; seen.length < limit && page < 10; page++) {
-      onStatus?.call('正在获取书评 ${texts.length}/$limit');
+      onStatus?.call('正在获取书评 ${seen.length}/$limit');
       try {
         pages++;
         final data = await get('/api/comment', {'book_id': bookId,
@@ -304,7 +304,12 @@ class FanqieServiceClient {
         final inconsistentTotal = response.totalInvalid ||
           (reportedTotal != null && response.reportedTotal != null && reportedTotal != response.reportedTotal);
         reportedTotal ??= response.reportedTotal;
+        var overflow = false;
         for (final row in response.rows) {
+          if (seen.length == limit) {
+            overflow = true;
+            break;
+          }
           final id = row['id'] as String;
           // Mutable likes, nickname and optional timestamp are not identity.
           // Keep the first observation. Compact digests bound replay memory.
@@ -318,10 +323,7 @@ class FanqieServiceClient {
           seen[id] = signature;
           if ((row['body'] as String?)?.trim().isNotEmpty == true) {
             texts.add(row);
-            if (seen.length >= limit) {
-              break;
-            }
-          } else if (ratings.length < limit) {
+          } else {
             ratings.add(row);
           }
         }
@@ -341,7 +343,11 @@ class FanqieServiceClient {
           break;
         }
         if (seen.length >= limit) {
-          stopReason = 'target';
+          // Explicit end is evidence only if no valid row was cut off
+          // and the declared total, when present, has been met.
+          stopReason = response.hasMore == false && !overflow &&
+              (reportedTotal == null || reportedTotal == seen.length)
+              ? 'source_end' : 'target';
           break;
         }
         if (response.hasMore == false) {
@@ -371,7 +377,7 @@ class FanqieServiceClient {
         (stopReason == 'page_limit' || stopReason == 'missing_cursor')) {
       stopReason = 'target';
     }
-    if (rejected > 0 && stopReason == 'target') stopReason = 'invalid_rows';
+    if (rejected > 0 && (stopReason == 'target' || stopReason == 'source_end')) stopReason = 'invalid_rows';
     final report = FanqieBookReviewResult(List.unmodifiable(rows), limit, pages, rejected, stopReason,
       duplicates: duplicates, reportedTotal: reportedTotal);
     if (limit > 0) {

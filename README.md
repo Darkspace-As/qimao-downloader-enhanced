@@ -8,7 +8,7 @@
 正文下载 · 书评与段评 · 精细排版 · 多轮补评 · 本地管理
 
 [![预发行 RC25](https://img.shields.io/badge/Release-v3.0.0--rc.25-408C80?style=flat-square)](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/tag/v3.0.0-rc.25)
-[![项目状态](https://img.shields.io/badge/状态-暂停开发-lightgrey?style=flat-square)](docs/PROJECT_FREEZE.md)
+[![项目状态](https://img.shields.io/badge/状态-v3开发中-408C80?style=flat-square)](docs/CODEX_HANDOFF.md)
 [![Flutter](https://img.shields.io/badge/Flutter-3.38.3-02569B?style=flat-square&logo=flutter)](https://flutter.dev/)
 [![许可](https://img.shields.io/badge/License-SSLA%201.0-lightgrey?style=flat-square)](LICENSE.md)
 
@@ -20,7 +20,7 @@
 
 ## 项目状态
 
-**暂时暂停开发（2026-12-04）。** RC25 为本阶段最后一个预发行候选，不是经过全面真机验收的稳定版。源码、发行包、历史记录及后续计划全部保留；没有计划中的自动升级。
+**v3 开发已恢复。** 详见[开发交接](docs/CODEX_HANDOFF.md)。以下为 2026-12-04 封存记录。 RC25 为本阶段最后一个预发行候选，不是经过全面真机验收的稳定版。源码、发行包、历史记录及后续计划全部保留；没有计划中的自动升级。
 
 | 本阶段交付 | 核验情况 |
 | --- | --- |
