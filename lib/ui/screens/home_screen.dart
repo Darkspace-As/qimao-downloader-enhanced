@@ -2,6 +2,7 @@
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import '../widgets/appearance_controls.dart';
+import '../widgets/native_glass_navigation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -417,7 +418,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
           const StatusBar(),
         ])),
       ])),
-      bottomNavigationBar: wide ? null : Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:ClipRRect(borderRadius:BorderRadius.circular(32),child:BackdropFilter(filter:ImageFilter.blur(sigmaX:18,sigmaY:18),child:NavigationBar(
+      bottomNavigationBar: wide ? null : NativeGlassNavigation(
+        selectedIndex: _page, onSelected: _select,
+        fallback: Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:ClipRRect(borderRadius:BorderRadius.circular(32),child:BackdropFilter(filter:ImageFilter.blur(sigmaX:18,sigmaY:18),child:NavigationBar(
         animationDuration:const Duration(milliseconds:380),
         selectedIndex: _page,
         onDestinationSelected: _select,
@@ -426,7 +429,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
             NavigationDestination(icon: Icon(_icons[i]),
               selectedIcon: Icon(_selectedIcons[i]), label: _labels[i]),
         ],
-      )))),
+      ))))),
     );
   }
 }

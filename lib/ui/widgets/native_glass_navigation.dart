@@ -1,0 +1,110 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+/// Only opt into a registered iOS 26 native material. Older systems, widget
+/// tests, wide layouts and a missing bridge keep the existing Flutter bar.
+class NativeGlassNavigation extends StatefulWidget {
+  const NativeGlassNavigation({super.key, required this.selectedIndex,
+    required this.onSelected, required this.fallback});
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final Widget fallback;
+
+  @override
+  State<NativeGlassNavigation> createState() => _NativeGlassNavigationState();
+}
+
+class _NativeGlassNavigationState extends State<NativeGlassNavigation> {
+  static const _capability = MethodChannel('maofan/glass');
+  MethodChannel? _viewChannel;
+  bool _supported = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _probe();
+  }
+
+  Future<void> _probe() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+    try {
+      final supported = await _capability.invokeMethod<bool>('supported') ?? false;
+      if (mounted && supported) setState(() => _supported = true);
+    } catch (_) {
+      // Flutter remains the visible fallback when native support is unavailable.
+    }
+  }
+
+  Map<String, Object> _values() => {
+    'selected': widget.selectedIndex,
+    'dark': Theme.of(context).brightness == Brightness.dark,
+    'accent': Theme.of(context).colorScheme.primary.toARGB32(),
+  };
+
+  void _created(int id) {
+    if (!mounted) return;
+    _viewChannel?.setMethodCallHandler(null);
+    final channel = MethodChannel('maofan/glass-navigation/$id');
+    _viewChannel = channel;
+    channel.setMethodCallHandler((call) async {
+      if (mounted && call.method == 'selected' && call.arguments is int) {
+        final index = call.arguments as int;
+        if (index >= 0 && index < 4) widget.onSelected(index);
+      }
+    });
+    _sync();
+  }
+
+  Future<void> _sync() async {
+    final channel = _viewChannel;
+    if (channel == null || !mounted || _failed) return;
+    try {
+      await channel.invokeMethod<void>('update', _values());
+    } catch (_) {
+      if (mounted && identical(_viewChannel, channel)) {
+        channel.setMethodCallHandler(null);
+        _viewChannel = null;
+        setState(() => _failed = true);
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant NativeGlassNavigation oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex) _sync();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    _viewChannel?.setMethodCallHandler(null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Large accessibility text uses the existing Flutter adaptive bar rather
+    // than compressing four labels into a fixed-height native surface.
+    if (!_supported || _failed ||
+        MediaQuery.textScalerOf(context).scale(12) > 18) return widget.fallback;
+    return SafeArea(top: false, left: false, right: false,
+      child: Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+        child: SizedBox(height: 70, child: UiKitView(
+          viewType: 'maofan/glass-navigation',
+          layoutDirection: Directionality.of(context),
+          creationParams: _values(),
+          creationParamsCodec: const StandardMessageCodec(),
+          onPlatformViewCreated: _created,
+        )),
+      ),
+    );
+  }
+}

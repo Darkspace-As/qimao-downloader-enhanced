@@ -14,6 +14,7 @@ import UIKit
   private var backgroundEvents: (() -> Void)?
   private var channel: FlutterMethodChannel?
   private var appearanceChannel: FlutterMethodChannel?
+  private var glassCapabilityChannel: FlutterMethodChannel?
   private var assertion: UIBackgroundTaskIdentifier = .invalid
 
   private lazy var session: URLSession = {
@@ -30,6 +31,20 @@ import UIKit
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
     if let controller = window?.rootViewController as? FlutterViewController {
+      let glassCapability = FlutterMethodChannel(name: "maofan/glass", binaryMessenger: controller.binaryMessenger)
+      glassCapabilityChannel = glassCapability
+      var glassSupported = false
+      #if compiler(>=6.2)
+      if #available(iOS 26.0, *), let registrar = self.registrar(forPlugin: "MaoFanGlassNavigation") {
+        registrar.register(MaoFanGlassFactory(messenger: registrar.messenger()), withId: "maofan/glass-navigation")
+        glassSupported = true
+      }
+      #endif
+      let supported = glassSupported
+      glassCapability.setMethodCallHandler { call, reply in
+        if call.method == "supported" { reply(supported) }
+        else { reply(FlutterMethodNotImplemented) }
+      }
       let appearance = FlutterMethodChannel(name: "maofan/appearance", binaryMessenger: controller.binaryMessenger)
       appearanceChannel = appearance
       appearance.setMethodCallHandler { call, reply in
@@ -181,3 +196,128 @@ import UIKit
     completion?()
   }
 }
+
+#if compiler(>=6.2)
+@available(iOS 26.0, *)
+private final class MaoFanGlassFactory: NSObject, FlutterPlatformViewFactory {
+  private let messenger: FlutterBinaryMessenger
+  init(messenger: FlutterBinaryMessenger) {
+    self.messenger = messenger
+    super.init()
+  }
+
+  func create(withFrame frame: CGRect, viewIdentifier viewId: Int64, arguments args: Any?) -> FlutterPlatformView {
+    MaoFanGlassNavigation(frame: frame, id: viewId, args: args, messenger: messenger)
+  }
+
+  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
+    FlutterStandardMessageCodec.sharedInstance()
+  }
+}
+
+@available(iOS 26.0, *)
+private final class MaoFanGlassNavigation: NSObject, FlutterPlatformView {
+  private let root: UIView
+  private let channel: FlutterMethodChannel
+  private let glass: UIVisualEffectView
+  private var buttons: [UIButton] = []
+  private var selected = 0
+  private var accent: UIColor = .systemTeal
+  private let labels = ["七猫", "番茄", "书籍设置", "设置"]
+  private let symbols = ["safari", "book", "text.book.closed", "gearshape"]
+  private let selectedSymbols = ["safari.fill", "book.fill", "text.book.closed.fill", "gearshape.fill"]
+
+  init(frame: CGRect, id: Int64, args: Any?, messenger: FlutterBinaryMessenger) {
+    root = UIView(frame: frame)
+    let effect = UIGlassEffect(style: .regular)
+    effect.isInteractive = true
+    glass = UIVisualEffectView(effect: effect)
+    channel = FlutterMethodChannel(name: "maofan/glass-navigation/\(id)", binaryMessenger: messenger)
+    super.init()
+    root.backgroundColor = .clear
+    root.isOpaque = false
+    glass.cornerConfiguration = .capsule()
+    glass.translatesAutoresizingMaskIntoConstraints = false
+    root.addSubview(glass)
+    NSLayoutConstraint.activate([
+      glass.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+      glass.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+      glass.topAnchor.constraint(equalTo: root.topAnchor),
+      glass.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+    ])
+    let stack = UIStackView()
+    stack.axis = .horizontal
+    stack.distribution = .fillEqually
+    stack.spacing = 2
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    glass.contentView.addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: glass.contentView.leadingAnchor, constant: 5),
+      stack.trailingAnchor.constraint(equalTo: glass.contentView.trailingAnchor, constant: -5),
+      stack.topAnchor.constraint(equalTo: glass.contentView.topAnchor, constant: 4),
+      stack.bottomAnchor.constraint(equalTo: glass.contentView.bottomAnchor, constant: -4)
+    ])
+    for index in labels.indices {
+      let button = UIButton(type: .system)
+      button.tag = index
+      button.accessibilityLabel = labels[index]
+      button.addTarget(self, action: #selector(selectTab(_:)), for: .touchUpInside)
+      buttons.append(button)
+      stack.addArrangedSubview(button)
+    }
+    apply(args)
+    channel.setMethodCallHandler { [weak self] call, reply in
+      guard let self = self else { reply(FlutterMethodNotImplemented); return }
+      if call.method == "update" {
+        self.apply(call.arguments)
+        reply(nil)
+      } else { reply(FlutterMethodNotImplemented) }
+    }
+  }
+
+  deinit { channel.setMethodCallHandler(nil) }
+  func view() -> UIView { root }
+
+  private func apply(_ raw: Any?) {
+    if let values = raw as? [String: Any] {
+      if let index = values["selected"] as? Int, labels.indices.contains(index) { selected = index }
+      if let dark = values["dark"] as? Bool { root.overrideUserInterfaceStyle = dark ? .dark : .light }
+      if let argb = values["accent"] as? NSNumber {
+        let value = argb.uint32Value
+        accent = UIColor(red: CGFloat((value >> 16) & 255) / 255,
+                         green: CGFloat((value >> 8) & 255) / 255,
+                         blue: CGFloat(value & 255) / 255, alpha: 1)
+      }
+    }
+    for (index, button) in buttons.enumerated() {
+      let active = index == selected
+      var configuration = UIButton.Configuration.plain()
+      configuration.title = labels[index]
+      configuration.image = UIImage(systemName: active ? selectedSymbols[index] : symbols[index])
+      configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 20, weight: active ? .semibold : .regular)
+      configuration.imagePlacement = .top
+      configuration.imagePadding = 3
+      configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)
+      configuration.baseForegroundColor = active ? accent : .label
+      configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var attributes = incoming
+        attributes.font = UIFont.preferredFont(forTextStyle: .caption2)
+        return attributes
+      }
+      if active {
+        configuration.background.backgroundColor = accent.withAlphaComponent(0.12)
+        configuration.background.cornerRadius = 26
+      }
+      button.configuration = configuration
+      button.accessibilityTraits = active ? [.button, .selected] : [.button]
+    }
+  }
+
+  @objc private func selectTab(_ button: UIButton) {
+    guard labels.indices.contains(button.tag) else { return }
+    selected = button.tag
+    apply(nil)
+    channel.invokeMethod("selected", arguments: selected)
+  }
+}
+#endif
