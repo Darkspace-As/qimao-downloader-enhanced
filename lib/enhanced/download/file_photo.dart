@@ -98,6 +98,16 @@ class FilePhoto implements EpubImageRef {
     }
     final handle = File(path).openSync();
     try {
+      return readFrom(handle, buffer);
+    } finally {
+      handle.closeSync();
+    }
+  }
+
+  // Reuse a single private pack handle during a sequential restore. Never
+  // retain the handle or borrowed bytes in a FilePhoto.
+  Uint8List readFrom(RandomAccessFile handle, PhotoBuffer? buffer) {
+    try {
       if (handle.lengthSync() != _size) throw EpubPhotoChanged();
       handle.setPositionSync(offset);
       final bytes = buffer?.take(length) ?? Uint8List(length);
@@ -112,8 +122,8 @@ class FilePhoto implements EpubImageRef {
         throw EpubPhotoChanged();
       }
       return bytes.asUnmodifiableView();
-    } finally {
-      handle.closeSync();
+    } on FileSystemException {
+      throw EpubPhotoChanged();
     }
   }
 }

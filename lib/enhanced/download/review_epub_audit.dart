@@ -146,11 +146,11 @@ class ReviewEpubAudit {
     final warnings = <String>{};
     var books = 0, paragraphs = 0, paragraphChapters = 0;
     var bookTexts = 0, bookRatings = 0, bookImages = 0, noteImages = 0;
-    final resources = {for (final file in archive.files) file.name: file};
+    EpubPackageIndex? package;
     // Ordinary and incremental exports share the same local manifest rules.
     // Incremental image names also encode their content digest.
     var manifest = <String, String>{};
-    final opf = resources['EPUB/package.opf'];
+    final opf = archive.findFile('EPUB/package.opf');
     final chapterPath = RegExp(r'^EPUB/text/chapter-\d+\.xhtml$');
     if (opf != null) {
       if (opf.size > 4 * 1024 * 1024) throw StateError('清单超出核验容量');
@@ -158,14 +158,11 @@ class ReviewEpubAudit {
       if (releaseContents) opf.clear();
       onPackage?.call(XmlDocument.parse(xml));
       final index = EpubPackageIndex.parse(xml);
-      index.verifyContents(resources.keys.where(chapterPath.hasMatch).length,
-          resources.containsKey('EPUB/reviews.xhtml'));
-      final nav = resources['EPUB/nav.xhtml'];
-      if (nav == null || nav.size > 16 * 1024 * 1024) throw StateError('目录缺失或超限');
-      index.verifyNavigation(utf8.decode(nav.content));
-      if (releaseContents) nav.clear();
+      index.verifyContents(archive.where((f) => chapterPath.hasMatch(f.name)).length,
+          archive.findFile('EPUB/reviews.xhtml') != null);
+      package = index;
       for (var i = 1; i <= index.chapterCount; i++) {
-        if (!resources.containsKey('EPUB/text/chapter-$i.xhtml')) {
+        if (archive.findFile('EPUB/text/chapter-$i.xhtml') == null) {
           throw StateError('清单所列章节缺失');
         }
       }
@@ -182,7 +179,7 @@ class ReviewEpubAudit {
         if (normal == null && incremental == null) return '';
         final ext = normal?.group(1) ?? incremental!.group(2);
         final mime = ext == 'png' ? 'image/png' : 'image/jpeg';
-        final asset = resources['EPUB/$src'];
+        final asset = archive.findFile('EPUB/$src');
         if (asset == null || asset.size > BookReviewImages.maxImageBytes || manifest[src] != mime) {
           return '';
         }
@@ -228,9 +225,9 @@ class ReviewEpubAudit {
     for (final file in archive.files) {
       if (file.name != 'EPUB/reviews.xhtml' && !chapterPath.hasMatch(file.name)) continue;
       final xml = buffer.decode(file);
-      if (releaseContents) file.clear();
       if (onDocument == null && onRecovery == null && file.name != 'EPUB/reviews.xhtml' &&
           _plainChapter(xml)) {
+        if (releaseContents) file.clear();
         continue;
       }
       final doc = XmlDocument.parse(xml);
@@ -239,6 +236,7 @@ class ReviewEpubAudit {
         checks = ReviewDocumentChecks();
         onRecovery(file, doc, manifest, checks);
       }
+      if (releaseContents) file.clear();
       final elements = doc.descendants.whereType<XmlElement>().toList();
       if (file.name == 'EPUB/reviews.xhtml') {
         for (final article in elements.where((e) => review(e) &&
@@ -330,8 +328,16 @@ class ReviewEpubAudit {
       }
       if (paragraphs > before) paragraphChapters++;
     }
+    // Once chapter payloads are released the navigation document no longer
+    // competes with their raw ZIP state. It is still checked before success.
+    if (package != null) {
+      final nav = archive.findFile('EPUB/nav.xhtml');
+      if (nav == null || nav.size > 16 * 1024 * 1024) throw StateError('目录缺失或超限');
+      package.verifyNavigation(utf8.decode(nav.content));
+      if (releaseContents) nav.clear();
+    }
     for (final href in markers.missing.toList()) {
-      final asset = resources['EPUB/$href'];
+      final asset = archive.findFile('EPUB/$href');
       if (asset == null || asset.size > 256 * 1024) {
         warnings.add('段评标记图片缺失或超限');
         continue;

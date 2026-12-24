@@ -132,6 +132,103 @@ DownloadEpubResult _interrupted(EpubWriter writer, ReviewPhotos photos) {
 }
 
 void main() {
+  for (final source in ['qimao-response', 'fanqie']) {
+    test(
+      '$source restores a packed snapshot across two illustrated appends',
+      () async {
+        final task = await Directory.systemTemp.createTemp('both-sources-');
+        addTearDown(() => task.delete(recursive: true));
+        var prior = EpubReviewRecovery.read(initial(source).bytes, book);
+        String? first;
+        for (var i = 0; i < 2; i++) {
+          final extra = [
+            for (var j = 0; j < 16; j++) row(source, 'new-$i-$j'),
+            for (var j = 0; j < 2; j++)
+              row(source, 'new-$i-$j', chapter: 'one'),
+          ];
+          final photos = {
+            for (final (j, r) in extra.indexed)
+              r: [
+                for (var k = 0; k < 2; k++)
+                  EpubIllustration(
+                    bytes: fixturePng(30 + i * 36 + 2 * j + k, 9),
+                    alt: '图 $i-$j-$k',
+                  ),
+              ],
+          };
+          final media = first == null
+              ? prior.media
+              : await WorkspaceEpubMedia.load(task, first);
+          prior.media.verifyIn(media);
+          final stage = StagedPublication(task, fanqie: source == 'fanqie');
+          final file = File('${task.path}/$i.epub');
+          try {
+            final result = await stage.render(
+              downloadRender(
+                book,
+                text,
+                options: const DownloadEpubOptions(
+                  bookReviewLimit: 34,
+                  paragraphReviewLimit: 4,
+                ),
+                preservedReviews: prior.rows,
+                preservedMedia: media,
+                reviews: DownloadReviewData(
+                  reviews: [...extra, ...prior.rows, extra.first],
+                  images: photos,
+                  bookComplete: true,
+                  paragraphComplete: true,
+                ),
+              ),
+            );
+            expect(result.warnings, isEmpty);
+            expect(result.bookRatingOnlyCount, 1);
+            expect(result.bookTextCount, 1 + 16 * (i + 1));
+            expect(result.bookImageCount, 2 + 32 * (i + 1));
+            expect(result.paragraphImageCount, 2 + 4 * (i + 1));
+            final digest = await stage.commit(file.path);
+            final recovered = await FileEpub.verified(
+              file,
+              digest,
+              (data) => EpubReviewRecovery.readData(data, book),
+              background: true,
+            );
+            EpubReviewRecovery.verifyPreserved(recovered, [
+              ...prior.rows,
+              ...extra,
+            ], media: media);
+            expect(recovered.audit.paragraphRows, 1 + 2 * (i + 1));
+            expect(recovered.media.reviewCount, 4 + 36 * (i + 1));
+            expect(recovered.media.chapterCount, 2);
+            expect(recovered.media.cover!.bytes, cover);
+            final restored = recovered.media.bind(
+              [...prior.rows, ...extra],
+              {'one', 'two'},
+            );
+            for (final e in photos.entries) {
+              final actual = restored[e.key]!;
+              expect(actual.map((v) => v.alt), e.value.map((v) => v.alt));
+              for (var k = 0; k < 2; k++) {
+                expect(actual[k].bytes, e.value[k].bytes);
+              }
+            }
+            final saved = await WorkspaceEpubMedia.save(task, recovered.media);
+            recovered.media.verifyIn(
+              await WorkspaceEpubMedia.load(task, saved),
+            );
+            if (first != null) {
+              prior.media.verifyIn(await WorkspaceEpubMedia.load(task, first));
+            }
+            first = saved;
+            prior = recovered;
+          } finally {
+            await stage.dispose();
+          }
+        }
+      },
+    );
+  }
+
   test(
     'small photos stage together when their distinct total exceeds 1 MiB',
     () async {

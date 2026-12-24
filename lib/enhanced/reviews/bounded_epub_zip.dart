@@ -91,6 +91,7 @@ class BoundedEpubZip {
   Stream<List<int>> read(BoundedZipEntry e) async* {
     final f=await file.open();
     late int start;
+    Uint8List? small;
     try {
       final h=ByteData.sublistView(await _read(f,e.offset,30));
       if(_u32(h,0)!=0x04034b50 || _u16(h,6)!=e.flags || _u16(h,8)!=e.method) {
@@ -103,8 +104,13 @@ class BoundedEpubZip {
       if((e.flags&8)==0&&(_u32(h,14)!=e.crc||_u32(h,18)!=e.packed||_u32(h,22)!=e.size))throw const FormatException('ZIP local sizes or CRC mismatch');
       start=e.offset+30+n+extra;
       if(start+e.packed>_centralOffset) throw const FormatException('ZIP entry bounds');
+      // Short documents fit in one bounded read using the already-checked
+      // handle. Avoid a second open and a separate file stream per chapter.
+      if (e.packed <= 65536 && e.size <= 65536) {
+        small = await _read(f, start, e.packed);
+      }
     } finally {await f.close();}
-    final packed=file.openRead(start,start+e.packed);
+    final packed = small == null ? file.openRead(start,start+e.packed) : Stream<List<int>>.value(small);
     final stream=e.method==0?packed:packed.transform(ZLibDecoder(raw:true));
     var count=0,crc=0xffffffff;
     await for(final chunk in stream){

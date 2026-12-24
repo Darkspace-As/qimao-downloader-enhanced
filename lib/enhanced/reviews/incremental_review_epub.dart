@@ -520,7 +520,7 @@ class IncrementalReviewEpub {
             final bytes=utf8.encode(doc.toXmlString());
             if(bytes.length>maxChapterXml)throw StateError('修改后 XHTML 超过32 MiB，请分卷处理');
             expectedXmlHashes[name]=sha256.convert(bytes).toString();
-            await writer.entry(name,Stream.value(bytes));
+            await writer.document(name,bytes);
           }
           var completedChapters = 0;
           for(final entry in zip.entries){
@@ -538,7 +538,7 @@ class IncrementalReviewEpub {
                 throw StateError('章节正文与原快照不一致');
               }
               if(await append(doc,book.catalog[index].id,paragraphs:ps)){changed.add(entry.name);await xml(entry.name,doc);}
-              else{await writer.entry(entry.name,Stream.value(bytes));}
+              else{await writer.document(entry.name,bytes);}
               const phase = PublicationProgress.merge;
               completedChapters++;
               if (phase.shouldReport(completedChapters, chapterPaths.length)) {
@@ -548,7 +548,7 @@ class IncrementalReviewEpub {
               final bytes=await zip.bytes(entry,limit:maxChapterXml);
               final doc=XmlDocument.parse(utf8.decode(bytes));
               if(await append(doc,'')){changed.add(entry.name);await xml(entry.name,doc);}
-              else{await writer.entry(entry.name,Stream.value(bytes));}
+              else{await writer.document(entry.name,bytes);}
             }else if(entry.name=='EPUB/package.opf'){
               // Defer OPF until every new image asset has been registered.
               continue;

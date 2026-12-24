@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart' show Archive, ArchiveFile, ZipDecoder;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/bounded_epub_zip.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/streaming_epub_zip.dart';
 import 'package:swiftcat_downloader/enhanced/download/preserved_epub_media.dart';
 import 'package:swiftcat_downloader/enhanced/download/workspace_epub_media.dart';
 import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
@@ -17,6 +19,115 @@ import 'package:xml/xml.dart';
 import '../tool/export_download_sample.dart' show fixturePng;
 
 void main() {
+  test(
+    'incremental ZIP preserves exact raw DEFLATE and CRC at the scratch boundary',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('deflate-boundary-');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/test.epub');
+      final handle = await file.open(mode: FileMode.write);
+      final writer = StreamingEpubZip(handle);
+      final raw = <String, Uint8List>{};
+      final random = Random(228);
+      try {
+        await writer.text('mimetype', 'application/epub+zip');
+        for (final size in [65535, 65536, 65537, 410113, 52]) {
+          final name = 'EPUB/$size.xhtml';
+          final bytes = Uint8List.fromList(
+            List.generate(size, (_) => 32 + random.nextInt(93)),
+          );
+          raw[name] = bytes;
+          await writer.document(name, bytes);
+        }
+        final opf = utf8.encode('<package>${'长文档' * 32000}</package>');
+        raw['EPUB/package.opf'] = opf;
+        await writer.document('EPUB/package.opf', opf);
+        await writer.entry(
+          'EPUB/images/fixture.png',
+          Stream.value(fixturePng(8, 10)),
+        );
+        await writer.finish();
+      } finally {
+        await handle.close();
+      }
+      final zip = await BoundedEpubZip.open(file);
+      expect(zip.require('mimetype').method, 0);
+      expect(zip.require('EPUB/images/fixture.png').method, 0);
+      final other = ZipDecoder().decodeBytes(
+        await file.readAsBytes(),
+        verify: true,
+      );
+      for (final pair in raw.entries) {
+        final entry = zip.require(pair.key);
+        expect(entry.method, 8);
+        expect(entry.size, pair.value.length);
+        expect(await zip.bytes(entry), orderedEquals(pair.value));
+        expect(other.findFile(pair.key)!.content, orderedEquals(pair.value));
+      }
+      await zip.verify();
+    },
+  );
+
+  test(
+    'packed recovery keeps the last index across incomplete and repeated saves',
+    () async {
+      final task = await Directory.systemTemp.createTemp('photo-pack-');
+      addTearDown(() => task.delete(recursive: true));
+      final originals = List.generate(
+        40,
+        (i) => EpubIllustration(bytes: fixturePng(i + 8, 11), alt: '图$i'),
+      );
+      PreservedEpubMedia snapshot(int n) => PreservedEpubMedia.checked(
+        {
+          for (var i = 0; i < n; i++)
+            i.toRadixString(16).padLeft(64, '0'): [originals[i]],
+          'f' * 64: [originals.first.withMetadata('重复', null, null)],
+        },
+        {},
+        null,
+      );
+      final loose = await WorkspaceEpubMedia.save(task, snapshot(2));
+      final a = await WorkspaceEpubMedia.save(task, snapshot(32));
+      final dir = Directory('${task.path}/original-media');
+      final first = File('${dir.path}/photos-$a.bin');
+      expect(
+        await first.length(),
+        originals.take(32).fold<int>(0, (n, e) => n + e.byteLength),
+      );
+      final oldTime = DateTime.utc(2021);
+      await first.setLastModified(oldTime);
+      final time = await first.lastModified();
+      expect(await WorkspaceEpubMedia.save(task, snapshot(32)), a);
+      expect(await first.lastModified(), time);
+      final saved = await WorkspaceEpubMedia.load(task, a);
+      snapshot(32).verifyIn(saved);
+      expect(saved.reviews.values.last.single.alt, '重复');
+      final second = await WorkspaceEpubMedia.save(task, snapshot(40));
+      snapshot(40).verifyIn(await WorkspaceEpubMedia.load(task, second));
+      final pack = File('${dir.path}/photos-$second.bin');
+      final data = await pack.readAsBytes();
+      data.last ^= 1;
+      await pack.writeAsBytes(data);
+      await expectLater(
+        WorkspaceEpubMedia.load(task, second),
+        throwsStateError,
+      );
+      await expectLater(
+        WorkspaceEpubMedia.save(task, snapshot(40)),
+        throwsStateError,
+      );
+      expect(await pack.readAsBytes(), data);
+      await pack.writeAsBytes(data.take(data.length - 1).toList());
+      await expectLater(
+        WorkspaceEpubMedia.load(task, second),
+        throwsStateError,
+      );
+      snapshot(2).verifyIn(await WorkspaceEpubMedia.load(task, loose));
+      snapshot(32).verifyIn(await WorkspaceEpubMedia.load(task, a));
+      expect(dir.listSync().whereType<Directory>(), isEmpty);
+    },
+  );
+
   test(
     'streamed chapters keep escaped identity, volume links and exact text',
     () {
