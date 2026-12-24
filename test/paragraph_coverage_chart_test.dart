@@ -34,6 +34,9 @@ void main() {
     expect(find.text('章节顺序分布'), findsOneWidget);
     expect(find.text('尚未核验'), findsOneWidget);
     expect(find.text('已核验，尚未收录完整'), findsOneWidget);
+    final colored = find.descendant(of: find.byType(ParagraphCoverageChart).first, matching: find.byType(ColoredBox));
+    expect(colored, findsWidgets);
+    expect(tester.getSize(colored.first).height, greaterThan(0));
     expect(tester.takeException(), isNull);
   });
 }

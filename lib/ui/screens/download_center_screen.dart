@@ -81,10 +81,17 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     final errors = <String>[];
     for (final id in ids) {
       try {
-        if (!fileOnly) await ContinuousReviewWorkspace.discard(id);
-        if (both) { await DownloadHistory.deleteOutputAndRecord(id); }
-        else if (fileOnly) { await DownloadHistory.deleteOutput(id); }
-        else { await DownloadHistory.removeRecord(id); }
+        // A refused file deletion must not destroy its resumable workspace.
+        if (both) {
+          await DownloadHistory.deleteOutput(id);
+          await ContinuousReviewWorkspace.discard(id);
+          await DownloadHistory.removeRecord(id);
+        } else if (fileOnly) {
+          await DownloadHistory.deleteOutput(id);
+        } else {
+          await ContinuousReviewWorkspace.discard(id);
+          await DownloadHistory.removeRecord(id);
+        }
         succeeded++;
       } catch (e) { errors.add(e.toString()); }
     }

@@ -6,8 +6,6 @@ import 'package:swiftcat_downloader/ui/widgets/native_glass_navigation.dart';
 
 void main() {
   testWidgets('missing or unsupported native capability retains working Flutter navigation', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     const channel = MethodChannel('maofan/glass');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async => false);
@@ -25,5 +23,5 @@ void main() {
     expect(find.byType(UiKitView), findsNothing);
     await tester.tap(find.text('番茄'));
     expect(selected, 1);
-  });
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
 }

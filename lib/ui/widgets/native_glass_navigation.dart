@@ -94,7 +94,9 @@ class _NativeGlassNavigationState extends State<NativeGlassNavigation> {
     // Large accessibility text uses the existing Flutter adaptive bar rather
     // than compressing four labels into a fixed-height native surface.
     if (!_supported || _failed ||
-        MediaQuery.textScalerOf(context).scale(12) > 18) return widget.fallback;
+        MediaQuery.textScalerOf(context).scale(12) > 18) {
+      return widget.fallback;
+    }
     return SafeArea(top: false, left: false, right: false,
       child: Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
         child: SizedBox(height: 70, child: UiKitView(

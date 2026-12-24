@@ -20,7 +20,7 @@ class ParagraphCoverageChart extends StatelessWidget {
   Widget _bar(ColorScheme scheme, Map<String, int> counts, {double height = 10}) =>
       ClipRRect(borderRadius: BorderRadius.circular(4), child: SizedBox(
         height: height,
-        child: Row(children: [
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (final entry in counts.entries)
             if (entry.value > 0)
               Expanded(flex: entry.value, child: ColoredBox(color: _color(scheme, entry.key))),
