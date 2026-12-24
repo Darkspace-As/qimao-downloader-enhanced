@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../enhanced/reviews/review_stage.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
@@ -326,7 +327,7 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
           _progress('全书新副本已保存：新增 ${report.added} 条，未定位 ${report.unlocated} 条，冲突 ${report.conflicts} 条；原 EPUB 保留。');
         }finally{
           try{await local?.close();}
-          finally{if(committed)await temp.delete(recursive:true);}
+          finally{if(committed)await cleanReviewStage(temp);}
         }
       });
     }catch(_){

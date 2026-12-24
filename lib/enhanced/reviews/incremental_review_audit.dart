@@ -5,6 +5,7 @@ import 'package:xml/xml.dart';
 
 import '../download/book_review_images.dart';
 import '../download/review_epub_audit.dart';
+import '../download/review_marker_audit.dart';
 import 'bounded_epub_zip.dart';
 import 'review.dart';
 
@@ -14,6 +15,7 @@ class IncrementalReviewAudit {
   int bookTexts = 0, ratings = 0, paragraphs = 0, legacy = 0;
   int bookImages = 0, paragraphImages = 0;
   int get total => bookTexts + ratings + paragraphs + legacy;
+  final _markers = ReviewMarkerAudit();
   final _references = <String>{};
   final _verified = <String>{};
   final _photo = RegExp(
@@ -44,7 +46,10 @@ class IncrementalReviewAudit {
         if (id.isEmpty || ids.containsKey(id)) throw StateError('成品锚点重复或为空');
         ids[id] = e;
       }
-      if (_has(e, 'review-reference')) refs.add(e);
+      if (_has(e, 'review-reference')) {
+        _markers.reference(e);
+        refs.add(e);
+      }
       if (e.name.local == 'p' &&
           e.getAttribute('class') == null &&
           e.parentElement?.getAttribute('class') == 'chapter') {
@@ -192,6 +197,13 @@ class IncrementalReviewAudit {
         if (utf8.decode(await zip.bytes(e)) != 'application/epub+zip') {
           throw StateError('EPUB 格式标识无效');
         }
+      } else if (name.startsWith('EPUB/images/') &&
+          ReviewMarkerAudit.isMarker(name.substring(5))) {
+        _markers.asset(
+          name.substring(5),
+          types[name],
+          await zip.bytes(e, limit: 256 * 1024),
+        );
       } else if (photo != null) {
         final bytes = await zip.bytes(e, limit: BookReviewImages.maxImageBytes);
         final png = photo[4] == 'png';
@@ -226,6 +238,7 @@ class IncrementalReviewAudit {
         await zip.read(e).drain<void>();
       }
     }
+    if (_markers.missing.isNotEmpty) throw StateError('成品脚注缺少气泡图片');
     if (!_verified.containsAll(_references) ||
         legacy == 0 && !_references.containsAll(_verified)) {
       throw StateError('成品评论图片缺失或无法确定归属');

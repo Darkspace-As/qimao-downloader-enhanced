@@ -265,12 +265,12 @@ class ReviewEpubExporter {
           final ref = groupReferences[entry.key]!;
           if (downloadMarker == 'bubble') {
             final name = 'comment-marker-$count.svg';
-            addAsset(name, 'image/svg+xml', utf8.encode(_bubbleSvg(count, color: markerColor)));
+            addAsset(name, 'image/svg+xml', utf8.encode(bubbleSvg(count, color: markerColor)));
             ref.children.add(_el('img', {'class': 'download-review-bubble',
               'src': '../images/$name', 'alt': '段评 $count 条'}));
           } else if (downloadMarker == 'topRight' || downloadMarker == 'bottomRight') {
             const name = 'comment-marker-empty.svg';
-            addAsset(name, 'image/svg+xml', utf8.encode(_bubbleSvg(0, showCount: false, color: markerColor)));
+            addAsset(name, 'image/svg+xml', utf8.encode(bubbleSvg(0, showCount: false, color: markerColor)));
             ref.children.add(_el('img', {'class': 'download-review-bubble',
               'src': '../images/$name', 'alt': '段评'}));
             ref.children.add(_el(downloadMarker == 'topRight' ? 'sup' : 'sub',
@@ -431,7 +431,10 @@ class ReviewEpubExporter {
   }
 
   // Generated local SVG, no user markup or remote resources. Widen for large counts.
-  static String _bubbleSvg(int count, {bool showCount = true, String color = '#9a9a9a'}) {
+  static String bubbleSvg(int count, {bool showCount = true, String color = '#9a9a9a'}) {
+    if (!RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(color) || color.length != 7) {
+      throw ArgumentError('Invalid marker color');
+    }
     final width = count < 10 ? 28 : count < 100 ? 34 : 44;
     return '<svg xmlns="http://www.w3.org/2000/svg" width="$width" height="24" '
         'viewBox="0 0 $width 24"><path d="M5 2 H${width - 5} Q${width - 2} 2 ${width - 2} 5 V15 '

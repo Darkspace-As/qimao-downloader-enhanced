@@ -82,6 +82,66 @@ void main() {
     },
   );
 
+  test('valid JSONL prefix cannot hide committed SQLite rows', () async {
+    final dir = await root.createTemp('.rc17-online-');
+    final db = await LongReviewStore.open(
+      databaseFactoryFfi,
+      '${dir.path}/round.sqlite',
+    );
+    await db.add(List.generate(253, (i) => note('$i')));
+    await db.close();
+    await File(
+      '${dir.path}/round.jsonl',
+    ).writeAsString(jsonEncode(note('0').toJson()));
+    final result = await IncrementalRoundRecovery.restore(root, 'other', store);
+    expect(result, (rounds: 1, inserted: 253, damaged: 0));
+    expect(await store.count('other'), 253);
+    expect(await dir.exists(), isFalse);
+    expect(
+      (await IncrementalRoundRecovery.restore(root, 'other', store)).rounds,
+      0,
+    );
+  });
+
+  test(
+    'conflicting JSONL and SQLite are isolated before any recovery write',
+    () async {
+      final dir = await root.createTemp('.rc17-online-');
+      final db = await LongReviewStore.open(
+        databaseFactoryFfi,
+        '${dir.path}/round.sqlite',
+      );
+      await db.add([note('one'), note('two')]);
+      await db.close();
+      await File(
+        '${dir.path}/round.jsonl',
+      ).writeAsString(jsonEncode(note('one', book: 'different').toJson()));
+      final result = await IncrementalRoundRecovery.restore(
+        root,
+        'other',
+        store,
+      );
+      expect(result, (rounds: 0, inserted: 0, damaged: 1));
+      expect(await store.count('other'), 0);
+      expect(await dir.list().length, greaterThanOrEqualTo(2));
+    },
+  );
+
+  test('cleanup leaves unfamiliar files and active rounds intact', () async {
+    final dir = await root.createTemp('.rc17-merge-');
+    final extra = await File('${dir.path}/keep.epub').writeAsString('local');
+    final known = await root.createTemp('.rc17-merge-');
+    await File('${known.path}/book.epub').writeAsString('pending');
+    await IncrementalReviewEpub.purgeStaging(root);
+    expect(await known.exists(), isTrue);
+    await IncrementalReviewEpub.purgeStaging(
+      root,
+      now: DateTime.now().add(const Duration(days: 2)),
+    );
+    expect(await known.exists(), isFalse);
+    expect(await extra.readAsString(), 'local');
+  });
+
   for (final source in ['qimao-response', 'fanqie']) {
     test(
       '$source verifies written counts and recovers only the exact renamed output',

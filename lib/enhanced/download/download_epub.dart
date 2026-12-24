@@ -1,6 +1,7 @@
 // SSLA v1.0 or later; non-commercial.
 import 'dart:typed_data';
 import 'dart:convert';
+import 'package:crypto/crypto.dart';
 
 import '../../models/book.dart';
 import '../epub_zip.dart';
@@ -359,13 +360,31 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
     if (options.commentImages) ...reviews.images,
     ...preservedMedia.bind(preservedReviews, ids),
   };
-  if (options.commentImages && originals.isNotEmpty) {
+  if (options.commentImages) {
+    var photoConflict = false;
+    final included = selected.toSet();
     for (final entry in reviews.images.entries) {
-      final old = originals[EpubReviewRecovery.identity(entry.key)];
-      if (old != null && old.body == entry.key.body && old.rating == entry.key.rating) {
-        images.putIfAbsent(old, () => entry.value);
+      final key = EpubReviewRecovery.identity(entry.key);
+      final owner = originals[key] ?? fresh[key];
+      if (owner == null || !included.contains(owner) || owner.body != entry.key.body ||
+          owner.rating != entry.key.rating || entry.value.isEmpty) {
+        continue;
+      }
+      final first = images.putIfAbsent(owner, () => entry.value);
+      if (identical(first, entry.value)) continue;
+      if (first.length != entry.value.length) {
+        photoConflict = true;
+        continue;
+      }
+      for (var i = 0; i < first.length; i++) {
+        final a = first[i].bytes, b = entry.value[i].bytes;
+        if (a.length != b.length || !identical(a, b) && sha256.convert(a) != sha256.convert(b)) {
+          photoConflict = true;
+          break;
+        }
       }
     }
+    if (photoConflict) warnings.add('同一评价配图冲突，保留原有图片和顺序');
   }
   if (preservedMedia.chapters.isNotEmpty && !config.showIllustrations) {
     throw StateError('排版已关闭正文插图，不能无损补评');

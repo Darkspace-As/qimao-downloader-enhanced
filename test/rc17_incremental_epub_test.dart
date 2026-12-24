@@ -44,6 +44,16 @@ void main(){
       body:'新增文字评论',anchor:ReviewAnchor(index:0,text:'原创正文'));
     await store.add([old,fresh]);
     final output=File('${dir.path}/new.epub');
+    final interrupted=File('${dir.path}/interrupted.epub');
+    await expectLater(IncrementalReviewEpub.merge(store,reader,source,interrupted,
+      beforeCommit:(report,digest) async {
+        final pending=await dir.list().where((e)=>e is Directory && e.path.contains('.rc17-merge-')).single;
+        final file=File('${pending.path}/book.epub');
+        final bytes=await file.readAsBytes();
+        bytes.last^=1;
+        await file.writeAsBytes(bytes,flush:true);
+      }),throwsStateError);
+    expect(await interrupted.exists(),isFalse);
     final report=await IncrementalReviewEpub.merge(store,reader,source,output,
       imageAttachments:{IncrementalReviewEpub.imageIdentity(fresh):[png]});
     expect(report.original,1);expect(report.added,1);expect(report.duplicates,1);
@@ -52,10 +62,12 @@ void main(){
     // Corruption in an untouched group must fail as well. Repack to keep
     // ZIP CRCs valid, then retry with an empty local collection.
     await store.deleteBook(book.bookId);
-    for (final broken in ['link','picture','visible']) {
+    for (final broken in ['link','picture','visible','bubble']) {
       final modified=Archive();
       for(final entry in ZipDecoder().decodeBytes(await output.readAsBytes()).files){
-        if(entry.name=='EPUB/text/chapter-1.xhtml' && broken!='picture'){
+        if (broken=='bubble' && entry.name=='EPUB/images/comment-marker-2.svg'){
+          modified.add(ArchiveFile.string(entry.name,utf8.decode(entry.content).replaceFirst('>2</text>', '>9</text>')));
+        }else if(entry.name=='EPUB/text/chapter-1.xhtml' && broken!='picture' && broken!='bubble'){
           final current=utf8.decode(entry.content);
           final updated=broken=='link'
               ? current.replaceFirst('href="#review-group-1-ref"', 'href="#missing"')
@@ -80,6 +92,11 @@ void main(){
     final html=utf8.decode(await b.bytes(b.require('EPUB/text/chapter-1.xhtml')));
     expect(html,contains('旧图片评论'));expect(html,contains('新增文字评论'));
     expect(html,contains('review-image'));expect(html,contains('illustration'));
+    expect(html,contains('../images/comment-marker-2.svg'));
+    expect(html,contains('查看本段已收录的 2 条段评'));
+    final marker=b.require('EPUB/images/comment-marker-2.svg');
+    expect(utf8.decode(await b.bytes(marker)),contains('>2</text>'));
+    expect(utf8.decode(await b.bytes(b.require('EPUB/package.opf'))),contains('images/comment-marker-2.svg'));
     // An incremental book can also become the baseline of a normal supplement.
     final next = EpubReviewRecovery.read(await output.readAsBytes(), book);
     expect(next.supportsLosslessMerge, isTrue);

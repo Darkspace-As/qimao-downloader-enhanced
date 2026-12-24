@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'review_stage.dart';
 import 'package:path/path.dart' as p;
 
 import '../download/download_history_native.dart';
@@ -100,8 +102,9 @@ class IncrementalCommit {
   }
 }
 
-/// A completed JSONL is preferred. If interrupted between SQLite batches and
-/// JSONL publication, recover only committed rows for the requested book.
+/// The private SQLite database is authoritative while it is available.
+/// A truncated JSONL (even one ending on a valid line) must not lose batches.
+/// Rounds that only have the legacy JSONL continue to use that file.
 class IncrementalRoundRecovery {
   static Future<({int rounds, int inserted, int damaged})> restore(
     Directory root,
@@ -120,22 +123,89 @@ class IncrementalRoundRecovery {
       try {
         final file = File(p.join(dir.path, 'round.jsonl'));
         final type = await FileSystemEntity.type(file.path, followLinks: false);
-        if (type == FileSystemEntityType.notFound) {
-          final database = File(p.join(dir.path, 'round.sqlite'));
-          if (await FileSystemEntity.type(database.path, followLinks: false) !=
-              FileSystemEntityType.file) {
-            continue;
-          }
+        if (type != FileSystemEntityType.notFound &&
+            type != FileSystemEntityType.file) {
+          damaged++;
+          continue;
+        }
+        final database = File(p.join(dir.path, 'round.sqlite'));
+        final dbType = await FileSystemEntity.type(
+          database.path,
+          followLinks: false,
+        );
+        if (dbType == FileSystemEntityType.file) {
           final saved = await openTemporaryReviewStore(database.path);
           try {
             final books = await saved.books(limit: 2);
             if (books.length != 1 || books.single != book) continue;
-            await saved.exportJsonl(book, file);
+            // Validate the entire round before the first write. Replay pages
+            // directly, without materializing another copy of the whole book.
+            final lines = type == FileSystemEntityType.file
+                ? StreamIterator(LongReviewStore.lines(file))
+                : null;
+            var prefixEnded = lines == null;
+            Future<int> scan({required bool apply}) async {
+              int? cursor = 0;
+              var total = 0;
+              do {
+                final page = await saved.page(
+                  book,
+                  after: cursor!,
+                  limit: LongReviewStore.batchSize,
+                );
+                if (page.rows.any(
+                  (r) =>
+                      r.bookId != book ||
+                      r.type != ReviewType.paragraph ||
+                      r.anchor == null ||
+                      !r.hasExportableContent,
+                )) {
+                  throw const FormatException('评论资料不完整');
+                }
+                if (apply) {
+                  inserted += await destination.add(page.rows);
+                } else if (!prefixEnded) {
+                  for (final row in page.rows) {
+                    if (!await lines!.moveNext()) {
+                      prefixEnded = true;
+                      break;
+                    }
+                    final savedRow = Review.fromJson(
+                      jsonDecode(lines.current) as Map<String, dynamic>,
+                    );
+                    if (jsonEncode(savedRow.toJson()) !=
+                        jsonEncode(row.toJson())) {
+                      throw const FormatException('恢复副本与数据库不一致');
+                    }
+                  }
+                }
+                total += page.rows.length;
+                cursor = page.next;
+              } while (cursor != null);
+              return total;
+            }
+
+            final int count;
+            try {
+              count = await scan(apply: false);
+              if (!prefixEnded && await lines!.moveNext()) {
+                throw const FormatException('恢复副本包含未确认的记录');
+              }
+            } finally {
+              await lines?.cancel();
+            }
+            if (count == 0 || await scan(apply: true) != count) {
+              throw StateError('恢复期间批次发生变化');
+            }
           } finally {
             await saved.close();
           }
-        } else if (type != FileSystemEntityType.file) {
-          damaged++;
+          rounds++;
+          await cleanReviewStage(dir);
+          continue;
+        }
+        if (dbType != FileSystemEntityType.notFound ||
+            type != FileSystemEntityType.file) {
           continue;
         }
         var count = 0;
@@ -156,7 +226,7 @@ class IncrementalRoundRecovery {
         if (!matches || count == 0) continue;
         inserted += await destination.importJsonl(file, book);
         rounds++;
-        await dir.delete(recursive: true);
+        await cleanReviewStage(dir);
       } catch (_) {
         // Retain a damaged or incompletely imported round for the next attempt.
         damaged++;

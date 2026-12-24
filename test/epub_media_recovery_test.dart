@@ -199,6 +199,62 @@ void main() {
     },
   );
 
+  for (final source in ['fanqie', 'qimao-response']) {
+    test(
+      '$source reports changed photo order without replacing accepted photos',
+      () {
+        final old = EpubReviewRecovery.read(initial(source).bytes, book);
+        final again = row(source, 'same');
+        final copy = buildDownloadEpub(
+          book,
+          text,
+          options: const DownloadEpubOptions(allowWithoutReviews: true),
+          preservedReviews: old.rows,
+          preservedMedia: old.media,
+          reviews: DownloadReviewData(
+            bookComplete: true,
+            paragraphComplete: true,
+            reviews: [again],
+            images: {
+              again: [b, a],
+            },
+          ),
+        );
+        expect(copy.warnings, contains(contains('配图冲突')));
+        final saved = EpubReviewRecovery.read(copy.bytes, book);
+        EpubReviewRecovery.verifyPreserved(saved, old.rows, media: old.media);
+        expect(saved.media.reviewCount, 4);
+      },
+    );
+    test(
+      '$source rejects visible attribution inconsistent with the saved review',
+      () {
+        final review = Review(
+          type: ReviewType.book,
+          source: source,
+          bookId: book.bookId,
+          id: 'a',
+          nickname: '测试用户',
+          likes: 7,
+          body: '测试评论',
+        );
+        final output = buildDownloadEpub(
+          book,
+          text,
+          options: const DownloadEpubOptions(paragraphReviews: false),
+          reviews: DownloadReviewData(bookComplete: true, reviews: [review]),
+        );
+        final changed = change(
+          output.bytes,
+          'EPUB/reviews.xhtml',
+          '昵称：测试用户',
+          '昵称：不同用户',
+        );
+        expect(() => EpubReviewRecovery.read(changed, book), throwsStateError);
+      },
+    );
+  }
+
   test('disk failure cannot downgrade the publication to a bare book', () {
     var writes = 0;
     expect(

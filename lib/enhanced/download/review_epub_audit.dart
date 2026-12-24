@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:xml/xml.dart';
 import '../reviews/review.dart';
 import 'book_review_images.dart';
+import 'review_marker_audit.dart';
 
 class ReviewEpubAudit {
   const ReviewEpubAudit(this.bookRows, this.paragraphRows, this.warnings, {
@@ -36,6 +37,23 @@ class ReviewEpubAudit {
       value.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 
   static bool matches(XmlElement article, Review row) {
+    // Ordinary exports use one line with spans. Incremental articles use
+    // separate lines. Check visible labels without logging their values.
+    final attribution = article.childElements.where((e) => e.name.local == 'p' &&
+        (e.getAttribute('class') ?? '').split(' ').contains('review-meta'))
+        .map((e) => _lineEndings(e.innerText)).toList();
+    final labelsExpected = [
+      if (row.nickname != null) _lineEndings('昵称：${row.nickname}'),
+      if (row.likes != null) '点赞：${row.likes}',
+    ];
+    if (attribution.length == 1 && labelsExpected.length == 2) {
+      if (attribution.single != labelsExpected.join('\u00a0\u00a0\u00a0')) return false;
+    } else {
+      if (attribution.length != labelsExpected.length) return false;
+      for (var i = 0; i < attribution.length; i++) {
+        if (attribution[i] != labelsExpected[i]) return false;
+      }
+    }
     final plain = article.childElements.where((e) =>
         e.name.local == 'p' && e.getAttribute('class') == null).map((e) => _lineEndings(e.innerText)).toList();
     final expected = [
@@ -80,6 +98,7 @@ class ReviewEpubAudit {
         }
       }
     }
+    final markers = ReviewMarkerAudit();
     final checkedImages = <String, bool>{};
     bool validImage(String? src) {
       if (src == null) return false;
@@ -103,10 +122,16 @@ class ReviewEpubAudit {
     bool css(XmlElement e, String name) => (e.getAttribute('class') ?? '').split(' ').contains(name);
     bool review(XmlElement e) => e.name.local == 'article' && css(e, 'review');
     int images(XmlElement article, {required bool note}) {
-      var count = 0;
+      var count = 0, ordinal = 0;
       for (final image in article.descendants.whereType<XmlElement>().where((e) => e.name.local == 'img')) {
         final src = image.getAttribute('src') ?? '';
-        if (note ? src.startsWith('../') && validImage(src.substring(3)) : validImage(src)) {
+        ordinal++;
+        final path = note && src.startsWith('../') ? src.substring(3) : src;
+        final owner = RegExp(r'^images/review-(\d+)-(\d+)\.').firstMatch(path);
+        if (owner != null && (article.getAttribute('id') != 'review-note-${owner[1]}' ||
+            owner[2] != '$ordinal')) {
+          warnings.add('评论图片归属或顺序不一致');
+        } else if ((!note || src.startsWith('../')) && validImage(path)) {
           count++;
         } else {
           warnings.add(note ? '段评图片缺失或资源格式无效' : '书评图片缺失或资源格式无效');
@@ -174,6 +199,11 @@ class ReviewEpubAudit {
           warnings.add('段评双向跳转不完整');
           continue;
         }
+        try {
+          markers.reference(ref);
+        } on StateError {
+          warnings.add('段评标记图片路径或说明无效');
+        }
         linked.add(ref);
         final articles = foot.childElements.where(review);
         if (articles.isEmpty) warnings.add('段评脚注缺少评论');
@@ -200,6 +230,20 @@ class ReviewEpubAudit {
         }
       }
       if (paragraphs > before) paragraphChapters++;
+    }
+    for (final href in markers.missing.toList()) {
+      final asset = resources['EPUB/$href'];
+      if (asset == null || asset.size > 256 * 1024) {
+        warnings.add('段评标记图片缺失或超限');
+        continue;
+      }
+      try {
+        markers.asset(href, manifest[href], asset.content);
+      } on StateError {
+        warnings.add('段评标记图片与清单或数字不符');
+      } finally {
+        if (releaseContents) asset.clear();
+      }
     }
     return ReviewEpubAudit(books, paragraphs, List.unmodifiable(warnings),
       paragraphChapterCount: paragraphChapters, bookTextRows: bookTexts, bookRatingRows: bookRatings,

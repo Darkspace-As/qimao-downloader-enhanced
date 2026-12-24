@@ -10,6 +10,8 @@ import 'bounded_epub_zip.dart';
 import 'long_review_store.dart';
 import 'incremental_review_audit.dart';
 import 'review.dart';
+import 'review_stage.dart';
+import 'review_epub_exporter.dart' show ReviewEpubExporter;
 import 'streaming_epub_zip.dart';
 
 class IncrementalEpubReport {
@@ -37,7 +39,7 @@ class IncrementalReviewEpub {
       final name=entry.uri.pathSegments.where((v)=>v.isNotEmpty).last;
       if((name.startsWith('.rc17-merge-')||name.startsWith('.rc17-online-'))&&
         (await entry.stat()).modified.isBefore(cutoff)){
-        await entry.delete(recursive:true);
+        await cleanReviewStage(entry);
       }
     }
   }
@@ -159,6 +161,34 @@ class IncrementalReviewEpub {
     final manifest=_first(opf,'manifest');
     final manifestIds=manifest.childElements.map((e)=>e.getAttribute('id')).toSet();
     final expectedXmlHashes=<String,String>{};
+    // One new asset per count. A shared marker must never be overwritten.
+    final markerColors = <String,String>{};
+    Future<void> updateBubble(XmlElement image, int count) async {
+      final src = image.getAttribute('src') ?? '';
+      if (!RegExp(r'^\.\./images/comment-marker-\d+\.svg$').hasMatch(src)) {
+        throw StateError('原段评气泡资源无法识别');
+      }
+      final original = 'EPUB/${src.substring(3)}';
+      if (!markerColors.containsKey(original)) {
+        final svg = XmlDocument.parse(utf8.decode(await zip.bytes(zip.require(original),limit:16384)));
+        final color = svg.findAllElements('path').firstOrNull?.getAttribute('stroke');
+        if (color == null || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(color)) {
+          throw StateError('原段评气泡颜色无效');
+        }
+        markerColors[original] = color;
+      }
+      final href = 'images/comment-marker-$count.svg';
+      final path = 'EPUB/$href';
+      if (!names.contains(path) && !addedAssets.containsKey(path)) {
+        final id = 'rc17-marker-$count';
+        if (!manifestIds.add(id)) throw StateError('气泡清单身份冲突');
+        addedAssets[path] = utf8.encode(ReviewEpubExporter.bubbleSvg(count,color:markerColors[original]!));
+        manifest.children.add(_el('item',{'id':id,'href':href,'media-type':'image/svg+xml'}));
+        opfChanged = true;
+      }
+      image.setAttribute('src','../$href');
+      image.setAttribute('alt','段评 $count 条');
+    }
     final reusedImages=<String>{};
     var inputImageBytes=0;
     final checkedDigests=<String>{};
@@ -342,11 +372,22 @@ class IncrementalReviewEpub {
             for(final e in touched.entries){
               final count=e.key.childElements.where((n)=>n.name.local=='article'&&_css(n,'review')).length;
               final badge=e.value.childElements.where((n)=>n.name.local=='sup'||n.name.local=='sub').firstOrNull;
+              final bubble=e.value.childElements.where((n)=>n.name.local=='img').firstOrNull;
               if(badge!=null){badge.children.clear();badge.children.add(XmlText('$count'));}
-              else{e.value.children.clear();e.value.children.add(XmlText(' [段评 $count]'));}
+              else if(bubble!=null){await updateBubble(bubble,count);}
+              else{
+                final numeric=RegExp(r'^\s*\[\d+\]$').hasMatch(e.value.innerText);
+                e.value.children.clear();
+                e.value.children.add(XmlText(numeric?' [$count]':' [段评 $count]'));
+              }
               e.value.setAttribute('aria-label','查看本段已收录的 $count 条段评');
               final h=e.key.childElements.where((n)=>n.name.local=='h3').firstOrNull;
-              if(h!=null){h.children.clear();h.children.add(XmlText('本段评论（$count 条）'));}
+              if(h!=null){
+                final prior=RegExp(r'（(?:上次)?来源 (\d+) 条；已导出').firstMatch(h.innerText);
+                final label=prior!=null?'上次来源 ${prior[1]} 条；已导出 $count 条':
+                    h.innerText.contains('来源总数未知')?'已导出 $count 条；来源总数未知':'$count 条';
+                h.children.clear();h.children.add(XmlText('本段评论（$label）'));
+              }
             }
             for(var i=0;i<originalArticles.length;i++){
               if(originalHashes[i]!=sha256.convert(utf8.encode(originalArticles[i].toXmlString())).toString())throw StateError('原评论节点被改动');
@@ -436,17 +477,28 @@ class IncrementalReviewEpub {
       final bytes=await output.length();
       final report=IncrementalEpubReport(original,added,duplicates,unlocated,all-processed,bytes,
           conflicts:conflicts,verified:Map.unmodifiable(audit.metrics));
-      if(beforeCommit!=null){
-        final digest=await _digest(output);
-        check();
-        await beforeCommit(report,digest);
-        check();
-        if(await FileSystemEntity.type(target.path,followLinks:false)!=FileSystemEntityType.notFound){
-          throw StateError('目标已存在，原文件保留');
+      final outputDigest=await _digest(output);
+      Future<void> verifyCopy(File file) async {
+        if(await FileSystemEntity.type(file.path,followLinks:false)!=FileSystemEntityType.file ||
+            await file.length()!=bytes || await _digest(file)!=outputDigest){
+          throw StateError('增量副本校验失败，保留原书和临时评论');
         }
       }
+      check();
+      if(beforeCommit!=null){
+        await beforeCommit(report,outputDigest);
+        await verifyCopy(output);
+        if(await _digest(source)!=digest)throw StateError('原 EPUB 在保存期间发生变化');
+      }
+      check();
+      if(await FileSystemEntity.type(target.path,followLinks:false)!=FileSystemEntityType.notFound){
+        throw StateError('目标已存在，原文件保留');
+      }
       await output.rename(target.path);
+      await verifyCopy(target);
       return report;
-    }finally{if(await pending.exists())await pending.delete(recursive:true);}
+    }finally{
+      await cleanReviewStage(pending);
+    }
   }
 }
