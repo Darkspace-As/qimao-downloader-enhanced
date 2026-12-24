@@ -42,6 +42,22 @@ Map<String, dynamic> paragraphPage(String? cursor) => {
 const options = DownloadEpubOptions(authorizedOnlineReviews: true,
   bookReviewLimit: 2, paragraphReviewLimit: 2, allowWithoutReviews: true);
 void main() {
+  test('terminal source total includes real rating records, not only written reviews', () async {
+    final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
+      bookPage: (_, _, _) async => {'data': {'evaluates_info': {'score': '8.0',
+        'eval_people_count': 2, 'eval_comment_count': 2}, 'list': [
+          {'comment_id': 'text', 'content': '原创书评'},
+          {'comment_id': 'rating', 'content': '', 'eval_rating': 2},
+        ]}},
+      bubbles: (_, _, _) async => throw StateError('unexpected'),
+      paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected'));
+    final result = await collector.collect(book, chapters, const DownloadEpubOptions(
+      authorizedOnlineReviews: true, paragraphReviews: false, bookReviewLimit: 20), null);
+    expect(result.reviews.length, 2);
+    expect(result.reviews.where((row) => row.isRatingOnly).length, 1);
+    expect(result.bookComplete, isTrue);
+  });
+
   test('book-only collection keeps valid rows but rejects contradictory terminal total', () async {
     final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
       bookPage: (_, _, _) async => {'data': {'evaluates_info': {'eval_comment_count': 10},

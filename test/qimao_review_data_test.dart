@@ -36,7 +36,9 @@ void main() {
     }, interval: Duration.zero);
     expect(calls, [null, '123']);
     expect(result.reviews.length, 2);
-    expect(warning, isNull);
+    // Valid rows are retained, but reaching the target does not validate a malformed cursor.
+    expect(warning, contains('游标格式异常'));
+    expect(result.cursorInvalid, isTrue);
     final parsed = QimaoReviewImport.book('123', {'data': {'list': [{'content': '原创'}, null], 'next_id': []}});
     expect(parsed.reviews.length, 1);
     expect(parsed.skippedRows, 1);
@@ -114,6 +116,19 @@ void main() {
       interval: Duration.zero);
     expect(invalid.reviews.length, 1);
     expect(warning, isNotNull);
+  });
+
+  test('preview flags a repeated cursor even when the last page reaches the target', () async {
+    var calls = 0;
+    final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 2, (_) async {
+      calls++;
+      return {'data': {'list': [{'comment_id': '$calls', 'content': '原创书评$calls'}],
+        'next_id': 'same'}};
+    }, interval: Duration.zero);
+    expect(calls, 2);
+    expect(result.reviews.length, 2);
+    expect(warning, contains('重复'));
+    expect(result.sourceExhausted, isFalse);
   });
 
   test('preview retains valid first page and explains missing continuation', () async {

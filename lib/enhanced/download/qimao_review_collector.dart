@@ -228,6 +228,7 @@ class QimaoReviewCollector {
     var bookRatingOnlyRows = 0, bookRatingsWritten = 0;
     var ratingCandidates = <Review>[];
     var bookSourceExhausted = false;
+    var bookTerminalObserved = false;
     var bookCompletion = options.bookReviews ? 'partial' : 'disabled';
     var bookRequests = 0, bubbleRequests = 0, paragraphRequests = 0;
     var discoveredParagraphScopes = 0;
@@ -475,6 +476,7 @@ class QimaoReviewCollector {
           (parsed) => !parsed.cursorInvalid && parsed.skippedRows == 0 &&
             (parsed.nextId == null || !bookCursors.contains(parsed.nextId)), allowNetwork: allowNetwork);
         bookSourceExhausted = parsed.sourceExhausted;
+        bookTerminalObserved = parsed.nextId == null && !parsed.cursorInvalid;
         bookRatingOnlyRows += parsed.ratingOnlyRows;
         ratingCandidates = QimaoReviewImport.mergePages([...ratingCandidates, ...parsed.ratingOnlyReviews], limit: options.bookReviewLimit);
         if (parsed.cursorInvalid) {
@@ -523,11 +525,18 @@ class QimaoReviewCollector {
         }
         rows.add(review);
       }
-      await persistRows?.call(candidates);
+      await persistRows?.call(List.unmodifiable(rows.where((r) => r.type == ReviewType.book)));
       bookRows = rows.length;
       bookRatingsWritten = rows.where((r) => r.isRatingOnly).length;
     }
     final reportedBookTotal = evaluation.commentCount;
+    // The generic page collector counts written reviews only. At a verified
+    // terminal observation, include real unique rating-only records in its
+    // comparison against the source's evaluation count.
+    if (options.bookReviews && bookTerminalObserved && !bookIssue &&
+        reportedBookTotal != null && bookRows >= reportedBookTotal) {
+      bookPagesComplete = true;
+    }
     if (options.bookReviews && bookPagesComplete && bookRows < options.bookReviewLimit &&
         reportedBookTotal != null && bookRows < reportedBookTotal) {
       bookIssue = true;
