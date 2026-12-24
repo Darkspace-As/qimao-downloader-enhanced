@@ -268,8 +268,18 @@ void main() {
       final bundle = input(3);
       final stage = StagedPublication(root, fanqie: true);
       try {
+        final events = <String>[];
         final output = await stage.render(
           bundle.renderEpub(const DownloadEpubOptions(), 1, 1),
+          onStatus: events.add,
+        );
+        expect(
+          events,
+          containsAllInOrder([
+            '正在整理配图，已暂存 1/1 张',
+            '正在写入 EPUB，已压缩 1/1 章',
+            '正在核验 EPUB 内容与评论',
+          ]),
         );
         expect(output.bookRatingOnlyCount, 1);
         expect(output.bookReviewCount, 2);

@@ -6,6 +6,7 @@ import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
 import 'file_digest.dart';
 import 'publication_cleanup.dart';
+import 'publication_progress.dart';
 import 'file_photo.dart';
 import 'staged_photos.dart';
 import 'package:path/path.dart' as p;
@@ -101,7 +102,13 @@ class StagedPublication {
       final path = _reserve().path;
       final photos = File(p.join(_temp!.path, 'review-photos.tmp'));
       if (job.images.isNotEmpty) onStatus?.call('正在整理本轮评论配图');
-      final prepared = await stagePhotos(job, photos, () => _photos = photos);
+      final prepared = await stagePhotos(
+        job,
+        photos,
+        () => _photos = photos,
+        onStatus: onStatus,
+      );
+      onStatus?.call('正在准备 EPUB 正文与目录');
       final (output, digest) = await _worker(this, prepared, events?.sendPort);
       final data = output.data;
       if (data is! FileEpub || data._file.path != path) {
@@ -133,7 +140,13 @@ class StagedPublication {
         if (file.name.startsWith('EPUB/text/chapter-') &&
             file.name.endsWith('.xhtml')) {
           chapters++;
-          if (chapters == 1 || chapters % 100 == 0) {
+          final total = job.chapterCount;
+          const phase = PublicationProgress.compress;
+          if (total != null && total >= chapters) {
+            if (phase.shouldReport(chapters, total)) {
+              progress?.send(phase.message(chapters, total));
+            }
+          } else if (chapters == 1 || chapters % 100 == 0) {
             progress?.send('正在写入 EPUB，已压缩 $chapters 章');
           }
         }

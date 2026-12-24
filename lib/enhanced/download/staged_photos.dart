@@ -7,6 +7,7 @@ import 'book_review_images.dart';
 import 'download_epub.dart';
 import 'file_digest.dart';
 import 'file_photo.dart';
+import 'publication_progress.dart';
 
 /// Keep the background job small even when the caller owns a large batch.
 /// Write new pixels once per object, never the already file-backed old photos.
@@ -14,8 +15,9 @@ import 'file_photo.dart';
 Future<EpubRender> stagePhotos(
   EpubRender input,
   File file,
-  void Function() onCreated,
-) async {
+  void Function() onCreated, {
+  void Function(String)? onStatus,
+}) async {
   final candidates = <EpubIllustration, EpubIllustration?>{};
   // A batch of small distinct thumbnails can be as large as a few photos.
   // Keep tiny batches in memory to avoid a disk transaction per icon.
@@ -52,7 +54,7 @@ Future<EpubRender> stagePhotos(
   onCreated();
   final out = await file.open(mode: FileMode.writeOnly);
   try {
-    var offset = 0;
+    var offset = 0, count = 0;
     for (final image in candidates.keys) {
       final bytes = image.bytes;
       final sink = DigestSink();
@@ -78,6 +80,11 @@ Future<EpubRender> stagePhotos(
         height: image.height,
       );
       offset += bytes.length;
+      count++;
+      const phase = PublicationProgress.stage;
+      if (phase.shouldReport(count, candidates.length)) {
+        onStatus?.call(phase.message(count, candidates.length));
+      }
     }
     if (offset != total || await out.length() != total) {
       throw StateError('临时配图写入不完整');

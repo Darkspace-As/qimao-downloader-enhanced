@@ -255,11 +255,12 @@ List<String?> downloadVolumeLabels(Book book, Map<String, String> chapters, Down
 typedef ReviewPhotos = Map<Review,List<EpubIllustration>>;
 
 class EpubRender {
-  const EpubRender(this.images, this._build);
+  const EpubRender(this.images, this._build, {this.chapterCount});
+  final int? chapterCount;
   final ReviewPhotos images;
   final DownloadEpubResult Function(EpubWriter,ReviewPhotos) _build;
   DownloadEpubResult call(EpubWriter writer) => _build(writer,images);
-  EpubRender withImages(ReviewPhotos photos) => EpubRender(photos,_build);
+  EpubRender withImages(ReviewPhotos photos) => EpubRender(photos,_build,chapterCount:chapterCount);
 }
 
 EpubRender downloadRender(Book book, Map<String, String> chapters, {
@@ -274,7 +275,7 @@ EpubRender downloadRender(Book book, Map<String, String> chapters, {
   return EpubRender(reviews.images, (writer, images) => buildDownloadEpub(book, chapters,
     options: options, reviews: rows.withImages(images), cover: cover, modified: modified,
     chapterImages: chapterImages, preservedReviews: preservedReviews, preservedMedia: preservedMedia,
-    writer: writer, verifyRecovery: verifyRecovery));
+    writer: writer, verifyRecovery: verifyRecovery), chapterCount: book.catalog.length);
 }
 
 /// Pure bridge from acquired, authorized chapter text to the same EPUB3 engine

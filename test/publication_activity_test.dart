@@ -38,6 +38,30 @@ void main() {
         );
         expect(find.textContaining('%'), findsNothing);
         expect(tester.takeException(), isNull);
+        for (final (status, fraction) in const [
+          ('正在写入 EPUB，已压缩 1000/4000 章', .25),
+          ('正在整理配图，已暂存 400/800 张', .5),
+          ('正在增量合并，已处理 4000/4000 章', 1.0),
+          ('正在增量合并，已处理 8/0 章', null),
+          ('正在增量合并，已处理 章', null),
+          ('正在核验 EPUB 内容与评论', null),
+        ]) {
+          await tester.pumpWidget(page(PublicationActivity(status)));
+          expect(
+            tester
+                .widget<LinearProgressIndicator>(
+                  find.byType(LinearProgressIndicator),
+                )
+                .value,
+            fraction,
+          );
+          expect(find.textContaining('%'), findsNothing);
+          expect(
+            find.textContaining('仍需核验'),
+            fraction == 1 ? findsOneWidget : findsNothing,
+          );
+          expect(tester.takeException(), isNull);
+        }
         await tester.pumpWidget(
           page(const PublicationActivity('正在下载', progress: .4)),
         );

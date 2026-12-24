@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import '../download/file_digest.dart';
 import '../download/book_review_images.dart';
+import '../download/publication_progress.dart';
 import '../download/review_marker_audit.dart';
 import '../download/review_photo_binding.dart';
 import 'dart:isolate';
@@ -521,11 +522,11 @@ class IncrementalReviewEpub {
             expectedXmlHashes[name]=sha256.convert(bytes).toString();
             await writer.entry(name,Stream.value(bytes));
           }
+          var completedChapters = 0;
           for(final entry in zip.entries){
             check();
             final index=chapterPaths[entry.name];
             if(index!=null){
-              if (index==0 || index+1==book.catalog.length || (index+1)%25==0) pages.progress('校验及合并第 ${index+1}/${book.catalog.length} 章');
               final bytes=await zip.bytes(entry,limit:maxChapterXml);
               final doc=XmlDocument.parse(utf8.decode(bytes));
               final section=doc.descendants.whereType<XmlElement>().firstWhere((e)=>e.name.local=='section'&&_css(e,'chapter'));
@@ -538,6 +539,11 @@ class IncrementalReviewEpub {
               }
               if(await append(doc,book.catalog[index].id,paragraphs:ps)){changed.add(entry.name);await xml(entry.name,doc);}
               else{await writer.entry(entry.name,Stream.value(bytes));}
+              const phase = PublicationProgress.merge;
+              completedChapters++;
+              if (phase.shouldReport(completedChapters, chapterPaths.length)) {
+                pages.progress(phase.message(completedChapters, chapterPaths.length));
+              }
             }else if(entry.name=='EPUB/reviews.xhtml'){
               final bytes=await zip.bytes(entry,limit:maxChapterXml);
               final doc=XmlDocument.parse(utf8.decode(bytes));

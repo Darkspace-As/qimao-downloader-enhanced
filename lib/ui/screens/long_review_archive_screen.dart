@@ -3,6 +3,7 @@ import '../../enhanced/reviews/review_stage.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import '../widgets/publication_activity.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/book_provider.dart';
 import '../../enhanced/download/download_epub.dart';
@@ -92,7 +93,7 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
     catch(_) { _message='操作未完成。请在任务管理检查待确认副本，或从临时处理区恢复后重试。'; }
     finally { if(mounted)setState(()=>_busy=false); }
   }
-  void _progress(String message){if(mounted)setState(()=>_message=message);}
+  void _progress(String message){if(mounted && !(_merging && _cancelMerge))setState(()=>_message=message);}
   String _id(){
     final id=_book.text.trim();
     if(id.isEmpty || id.length>200)throw const FormatException('请输入有效书籍 ID');
@@ -388,8 +389,8 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
         icon:const Icon(Icons.cloud_download_outlined),label:const Text('七猫在线大容量补评')),
       TextButton.icon(onPressed:_busy?null:()=>_run(_recoverRounds),icon:const Icon(Icons.restore),
         label:const Text('恢复中断评论')),
-      if(_busy) const LinearProgressIndicator(semanticsLabel:'正在处理评论'),
-      Semantics(liveRegion:!_busy,child:Card.filled(
+      if(_busy && !_merging) const LinearProgressIndicator(semanticsLabel:'正在处理评论'),
+      if(!_merging) Semantics(liveRegion:!_busy,child:Card.filled(
         child:Padding(padding:const EdgeInsets.all(14),child:Text(_message,style:theme.textTheme.bodyMedium)))),
       ExpansionTile(key:const PageStorageKey('review-file-actions'),tilePadding:EdgeInsets.zero,
         title:const Text('导入、导出与清理'),leading:const Icon(Icons.folder_outlined),
@@ -422,6 +423,14 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
 
   @override
   Widget build(BuildContext context)=>Scaffold(
+    bottomNavigationBar: !_merging ? null : SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: Align(heightFactor: 1, child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: PublicationActivity(_message),
+      )),
+    ),
     appBar:AppBar(title:const Text('评论临时处理区'),actions:[
       if(_merging) IconButton(tooltip:_cancelMerge?'正在停止':'取消合并',
         onPressed:_cancelMerge?null:_cancel,icon:const Icon(Icons.stop_circle_outlined)),

@@ -264,7 +264,8 @@ class FanqieNovelBundle {
       {EpubReviewRecovery? baseline}) {
     final input = _withImages(const {});
     return EpubRender(reviewImages, (writer,images) =>
-        input._withImages(images).exportEpub(defaults, first, last, baseline: baseline, writer: writer));
+        input._withImages(images).exportEpub(defaults, first, last, baseline: baseline, writer: writer),
+        chapterCount: last - first + 1);
   }
 
   DownloadEpubResult exportEpub(DownloadEpubOptions defaults, int first, int last,

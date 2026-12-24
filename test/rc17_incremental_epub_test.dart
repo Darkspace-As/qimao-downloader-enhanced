@@ -181,6 +181,7 @@ void main(){
     final viaFile = await IncrementalReviewEpub.merge(store, reader, source, fromFile,
         imageFile: local, onProgress: status.add);
     expect(status, contains('正在读取并核验本地评论配图'));
+    expect(status, containsAllInOrder(['正在增量合并，已处理 1/1 章', '核验成品评论、配图和脚注']));
     expect(viaFile.verified['rc17BookImages'], 2);
     final raw = await fromFile.readAsBytes();
     final saved = EpubReviewRecovery.read(raw, book).media.reviews.values.single;
