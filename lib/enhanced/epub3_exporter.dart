@@ -16,7 +16,7 @@ class EpubIllustration {
   final String alt;
   final int? width, height;
   EpubIllustration({required List<int> bytes, this.alt = '',
-    this.width, this.height}) : bytes = List.unmodifiable(bytes);
+    this.width, this.height}) : bytes = Uint8List.fromList(bytes).asUnmodifiableView();
 }
 
 

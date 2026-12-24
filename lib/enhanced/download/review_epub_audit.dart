@@ -36,7 +36,9 @@ class ReviewEpubAudit {
       value.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 
   /// Reuse an already verified archive rather than decoding a second copy.
-  static ReviewEpubAudit inspectArchive(Archive archive) {
+  static ReviewEpubAudit inspectArchive(Archive archive, {
+    void Function(ArchiveFile, XmlDocument, Map<String,String>)? onDocument,
+  }) {
     final warnings = <String>{};
     var books = 0, paragraphs = 0, paragraphChapters = 0;
     var bookTexts = 0, bookRatings = 0, bookImages = 0, noteImages = 0;
@@ -49,7 +51,10 @@ class ReviewEpubAudit {
       final doc = XmlDocument.parse(utf8.decode(opf.content));
       for (final item in doc.descendants.whereType<XmlElement>().where((e) => e.name.local == 'item')) {
         final href = item.getAttribute('href'), media = item.getAttribute('media-type');
-        if (href != null && media != null) manifest[href] = media;
+        if (href != null && media != null) {
+          if (manifest.containsKey(href)) warnings.add('清单存在重复资源');
+          manifest[href] = media;
+        }
       }
     }
     final checkedImages = <String, bool>{};
@@ -108,6 +113,7 @@ class ReviewEpubAudit {
     for (final file in archive.files) {
       if (file.name != 'EPUB/reviews.xhtml' && !RegExp(r'^EPUB/text/chapter-\d+\.xhtml$').hasMatch(file.name)) continue;
       final doc = XmlDocument.parse(utf8.decode(file.content));
+      onDocument?.call(file, doc, manifest);
       final elements = doc.descendants.whereType<XmlElement>().toList();
       if (file.name == 'EPUB/reviews.xhtml') {
         for (final article in elements.where((e) => review(e) &&

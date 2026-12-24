@@ -131,7 +131,7 @@ class ReviewEpubExporter {
           final name = 'review-$number-${++imageNumber}.$extension';
           addAsset(name, extension == 'png' ? 'image/png' : 'image/jpeg', bytes);
           note.children.add(_el('p', {'class': 'no-indent review-image'}, [
-            _el('img', {'src': '$imagePrefix$name', 'alt': '评论图片'}),
+            _el('img', {'src': '$imagePrefix$name', 'alt': image.alt.isEmpty ? '评论图片' : image.alt}),
           ]));
         }
         if (review.type == ReviewType.book) {

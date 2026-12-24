@@ -1,0 +1,392 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:crypto/crypto.dart';
+import 'package:swiftcat_downloader/enhanced/download/download_history_native.dart';
+import 'package:swiftcat_downloader/enhanced/download/continuous_review_workspace_native.dart';
+import 'package:swiftcat_downloader/core/api_client.dart';
+import 'package:swiftcat_downloader/core/book_downloader.dart';
+import 'package:swiftcat_downloader/enhanced/download/epub_source_snapshot.dart';
+import 'package:swiftcat_downloader/enhanced/download/review_checkpoint.dart';
+import 'package:archive/archive.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
+import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
+import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
+import 'package:swiftcat_downloader/models/book.dart';
+import '../tool/export_download_sample.dart' show fixturePng;
+
+final book = Book(
+  bookId: 'test',
+  title: '原创测试',
+  author: '测试作者',
+  intro: '',
+  wordsNum: 16,
+  tags: '',
+  imgUrl: '',
+  catalog: [
+    for (final id in ['one', 'two'])
+      BookChapter(id: id, title: id, sort: id == 'one' ? 1 : 2),
+  ],
+);
+const text = {'one': '正文', 'two': '开头\n相同段落\n结尾'};
+final art = EpubIllustration(
+  bytes: fixturePng(18, 12),
+  alt: '河岸 & 山坡',
+  width: 18,
+  height: 12,
+);
+final a = EpubIllustration(bytes: fixturePng(8, 9));
+final b = EpubIllustration(bytes: fixturePng(9, 8));
+final cover = fixturePng(13, 17);
+
+Review row(String source, String id, {String? chapter, String? body}) => Review(
+  source: source,
+  id: id,
+  bookId: book.bookId,
+  chapterId: chapter,
+  body: body ?? '原创内容 $id',
+  type: chapter == null ? ReviewType.book : ReviewType.paragraph,
+  anchor: chapter == null
+      ? null
+      : ReviewAnchor.capture(
+          text[chapter]!.split('\n'),
+          chapter == 'one' ? 0 : 1,
+        ),
+);
+DownloadEpubResult initial(String source) {
+  final story = row(source, 'same'), note = row(source, 'same', chapter: 'two');
+  final vote = Review(
+    type: ReviewType.book,
+    source: source,
+    bookId: book.bookId,
+    id: 'score',
+    rating: 2,
+  );
+  return buildDownloadEpub(
+    book,
+    text,
+    options: const DownloadEpubOptions(),
+    cover: cover,
+    chapterImages: {
+      'one': [b],
+      'two': [art],
+    },
+    reviews: DownloadReviewData(
+      bookComplete: true,
+      paragraphComplete: true,
+      reviews: [story, vote, note],
+      images: {
+        story: [a, b],
+        note: [b, a],
+      },
+    ),
+  );
+}
+
+List<int> change(List<int> bytes, String path, String before, String after) {
+  final result = Archive();
+  for (final entry in ZipDecoder().decodeBytes(bytes).files) {
+    if (entry.name != path) {
+      result.addFile(entry);
+      continue;
+    }
+    final original = utf8.decode(entry.content);
+    expect(original, contains(before));
+    result.addFile(
+      ArchiveFile.string(path, original.replaceFirst(before, after)),
+    );
+  }
+  return ZipEncoder().encode(result);
+}
+
+void main() {
+  test(
+    'single pass commits a recoverable image-bearing copy before history completion',
+    () async {
+      final root = await Directory.systemTemp.createTemp('media-commit-');
+      EpubSourceSnapshot.configureDirectory(root.path);
+      addTearDown(() => root.delete(recursive: true));
+      final source = initial('qimao-response');
+      final original = EpubReviewRecovery.read(source.bytes, book);
+      const settings = DownloadEpubOptions(allowWithoutReviews: true);
+      final out = File('${root.path}/copy.epub');
+      final id = await DownloadHistory.begin({
+        'status': '进行中',
+      }, supportDirectory: root);
+      final downloader = BookDownloader(
+        ApiClient(),
+        contextReviewSource: (_, _, _, _) async => DownloadReviewData(
+          reviews: [row('qimao-response', 'next', chapter: 'two')],
+        ),
+      );
+      final result = await downloader.supplementEpub(
+        EpubSourceSnapshot(book, text, settings, cover),
+        out.path,
+        settings,
+        (_) {},
+        finalize: false,
+        preservedReviews: original.rows,
+        preservedMedia: original.media,
+        onPrepared: (output, metrics) async {
+          expect(await out.exists(), isFalse);
+          expect(metrics['preservedReviewImages'], 4);
+          expect(
+            metrics['outputEpubSha256'],
+            sha256.convert(output.bytes).toString(),
+          );
+          await DownloadHistory.update(id, {
+            'source': 'qimao',
+            'outputCommitVersion': 2,
+            'format': 'epub',
+            'status': '待确认文件',
+            'path': out.path,
+            'preparedStatus': '部分完成',
+            'outputSha256': metrics['outputEpubSha256'],
+            'metrics': metrics,
+            'bytes': output.bytes.length,
+          }, supportDirectory: root);
+        },
+      );
+      expect(result.paragraphReviewCount, 2);
+      expect(
+        await DownloadHistory.recoverPreparedOutput(id, supportDirectory: root),
+        isTrue,
+      );
+      expect(
+        await DownloadHistory.recoverPreparedOutput(id, supportDirectory: root),
+        isTrue,
+      );
+      final next = await (await EpubSourceSnapshot.open(
+        out.path,
+      )).readReviews();
+      EpubReviewRecovery.verifyPreserved(
+        next,
+        original.rows,
+        media: original.media,
+      );
+      expect(next.rows.length, 4);
+    },
+  );
+
+  test(
+    'reopen validates immutable media before requests, then replays an already committed output',
+    () async {
+      final root = await Directory.systemTemp.createTemp('media-resume-');
+      ContinuousReviewWorkspace.configureDirectory(root.path);
+      EpubSourceSnapshot.configureDirectory(root.path);
+      ReviewCheckpoint.configureDirectory(root.path, useFfi: true);
+      addTearDown(() async {
+        await ReviewCheckpoint.clearAll();
+        await root.delete(recursive: true);
+      });
+      const id = 'task-media';
+      final source = initial('qimao-response');
+      final original = EpubReviewRecovery.read(source.bytes, book);
+      const settings = DownloadEpubOptions(
+        continuousRequests: 100,
+        allowWithoutReviews: true,
+        authorizedOnlineReviews: true,
+        paragraphReviewLimit: 3,
+      );
+      final task = await ContinuousReviewWorkspace.create(
+        id,
+        EpubSourceSnapshot(book, text, settings, cover),
+        preservedReviews: original.rows,
+        preservedMedia: original.media,
+      );
+      await task.persist([row('qimao-response', 'new', chapter: 'two')]);
+      final dir = Directory('${task.directory.path}/original-media');
+      final blobs = await dir
+          .list()
+          .where((f) => !f.path.endsWith('index.json'))
+          .toList();
+      // Four unique blobs across the cover, two illustrations and four pictures.
+      expect(blobs, hasLength(4));
+      final damaged = File(blobs.first.path);
+      final saved = await damaged.readAsBytes();
+      await damaged.writeAsBytes([...saved]..last = saved.last ^ 1);
+      var calls = 0;
+      final metrics = <String, Object?>{};
+      final downloader = BookDownloader(
+        ApiClient(),
+        onMetrics: metrics.addAll,
+        continuousSource: (_, _, _) async {
+          calls++;
+        },
+      );
+      final out = File('${root.path}/book.epub');
+      Future<void> resume(bool exportOnly) => downloader.resumeContinuous(
+        id,
+        out.path,
+        (_) {},
+        null,
+        exportOnly: exportOnly,
+      );
+      await expectLater(resume(false), throwsStateError);
+      expect(calls, 0);
+      expect(await out.exists(), isFalse);
+      await damaged.delete();
+      await expectLater(resume(true), throwsStateError);
+      await damaged.writeAsBytes(saved);
+      await resume(true);
+      final bytes = await out.readAsBytes();
+      final actual = EpubReviewRecovery.read(bytes, book);
+      expect(actual.rows, hasLength(4));
+      EpubReviewRecovery.verifyPreserved(
+        actual,
+        original.rows,
+        media: original.media,
+      );
+      expect(metrics['preservedReviewImages'], 4);
+      expect(metrics['preservedChapterImages'], 2);
+      await resume(false);
+      expect(calls, 0);
+      expect(await out.readAsBytes(), bytes);
+      await out.writeAsBytes([...bytes]..last = bytes.last ^ 1);
+      await expectLater(resume(false), throwsStateError);
+      await expectLater(
+        downloader.finalizeContinuous(id, out.path),
+        throwsStateError,
+      );
+      expect(await dir.exists(), isTrue);
+      await out.writeAsBytes(bytes);
+      await downloader.finalizeContinuous(id, out.path);
+      expect(await dir.exists(), isFalse);
+      expect(await out.readAsBytes(), bytes);
+    },
+  );
+
+  for (final source in ['qimao-response', 'fanqie']) {
+    test(
+      '$source preserves bytes, per-scope order, body art and return links across three supplements',
+      () async {
+        final first = initial(source);
+        final baseline = EpubReviewRecovery.read(first.bytes, book);
+        expect(baseline.media.reviewCount, 4);
+        expect(baseline.media.chapterCount, 2);
+        var old = baseline;
+        for (var round = 1; round <= 3; round++) {
+          final fresh = row(source, 'new$round', chapter: 'two');
+          final duplicate = row(source, 'same', body: '冲突内容');
+          final settings = DownloadEpubOptions(
+            bookReviewLimit: 1,
+            paragraphReviewLimit: round + 1,
+            commentImages: round != 2,
+            allowWithoutReviews: true,
+          );
+          final result = await prepareDownloadEpub(
+            book,
+            text,
+            options: settings,
+            preservedReviews: old.rows,
+            preservedMedia: old.media,
+            collectionRange: (2, 2),
+            contextSource: (_, _, _, _) async => DownloadReviewData(
+              bookComplete: true,
+              paragraphComplete: true,
+              reviews: [duplicate, fresh],
+              images: {
+                duplicate: [a],
+                fresh: [art],
+              },
+            ),
+          );
+          expect(result.warnings.join(), contains('冲突'));
+          expect(result.bookImageCount, 2);
+          expect(result.bookRatingOnlyCount, 1);
+          expect(result.paragraphImageCount, [3, 3, 4][round - 1]);
+          final next = EpubReviewRecovery.read(result.bytes, book);
+          expect(next.audit.warnings, isEmpty);
+          expect(next.rows.length, 3 + round);
+          EpubReviewRecovery.verifyPreserved(next, old.rows, media: old.media);
+          expect(next.media.cover!.bytes, cover);
+          expect(next.media.chapters['two']!.single.alt, art.alt);
+          expect(next.media.chapters['two']!.single.width, 18);
+          expect(next.media.chapters['two']!.single.height, 12);
+          expect(next.media.chapters['two']!.single.bytes, art.bytes);
+          old = next;
+        }
+        EpubReviewRecovery.verifyPreserved(
+          old,
+          baseline.rows,
+          media: baseline.media,
+        );
+      },
+    );
+  }
+
+  test(
+    'renumbered range preserves just the selected chapter and book images',
+    () {
+      final all = EpubReviewRecovery.read(
+        initial('qimao-response').bytes,
+        book,
+      );
+      final range = book.copyWith(catalog: [book.catalog.last]);
+      final media = all.media.subset(all.rows, {'two'});
+      final output = buildDownloadEpub(
+        range,
+        text,
+        options: const DownloadEpubOptions(
+          paragraphReviews: false,
+          bookReviews: false,
+          commentImages: false,
+          illustrations: false,
+        ),
+        preservedReviews: all.rows,
+        preservedMedia: media,
+      );
+      final actual = EpubReviewRecovery.read(output.bytes, range);
+      expect(actual.media.chapters.keys, ['two']);
+      expect(actual.media.reviewCount, 4);
+      expect(actual.media.chapterCount, 1);
+      expect(actual.audit.paragraphRows, 1);
+      expect(() => all.media.verifyIn(actual.media), throwsStateError);
+    },
+  );
+
+  test(
+    'invalid image ownership, manifest, dimensions and return paths reject a merge',
+    () {
+      final source = initial('fanqie').bytes;
+      for (final (file, from, to) in [
+        (
+          'EPUB/reviews.xhtml',
+          'images/review-1-1.png',
+          'images/review-1-2.png',
+        ),
+        (
+          'EPUB/text/chapter-2.xhtml',
+          '../images/illustration-2-1.png',
+          '../images/illustration-1-1.png',
+        ),
+        ('EPUB/text/chapter-2.xhtml', 'width="18"', 'width="x"'),
+        (
+          'EPUB/text/chapter-2.xhtml',
+          'class="review-backlink"',
+          'class="missing"',
+        ),
+        (
+          'EPUB/package.opf',
+          'href="images/illustration-2-1.png"',
+          'href="images/invalid.png"',
+        ),
+      ]) {
+        final changed = change(source, file, from, to);
+        expect(
+          () => EpubReviewRecovery.read(changed, book),
+          throwsStateError,
+          reason: from,
+        );
+      }
+      final before = EpubReviewRecovery.read(source, book);
+      final changed = EpubReviewRecovery.read(
+        change(source, 'EPUB/text/chapter-2.xhtml', 'width="18"', 'width="19"'),
+        book,
+      );
+      expect(() => before.media.verifyIn(changed.media), throwsStateError);
+      expect(() => before.media.bind([], text.keys), throwsStateError);
+    },
+  );
+}

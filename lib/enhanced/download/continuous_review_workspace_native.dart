@@ -11,6 +11,7 @@ import 'download_epub.dart';
 import 'epub_source_snapshot.dart';
 import 'epub_review_recovery.dart';
 import 'review_diagnostics.dart';
+import 'workspace_epub_media.dart';
 
 class ContinuousReviewPending implements Exception {
   const ContinuousReviewPending(this.reason);
@@ -88,7 +89,8 @@ class ContinuousReviewWorkspace {
     await temp.rename(p.join(directory.path,'state.json'));
   }
   static Future<ContinuousReviewWorkspace> create(String id,EpubSourceSnapshot snapshot,{
-    List<Review> preservedReviews=const [],String? priorCoverage,Map<String,String> evaluationFields=const {},
+    List<Review> preservedReviews=const [],PreservedEpubMedia preservedMedia=PreservedEpubMedia.empty,
+    String? priorCoverage,Map<String,String> evaluationFields=const {},
   }) async {
     _checkId(id);
     final limit=snapshot.options.continuousRequests;
@@ -99,7 +101,7 @@ class ContinuousReviewWorkspace {
     }
     await dir.create();
     final workspace=ContinuousReviewWorkspace._(id,dir,{
-      'version':1,'id':id,'bookId':snapshot.book.bookId,'limit':limit,'used':0,
+      'version':preservedMedia.isEmpty ? 1 : 2,'id':id,'bookId':snapshot.book.bookId,'limit':limit,'used':0,
       'created':DateTime.now().toUtc().toIso8601String(),
       'allowPartial':snapshot.options.allowWithoutReviews,
       'bookComplete':!snapshot.options.bookReviews || preservedReviews.where((r)=>r.type==ReviewType.book).length>=snapshot.options.bookReviewLimit,
@@ -115,6 +117,11 @@ class ContinuousReviewWorkspace {
       if(preservedReviews.any((r)=>r.bookId!=snapshot.book.bookId)){throw StateError('原评论书籍身份不一致');}
       await workspace.persist(preservedReviews);
       if((await workspace.preservedRows()).length!=preservedReviews.length){throw StateError('原评论无法完整保存');}
+      if (!preservedMedia.isEmpty) {
+        stage='media';
+        preservedMedia.bind(await workspace.preservedRows(), snapshot.book.catalog.map((c) => c.id));
+        workspace._state['mediaDigest'] = await WorkspaceEpubMedia.save(dir, preservedMedia);
+      }
       stage='manifest';
       await workspace._loadLedger();
       await workspace._write();
@@ -140,7 +147,8 @@ class ContinuousReviewWorkspace {
     final state=jsonDecode(await file.readAsString()) as Map<String,dynamic>;
     final created=DateTime.tryParse(state['created']?.toString()??'');
     final age=created==null?null:DateTime.now().difference(created);
-    if(state['version']!=1||state['id']!=id||age==null||age.isNegative||age>=retention||
+    if(!const [1,2].contains(state['version']) ||
+      (state['version']==2)!=(state['mediaDigest'] is String) ||state['id']!=id||age==null||age.isNegative||age>=retention||
       !const [100,500,1000].contains(state['limit'])||state['used'] is! int||
       (state['used'] as int)<0||(state['used'] as int)>(state['limit'] as int)){
       throw StateError('连续任务清单异常或已超过24小时');
@@ -171,12 +179,24 @@ class ContinuousReviewWorkspace {
       }
     }
   }
-  Future<EpubSourceSnapshot> snapshot() async {
+  Future<PreservedEpubMedia> preservedMedia() async {
+    if (_state['version'] == 2) return WorkspaceEpubMedia.load(directory, _state['mediaDigest']);
+    if (await FileSystemEntity.type(p.join(directory.path,'original-media'),followLinks:false)
+        != FileSystemEntityType.notFound) {
+      throw StateError('连续任务缺少原图清单');
+    }
+    return PreservedEpubMedia.empty;
+  }
+  Future<EpubSnapshotReader> reader() async {
     final reader=await EpubSourceSnapshot.openDigest(digest(id));
     if(reader.book.bookId!=_state['bookId']||reader.options.continuousRequests!=limit){
       throw StateError('连续任务与正文快照身份不一致');
     }
-    return reader.readRange(1,reader.book.catalog.length);
+    return reader;
+  }
+  Future<EpubSourceSnapshot> snapshot() async {
+    final source=await reader();
+    return source.readRange(1,source.book.catalog.length);
   }
   Future<void> reserve() async {
     if(sourceStopped||remaining<=0){throw StateError('任务额度已用尽或来源已停止');}

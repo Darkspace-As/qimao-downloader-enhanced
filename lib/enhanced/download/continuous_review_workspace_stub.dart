@@ -13,7 +13,8 @@ class ContinuousReviewWorkspace {
   static Future<void> purgeExpired() async {}
   static Future<ContinuousReviewWorkspace> open(String id) async=>_unsupported();
   static Future<ContinuousReviewWorkspace> create(String id,EpubSourceSnapshot snapshot,{
-    List<Review> preservedReviews=const [],String? priorCoverage,Map<String,String> evaluationFields=const {},
+    List<Review> preservedReviews=const [],PreservedEpubMedia preservedMedia=PreservedEpubMedia.empty,
+    String? priorCoverage,Map<String,String> evaluationFields=const {},
   }) async=>_unsupported();
   static Future<void> discard(String id) async=>_unsupported();
   String get id=>_unsupported();
@@ -32,6 +33,8 @@ class ContinuousReviewWorkspace {
   Map<String,Object?> get outputMetrics=>_unsupported();
   List<String> get outputWarnings=>_unsupported();
   Map<String,String> get evaluation=>_unsupported();
+  Future<EpubSnapshotReader> reader() async=>_unsupported();
+  Future<PreservedEpubMedia> preservedMedia() async=>_unsupported();
   Future<EpubSourceSnapshot> snapshot() async=>_unsupported();
   Future<void> reserve() async=>_unsupported();
   Future<void> startSession() async=>_unsupported();

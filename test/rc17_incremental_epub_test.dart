@@ -10,6 +10,7 @@ import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_source_snapshot.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/enhanced/download/review_epub_audit.dart';
+import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
 
@@ -33,6 +34,10 @@ void main(){
     final source=File('${dir.path}/old.epub');await source.writeAsBytes(initial.bytes);
     await EpubSourceSnapshot.save(initial.bytes,EpubSourceSnapshot(book,texts,settings,png));
     final reader=await EpubSourceSnapshot.open(source.path);
+    final recovered = await reader.readReviews();
+    expect(recovered.hasImages, isTrue);
+    expect(recovered.hasBodyIllustrations, isTrue);
+    expect(recovered.supportsLosslessMerge, isTrue);
     final fresh=Review(type:ReviewType.paragraph,bookId:'pictures',chapterId:'c',id:'new',
       body:'新增文字评论',anchor:ReviewAnchor(index:0,text:'原创正文'));
     await store.add([old,fresh]);
@@ -47,6 +52,18 @@ void main(){
     final html=utf8.decode(await b.bytes(b.require('EPUB/text/chapter-1.xhtml')));
     expect(html,contains('旧图片评论'));expect(html,contains('新增文字评论'));
     expect(html,contains('review-image'));expect(html,contains('illustration'));
+    // An incremental book can also become the baseline of a normal supplement.
+    final next = EpubReviewRecovery.read(await output.readAsBytes(), book);
+    expect(next.supportsLosslessMerge, isTrue);
+    expect(next.media.reviewCount, 2);
+    final normal = buildDownloadEpub(book, texts, options: settings,
+      reviews: const DownloadReviewData(paragraphComplete:true),
+      preservedReviews: next.rows, preservedMedia: next.media);
+    final verified = EpubReviewRecovery.read(normal.bytes, book);
+    EpubReviewRecovery.verifyPreserved(verified, next.rows, media: next.media);
+    expect(verified.media.chapterCount, 1);
+    expect(verified.media.cover!.bytes, png);
+    expect(normal.paragraphImageCount, 2);
     final newImages=b.entries.where((e)=>e.name.startsWith('EPUB/images/rc18-')).toList();
     expect(newImages.length,1);expect(await b.bytes(newImages.single),png);
     expect(utf8.decode(await b.bytes(b.require('EPUB/package.opf'))),contains(newImages.single.name.substring(5)));

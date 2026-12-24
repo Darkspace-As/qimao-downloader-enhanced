@@ -17,7 +17,6 @@ import 'ios_book_transfer.dart';
 import '../models/book.dart';
 import '../enhanced/download/download_epub.dart';
 import '../enhanced/download/epub_source_snapshot.dart';
-import '../enhanced/download/epub_review_recovery.dart';
 import '../enhanced/download/continuous_review_workspace.dart';
 import '../enhanced/reviews/review.dart';
 
@@ -390,10 +389,11 @@ class BookDownloader {
   }
 
   Future<void> beginContinuousSupplement(String id,EpubSourceSnapshot snapshot,String path,void Function(String) status,
-    void Function(List<String>)? warnings,{required List<Review> preservedReviews,String? priorCoverage,
+    void Function(List<String>)? warnings,{required List<Review> preservedReviews,
+    PreservedEpubMedia preservedMedia=PreservedEpubMedia.empty,String? priorCoverage,
     Map<String,String> evaluationFields=const {}}) async {
     if(continuousSource==null){throw StateError('连续补评来源不可用');}
-    final workspace=await ContinuousReviewWorkspace.create(id,snapshot,preservedReviews:preservedReviews,
+    final workspace=await ContinuousReviewWorkspace.create(id,snapshot,preservedReviews:preservedReviews,preservedMedia:preservedMedia,
       priorCoverage:priorCoverage,evaluationFields:evaluationFields);
     onMetrics?.call({'transferMode':'local','rc19OriginalRows':preservedReviews.length});
     await _runContinuous(workspace,path,status,warnings,exportOnly:false);
@@ -406,12 +406,6 @@ class BookDownloader {
 
   Future<void> _runContinuous(ContinuousReviewWorkspace workspace,String path,void Function(String) status,
       void Function(List<String>)? warnings,{required bool exportOnly}) async {
-    await workspace.startSession();
-    try {
-    final snapshot=await workspace.snapshot();
-    ReviewDiagnostics.record('continuous.snapshotReady',{'revision':'rc22','chapters':snapshot.book.catalog.length});
-    onMetrics?.call({'rc19Continuous':true,'bodyPhase':'verified','bodyChapters':snapshot.book.catalog.length,
-      'totalChapters':snapshot.book.catalog.length,'rc19Used':workspace.used,'rc19Limit':workspace.limit});
     final existing=File(path);
     if(await FileSystemEntity.type(path,followLinks:false)!=FileSystemEntityType.notFound){
       if(workspace.outputDigest==null||await FileSystemEntity.type(path,followLinks:false)!=FileSystemEntityType.file||
@@ -420,6 +414,16 @@ class BookDownloader {
       warnings?.call(workspace.outputWarnings);
       return;
     }
+    await workspace.startSession();
+    try {
+    final snapshot=await workspace.snapshot();
+    final preserved=await workspace.preservedRows();
+    final media=await workspace.preservedMedia();
+    // Fail before spending any more requests if a committed attachment was lost.
+    media.bind(preserved, snapshot.book.catalog.map((chapter) => chapter.id));
+    ReviewDiagnostics.record('continuous.snapshotReady',{'revision':'rc22','chapters':snapshot.book.catalog.length});
+    onMetrics?.call({'rc19Continuous':true,'bodyPhase':'verified','bodyChapters':snapshot.book.catalog.length,
+      'totalChapters':snapshot.book.catalog.length,'rc19Used':workspace.used,'rc19Limit':workspace.limit});
     if (!exportOnly && !(workspace.bookComplete && workspace.paragraphComplete)) {
       if(workspace.sourceStopped || workspace.remaining<=0) {
         if(!snapshot.options.continuousExportPartial||workspace.paused)throw const ContinuousReviewPending('连续任务已停止或额度用尽，可直接导出已收集内容');
@@ -439,14 +443,12 @@ class BookDownloader {
     }
     status('正在统一生成最终 EPUB...');
     final options=DownloadEpubOptions.fromJson(snapshot.options.toJson(),allowWithoutReviews:exportOnly || autoPartial || workspace.allowPartial);
-    final preserved=await workspace.preservedRows();
-    final result=buildDownloadEpub(snapshot.book,snapshot.chapters,options:options,reviews:data,cover:snapshot.cover,preservedReviews:preserved);
-    final audit=EpubReviewRecovery.read(result.bytes,snapshot.book);
-    if(audit.rows.length!=result.bookReviewCount+result.paragraphReviewCount){throw StateError('最终 EPUB 评论核验不一致');}
-    EpubReviewRecovery.verifyPreserved(audit,preserved);
+    final result=buildDownloadEpub(snapshot.book,snapshot.chapters,options:options,reviews:data,
+      cover:snapshot.cover,preservedReviews:preserved,preservedMedia:media,verifyRecovery:true);
     final digest=sha256.convert(result.bytes).toString();
     final outputMetrics=<String,Object?>{...result.bookWriteMetrics,'writtenParagraph':result.paragraphReviewCount,
       'writtenParagraphChapters':result.paragraphChapterCount,'outputEpubSha256':digest,
+      'preservedReviewImages':media.reviewCount, 'preservedChapterImages':media.chapterCount,
       'rc19Used':workspace.used,'rc19Limit':workspace.limit,'rc19Exported':true};
     final finalWarnings=List<String>.unmodifiable({...result.warnings,...data.sourceWarnings});
     if(finalWarnings.isNotEmpty){
@@ -465,7 +467,7 @@ class BookDownloader {
 
   Future<void> finalizeContinuous(String id,String path) async {
     final workspace=await ContinuousReviewWorkspace.open(id);
-    final snapshot=await workspace.snapshot();
+    final snapshot=await workspace.reader();
     if(workspace.outputDigest==null||await FileSystemEntity.type(path,followLinks:false)!=FileSystemEntityType.file||
       (await sha256.bind(File(path).openRead()).first).toString()!=workspace.outputDigest){
       throw StateError('最终 EPUB 尚未保存或已变化，保留任务资料');
@@ -479,6 +481,8 @@ class BookDownloader {
 
   Future<DownloadEpubResult> supplementEpub(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
       void Function(String) status, {bool finalize = true, List<Review> preservedReviews = const [],
+        PreservedEpubMedia preservedMedia = PreservedEpubMedia.empty, Map<String,String> evaluationFields=const {},
+        Future<void> Function(DownloadEpubResult, Map<String,Object?>)? onPrepared,
         (int, int)? collectionRange}) async {
     if(options.continuousRequests>0&&options.authorizedOnlineReviews&&options.paragraphReviews){
       throw StateError('连续额度必须进入连续任务，禁止退回单轮补评');
@@ -487,34 +491,37 @@ class BookDownloader {
     onMetrics?.call({'bodyPhase': 'verified', 'bodyChapters': snapshot.book.catalog.length, 'transferMode': 'local'});
     final result = await prepareDownloadEpub(snapshot.book, snapshot.chapters, options: options,
       source: reviewSource, contextSource: contextReviewSource, cover: snapshot.cover, onStatus: status,
-      evaluationFields: evaluationSource?.call(snapshot.book) ?? const {}, preservedReviews: preservedReviews,
-      collectionRange: collectionRange);
-    // Even a zero-row baseline must not produce a silently unrecoverable
-    // supplement. Validate before committing a new output file.
-    final recovered = EpubReviewRecovery.read(result.bytes, snapshot.book);
-    EpubReviewRecovery.verifyPreserved(recovered, preservedReviews);
+      evaluationFields: {...evaluationFields, ...?evaluationSource?.call(snapshot.book)}, preservedReviews: preservedReviews,
+      preservedMedia: preservedMedia, verifyRecovery: true, collectionRange: collectionRange);
     final previous = preservedReviews.where((r) => r.type == ReviewType.paragraph).length;
-    final digest = await writeVerifiedEpub(path, result.bytes);
-    onMetrics?.call({'outputEpubSha256': digest});
-    onMetrics?.call({'preservedReviewRows': preservedReviews.length,
+    final metrics = <String,Object?>{
+      ...result.bookWriteMetrics, 'writtenParagraph': result.paragraphReviewCount,
+      'writtenParagraphChapters': result.paragraphChapterCount,
+      'preservedReviewRows': preservedReviews.length,
+      'preservedReviewImages': preservedMedia.reviewCount, 'preservedChapterImages': preservedMedia.chapterCount,
       'mergedReviewRows': result.bookReviewCount + result.paragraphReviewCount,
       'preservedParagraphRows': previous,
-      'addedParagraphRows': result.paragraphReviewCount - previous});
-    onMetrics?.call({...result.bookWriteMetrics, 'writtenParagraph': result.paragraphReviewCount,
-      'writtenParagraphChapters': result.paragraphChapterCount});
-    if (result.warnings.isEmpty && finalize) {
-      final cleanup = await _finishReviewExport(snapshot.book, options);
-      if (cleanup != null) {
-        return result.withWarnings([cleanup]);
+      'addedParagraphRows': result.paragraphReviewCount - previous,
+    };
+    var output = result;
+    await writeVerifiedEpub(path, result.bytes, onPrepared: (digest) async {
+      metrics['outputEpubSha256'] = digest;
+      if (!finalize || result.warnings.isNotEmpty) {
+        try {
+          await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(snapshot.book,
+            snapshot.chapters, options, preservedMedia.cover?.bytes ?? snapshot.cover));
+        } catch (_) {
+          output = result.withWarnings([...result.warnings, '补评副本后续快照不可用']);
+        }
       }
-      return result;
+      await onPrepared?.call(output, metrics);
+    });
+    onMetrics?.call(metrics);
+    if (output.warnings.isEmpty && finalize) {
+      final cleanup = await _finishReviewExport(snapshot.book, options);
+      if (cleanup != null) return output.withWarnings([cleanup]);
     }
-    try {
-      await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(snapshot.book, snapshot.chapters, options, snapshot.cover));
-    } catch (_) {
-      return result.withWarnings([...result.warnings, '补评副本已保存，但后续快照不可用']);
-    }
-    return result;
+    return output;
   }
 
   /// The history intent must be durable before the verified file becomes visible.

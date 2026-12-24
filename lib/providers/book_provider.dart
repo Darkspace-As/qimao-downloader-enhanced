@@ -155,6 +155,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
 
   Future<void> supplement(EpubSourceSnapshot snapshot, String path, DownloadEpubOptions options,
       {String? originalPath, bool finalize = true, List<Review> preservedReviews = const [],
+        PreservedEpubMedia preservedMedia = PreservedEpubMedia.empty,
         bool independent = false, ParagraphCoverage? priorCoverage, ParagraphCoverage? scannedCoverage,
         (int, int)? collectionRange, Map<String,String> evaluationFields=const {}}) async {
     if (state.isDownloading) return;
@@ -175,13 +176,14 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       },
       'status': '进行中', 'progress': 0.0};
     String? id;
+    Map<String, Object?>? preparedMetrics;
     try {
       id = await DownloadHistory.begin(record);
       await IosBookTransfer.begin();
       if(continuous){
         final warnings=<String>[];
         await _downloader.beginContinuousSupplement(id,EpubSourceSnapshot(book,snapshot.chapters,options,snapshot.cover),path,
-          (s)=>state=state.copyWith(status:s),warnings.addAll,preservedReviews:preservedReviews,
+          (s)=>state=state.copyWith(status:s),warnings.addAll,preservedReviews:preservedReviews,preservedMedia:preservedMedia,
           priorCoverage:priorCoverage?.states,evaluationFields:evaluationFields);
         final message=warnings.isEmpty?'连续补评完成':'连续补评部分收录：${warnings.join('；')}';
         await DownloadHistory.update(id,{...record,'metrics':readMetrics?.call(),'status':warnings.isEmpty?'完成':'部分完成',
@@ -192,14 +194,24 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
         await _downloader.finalizeContinuous(id,path);
         return;
       }
-      final result = await _downloader.supplementEpub(snapshot, path, options, (s) => state = state.copyWith(status: s), finalize: finalize, preservedReviews: preservedReviews, collectionRange: collectionRange);
-      if (finalize && result.warnings.isEmpty && originalPath != null) {
-        try { await EpubSourceSnapshot.discardForFile(originalPath); }
-        catch (_) { /* Saved output remains valid; manual snapshot cleanup remains available. */ }
-      }
+      final historyId = id;
+      final result = await _downloader.supplementEpub(snapshot, path, options, (s) => state = state.copyWith(status: s),
+        finalize: finalize, preservedReviews: preservedReviews, preservedMedia: preservedMedia,
+        evaluationFields: evaluationFields, collectionRange: collectionRange, onPrepared: (output, proof) async {
+          final measured = <String,Object?>{...?readMetrics?.call(), ...proof};
+          record.addAll({'source': 'qimao', 'outputCommitVersion': 2,
+            'outputSha256': proof['outputEpubSha256'], 'bytes': output.bytes.length});
+          await DownloadHistory.update(historyId, {
+            ...record, 'metrics': measured, 'status': '待确认文件',
+            'preparedStatus': output.warnings.isEmpty ? '完成' : '部分完成',
+            'completedChapters': book.catalog.length, 'warnings': output.warnings,
+            'reviewFinalized': finalize && output.warnings.isEmpty,
+          });
+          preparedMetrics = measured;
+        });
       final message = '${independent ? '独立评论新版' : '补评副本'}已保存 · 书评 ${result.bookReviewCount} 条 · 已定位段评 ${result.paragraphReviewCount} 条'
         '${result.warnings.isEmpty ? '' : '；${result.warnings.join('；')}'}';
-      final metrics = <String,Object?>{...?readMetrics?.call(), if (independent) 'independentReviewCopy': true};
+      final metrics = <String,Object?>{...?readMetrics?.call(), ...?preparedMetrics, if (independent) 'independentReviewCopy': true};
       final observed = ParagraphCoverage.parse(metrics['paragraphCoverageV1'],
         expectedChapters: collectionRange == null ? book.catalog.length :
           collectionRange.$2 - collectionRange.$1 + 1);
@@ -225,11 +237,19 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
         'progress': 1.0, 'completedChapters': book.catalog.length, 'reviewFinalized': finalize && result.warnings.isEmpty, 'bytes': await DownloadHistory.outputBytes(path),
         'outputModified': await DownloadHistory.outputModified(path), 'finishedAt': DateTime.now().toUtc().toIso8601String()});
       await DownloadHistory.update(id, record);
+      if (finalize && result.warnings.isEmpty && originalPath != null) {
+        try { await EpubSourceSnapshot.discardForFile(originalPath); }
+        catch (_) { /* Manual snapshot cleanup remains available. */ }
+      }
       state = state.copyWith(progress: 1, status: message);
     } on ContinuousReviewPending catch(e){
       state=state.copyWith(status:e.reason);
       if(id!=null){await DownloadHistory.update(id,{...record,'status':'暂停待导出','message':e.reason,'metrics':readMetrics?.call()});}
     } catch (_) {
+      if (preparedMetrics != null) {
+        state = state.copyWith(status: '补评副本待确认，请在任务管理核验已保存文件');
+        return;
+      }
       state = state.copyWith(status: '补评失败，原 EPUB 保留不变');
       if (id != null) {
         try { await DownloadHistory.update(id, {...record, 'status': '失败', 'message': state.status}); } catch (_) {}
@@ -254,7 +274,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     var message='暂停待导出';
     try {
       final workspace=await ContinuousReviewWorkspace.open(id);
-      final snapshot=await workspace.snapshot();
+      final snapshot=await workspace.reader();
       if(snapshot.book.bookId!=record['bookId']) throw StateError('任务书籍身份不一致');
       _reset(snapshot.book,snapshot.options,true);
       await IosBookTransfer.begin();

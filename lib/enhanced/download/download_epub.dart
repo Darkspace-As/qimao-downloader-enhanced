@@ -7,6 +7,8 @@ import '../reviews/review.dart';
 import 'review_diagnostics.dart';
 import 'review_epub_audit.dart';
 import 'epub_review_recovery.dart';
+import 'preserved_epub_media.dart';
+export 'preserved_epub_media.dart' show PreservedEpubMedia;
 import 'paragraph_collection_plan.dart';
 import '../reviews/review_exporter.dart';
 import '../reviews/review_epub_exporter.dart';
@@ -245,6 +247,8 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   List<int>? cover, DateTime? modified,
   Map<String, List<EpubIllustration>> chapterImages = const {},
   List<Review> preservedReviews = const [],
+  PreservedEpubMedia preservedMedia = PreservedEpubMedia.empty,
+  bool verifyRecovery = false,
 }) {
   options.validate();
   final missing = book.catalog.where((c) => chapters[c.id]?.trim().isNotEmpty != true).toList();
@@ -259,7 +263,17 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   }
   final ids = book.catalog.map((c) => c.id).toSet();
   final selected = <Review>[...preservedReviews];
-  final identities = preservedReviews.map(EpubReviewRecovery.identity).toSet();
+  final originals = {for (final row in preservedReviews) EpubReviewRecovery.identity(row): row};
+  final identities = originals.keys.toSet();
+  if (identities.length != preservedReviews.length || preservedReviews.any((r) => r.bookId != book.bookId)) {
+    throw StateError('原评论重复或与当前书籍不匹配');
+  }
+  if (originals.isNotEmpty && reviews.reviews.any((row) {
+    final prior = originals[EpubReviewRecovery.identity(row)];
+    return prior != null && (prior.body != row.body || prior.rating != row.rating);
+  })) {
+    warnings.add('补评记录与原评论正文或评分冲突，保留原评论及配图');
+  }
   bool isNew(Review row) => !identities.contains(EpubReviewRecovery.identity(row));
   if (options.bookReviews) {
     // Book quotas follow acceptance order. Display sorting and grouping
@@ -310,10 +324,28 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
     throw StateError('合并评论超过普通 EPUB 容量，请保留原文件并缩小范围');
   }
   final config = options.typography;
+  final images = <Review, List<EpubIllustration>>{
+    if (options.commentImages) ...reviews.images,
+    ...preservedMedia.bind(preservedReviews, ids),
+  };
+  if (options.commentImages && originals.isNotEmpty) {
+    for (final entry in reviews.images.entries) {
+      final old = originals[EpubReviewRecovery.identity(entry.key)];
+      if (old != null && old.body == entry.key.body && old.rating == entry.key.rating) {
+        images.putIfAbsent(old, () => entry.value);
+      }
+    }
+  }
+  if (preservedMedia.chapters.isNotEmpty && !config.showIllustrations) {
+    throw StateError('排版已关闭正文插图，不能无损补评');
+  }
+  if (preservedMedia.cover != null && !options.needsCover) {
+    throw StateError('排版已关闭封面，不能无损补评');
+  }
   final titleMetadata = downloadTitleMetadata(book, options.titlePage);
   final volumeLabels = downloadVolumeLabels(book, chapters, options);
   final epub = EpubBook(identifier: book.bookId, title: book.title, author: book.author,
-    description: book.intro, coverBytes: options.needsCover ? cover : null,
+    description: book.intro, coverBytes: options.needsCover ? preservedMedia.cover?.bytes ?? cover : null,
     includeCoverPage: options.cover, titlePage: options.titlePage, groupVolumes: options.preserveVolumes,
     titlePageMetadata: titleMetadata,
     infoFields: {'书名': book.title, '作者': book.author, '书籍 ID': book.bookId,
@@ -328,7 +360,8 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
     chapters: List.generate(book.catalog.length, (i) {
       final c = book.catalog[i];
       return EpubChapter(id: c.id, title: c.title, content: chapters[c.id]!,
-        volume: volumeLabels[i], illustrations: options.illustrations ? chapterImages[c.id] ?? const [] : const []);
+        volume: volumeLabels[i], illustrations: preservedMedia.chapters[c.id] ??
+          (options.illustrations ? chapterImages[c.id] ?? const [] : const []));
     }));
   final css = '''${Epub3Exporter.stylesheet}${config.toCss()}
 h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
@@ -341,14 +374,24 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
     configuration: config, css: css, modified: modified,
     downloadMarker: options.marker.name, markerColor: options.markerColor,
     markerScale: options.markerScale, customMarkerBytes: options.customMarkerBytes,
-    reviewImages: options.commentImages ? reviews.images : const {},
+    reviewImages: images,
     paragraphSourceCounts: options.paragraphCountMode == ParagraphCountMode.source ? reviews.paragraphSourceCounts : const {},
     preferSourceCount: options.paragraphCountMode == ParagraphCountMode.source);
   warnings.addAll(result.warnings);
   if (result.warnings.isNotEmpty && !options.allowWithoutReviews) {
     throw StateError(result.warnings.join('；'));
   }
-  final audit = ReviewEpubAudit.inspect(result.bytes);
+  final ReviewEpubAudit audit;
+  if (verifyRecovery || !preservedMedia.isEmpty) {
+    final recovered = EpubReviewRecovery.read(result.bytes, book);
+    EpubReviewRecovery.verifyPreserved(recovered, preservedReviews, media: preservedMedia);
+    audit = recovered.audit;
+    if (recovered.rows.length != audit.bookRows + audit.paragraphRows) {
+      throw StateError('最终 EPUB 评论核验不一致');
+    }
+  } else {
+    audit = ReviewEpubAudit.inspect(result.bytes);
+  }
   warnings.addAll(audit.warnings);
   final expectedBookRows = selected.where((r) => r.type == ReviewType.book);
   final expectedBook = expectedBookRows.length;
@@ -361,11 +404,9 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
   if (audit.bookTextRows != expectedText || audit.bookRatingRows != expectedRatings) {
     warnings.add('实际写入分类：文字书评 ${audit.bookTextRows}/$expectedText，纯评分 ${audit.bookRatingRows}/$expectedRatings');
   }
-  final expectedImages = options.commentImages
-    ? expectedBookRows.fold<int>(0, (n, row) => n + (reviews.images[row]?.length ?? 0)) : 0;
-  final expectedNoteImages = options.commentImages
-    ? selected.where((r) => r.type == ReviewType.paragraph)
-        .fold<int>(0, (n, row) => n + (reviews.images[row]?.length ?? 0)) : 0;
+  final expectedImages = expectedBookRows.fold<int>(0, (n, row) => n + (images[row]?.length ?? 0));
+  final expectedNoteImages = selected.where((r) => r.type == ReviewType.paragraph)
+        .fold<int>(0, (n, row) => n + (images[row]?.length ?? 0));
   if (audit.paragraphImageRows != expectedNoteImages) {
     warnings.add('实际写入段评图片 ${audit.paragraphImageRows}/$expectedNoteImages 张');
   }
@@ -399,6 +440,8 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
   Map<String, String> evaluationFields = const {},
   DownloadContextReviewSource? contextSource,
   List<Review> preservedReviews = const [],
+  PreservedEpubMedia preservedMedia = PreservedEpubMedia.empty,
+  bool verifyRecovery = false,
   (int, int)? collectionRange,
 }) async {
   options.validate();
@@ -449,7 +492,7 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
   }
   onStatus?.call('正在生成 EPUB3...');
   final result = buildDownloadEpub(book, chapters, options: options, reviews: data, cover: cover,
-    preservedReviews: preservedReviews);
+    preservedReviews: preservedReviews, preservedMedia: preservedMedia, verifyRecovery: verifyRecovery);
   ReviewDiagnostics.record('epub.result', {'bookRows': result.bookReviewCount, 'paragraphRows': result.paragraphReviewCount, 'bytes': result.bytes.length, 'warningCount': result.warnings.length});
   return result.withWarnings({...result.warnings, ...data.sourceWarnings});
 }

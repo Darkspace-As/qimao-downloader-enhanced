@@ -164,7 +164,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
   Future<void> _supplement(String id, {bool range = false, bool mergeWhole = false,
       ParagraphCollectionStrategy strategy = ParagraphCollectionStrategy.coverage}) async {
     if (_busy || ref.read(downloadProvider).isDownloading) return;
-    if (!await _confirm('补充书评与段评？', '仅处理有权使用的本地书籍。沿用原排版与当前评论数量设置，保存新的 EPUB 副本，不覆盖原文件。启用连续采集时，全书补评会使用当前任务总额度，批次间不输出 EPUB。临时评论断点可能已过期；新格式原文件内的评论将优先保留，旧格式、含评论图片或正文插图时只能在明确确认后独立另存，不能无损合并。降低收录上限不会删除已保留的评论。')) return;
+    if (!await _confirm('补充书评与段评？', '仅处理有权使用的本地书籍。沿用原排版与当前评论数量设置，保存新的 EPUB 副本，不覆盖原文件。启用连续采集时，全书补评会使用当前任务总额度，批次间不输出 EPUB。原有评论、配图和正文插图会按所选范围保留，降低上限不删除旧评论。缺少恢复标识的旧书只能确认后另存独立副本。')) return;
     if (!mounted || _busy || ref.read(downloadProvider).isDownloading) return;
     setState(() => _busy = true);
     try {
@@ -245,6 +245,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final output = await unusedBookPath(p.join(dir.path, '${safeBookFileName(snapshot.book.title, snapshot.book.bookId)}$rangeLabel-$suffix.epub'));
       if (!mounted || ref.read(downloadProvider).isDownloading) return;
       await ref.read(downloadProvider.notifier).supplement(snapshot, output, options, originalPath: path, finalize: !range && !mergeWhole && !independent, preservedReviews: preserved, independent: independent,
+        preservedMedia: independent ? PreservedEpubMedia.empty : recovered.media.subset(preserved, selectedIds),
         priorCoverage: mergeWhole ? prior : prior?.slice(first,last),
         scannedCoverage: mergeWhole ? scanned : scanned?.slice(first,last),
         collectionRange: mergeWhole ? (first,last) : null,evaluationFields:recovered.evaluationFields);
