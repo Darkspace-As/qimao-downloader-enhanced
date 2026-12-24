@@ -3,11 +3,14 @@
 import 'review_source_fields.dart';
 
 class FanqieBookReviewPage {
-  FanqieBookReviewPage._(this.rows, this.rejected, this.hasMore, this.cursor);
+  FanqieBookReviewPage._(this.rows, this.rejected, this.hasMore, this.cursor,
+    this.reportedTotal, this.totalInvalid);
   final List<Map<String, dynamic>> rows;
   final int rejected;
   final bool? hasMore;
   final String? cursor;
+  final int? reportedTotal;
+  final bool totalInvalid;
 
   static Map<String, dynamic> _map(Object? value) =>
       value is Map<String, dynamic> ? value : const {};
@@ -73,8 +76,13 @@ class FanqieBookReviewPage {
     }
     final more = data['has_more'];
     final next = data['cursor'];
+    // Optional authorized-service total, not a guess from page size, a UI
+    // label, paragraph count, or a nested unverified upstream field.
+    final rawTotal = data['total'];
+    final total = ReviewSourceFields.nonnegativeCount(rawTotal);
     return FanqieBookReviewPage._(List.unmodifiable(rows), rejected,
       more is bool ? more : null,
-      next is String && next.trim().isNotEmpty && next.length <= 2048 ? next : null);
+      next is String && next.trim().isNotEmpty && next.length <= 2048 ? next : null,
+      total, rawTotal != null && total == null);
   }
 }

@@ -12,9 +12,10 @@ typedef FanqieRead = Future<Map<String, dynamic>> Function(String path, Map<Stri
 
 class FanqieBookReviewResult {
   const FanqieBookReviewResult(this.rows, this.requested, this.pages, this.rejected, this.stopReason,
-    {this.duplicates = 0});
+    {this.duplicates = 0, this.reportedTotal});
   final List<Map<String, dynamic>> rows;
   final int requested, pages, rejected, duplicates;
+  final int? reportedTotal;
   int get knownLikes => rows.where((row) => row['likes'] != null).length;
   int get knownTimes => rows.where((row) => row['time'] != null).length;
   final String stopReason;
@@ -26,6 +27,8 @@ class FanqieBookReviewResult {
     'source_end' => '来源明确结束',
     'disabled' => '未开启书评',
     'invalid_rows' => '来源记录不完整',
+    'source_count_conflict' => '来源报告总数存在矛盾，已保留有效评价',
+    'source_count_gap' => '来源结束但仍有未取得评价',
     'missing_cursor' => '缺少有效续页信息',
     'repeated_cursor' => '重复分页游标，已停止',
     'page_limit' => '达到本次分页上限',
@@ -288,6 +291,7 @@ class FanqieServiceClient {
     final seen = <String, String>{}, cursors = <String>{};
     String? cursor;
     var pages = 0, rejected = 0, duplicates = 0;
+    int? reportedTotal;
     var stopReason = limit == 0 ? 'disabled' : 'page_limit';
     for (var page = 0; texts.length < limit && page < 10; page++) {
       onStatus?.call('正在获取书评 ${texts.length}/$limit');
@@ -297,6 +301,9 @@ class FanqieServiceClient {
           'count': '${limit - texts.length}', 'cursor': ?cursor});
         final response = FanqieBookReviewPage.parse(data, bookId);
         rejected += response.rejected;
+        final inconsistentTotal = response.totalInvalid ||
+          (reportedTotal != null && response.reportedTotal != null && reportedTotal != response.reportedTotal);
+        reportedTotal ??= response.reportedTotal;
         for (final row in response.rows) {
           final id = row['id'] as String;
           // Mutable likes, nickname and optional timestamp are not identity.
@@ -317,6 +324,17 @@ class FanqieServiceClient {
           } else if (ratings.length < limit) {
             ratings.add(row);
           }
+        }
+        // Reaching a configured cap does not prove source completeness;
+        // contradictory counts are always visible, even at that cap.
+        if (inconsistentTotal || (reportedTotal != null && seen.length > reportedTotal)) {
+          stopReason = 'source_count_conflict';
+          break;
+        }
+        if (response.hasMore == false && reportedTotal != null &&
+            seen.length < reportedTotal && texts.length + ratings.length < limit) {
+          stopReason = 'source_count_gap';
+          break;
         }
         if (response.hasMore == true && response.cursor != null && cursors.contains(response.cursor)) {
           stopReason = 'repeated_cursor';
@@ -355,12 +373,13 @@ class FanqieServiceClient {
     }
     if (rejected > 0 && stopReason == 'target') stopReason = 'invalid_rows';
     final report = FanqieBookReviewResult(List.unmodifiable(rows), limit, pages, rejected, stopReason,
-      duplicates: duplicates);
+      duplicates: duplicates, reportedTotal: reportedTotal);
     if (limit > 0) {
       ReviewDiagnostics.record('fanqie.book.end', {
       'source': 'fanqie', 'bookId': bookId, 'mode': retainPartialOnFailure ? 'preview' : 'download',
       'target': limit, 'pages': pages, 'rows': rows.length, 'rejected': rejected,
-      'duplicates': duplicates, 'textRows': report.textCount, 'ratingRows': report.ratingCount,
+      'duplicates': duplicates, 'reportedTotal': reportedTotal,
+      'textRows': report.textCount, 'ratingRows': report.ratingCount,
       'knownLikes': report.knownLikes, 'knownTimes': report.knownTimes,
         'complete': report.complete, 'stopReason': stopReason,
       });

@@ -143,6 +143,43 @@ void main() {
     expect(report.complete, isFalse);
   });
 
+  test('declared evaluation totals detect gaps and contradictions without inventing rows', () async {
+    FanqieServiceClient source(Object total, {bool more = false}) => FanqieServiceClient((_, _) async =>
+      {'book_id': '123', 'scope': 'book_reviews', 'has_more': more, 'total': total,
+        'comments': [{'comment_id': 'r', 'text': '原创书评'}]});
+    final gap = await source(12).previewBookReviews('123', 20, interval: Duration.zero);
+    expect(gap.rows.length, 1);
+    expect(gap.reportedTotal, 12);
+    expect(gap.stopReason, 'source_count_gap');
+    expect(gap.complete, isFalse);
+    final contradiction = await source(0).previewBookReviews('123', 1, interval: Duration.zero);
+    expect(contradiction.rows.length, 1);
+    expect(contradiction.stopReason, 'source_count_conflict');
+    expect(contradiction.complete, isFalse);
+    final malformed = await source('not-a-count').previewBookReviews('123', 20, interval: Duration.zero);
+    expect(malformed.reportedTotal, isNull);
+    expect(malformed.stopReason, 'source_count_conflict');
+    final target = await source(12).previewBookReviews('123', 1, interval: Duration.zero);
+    expect(target.complete, isTrue);
+    expect(target.stopReason, 'target');
+  });
+
+  test('source total changing across pages preserves observations and stops', () async {
+    var calls = 0;
+    final service = FanqieServiceClient((_, _) async {
+      calls++;
+      return {'book_id': '123', 'scope': 'book_reviews', 'total': calls == 1 ? 5 : 6,
+        'has_more': true, 'cursor': 'next-$calls',
+        'comments': [{'comment_id': 'r$calls', 'text': '原创书评$calls'}]};
+    });
+    final report = await service.previewBookReviews('123', 20, interval: Duration.zero);
+    expect(calls, 2);
+    expect(report.rows.length, 2);
+    expect(report.reportedTotal, 5);
+    expect(report.stopReason, 'source_count_conflict');
+    expect(report.complete, isFalse);
+  });
+
   test('configured review limit bounds oversized pages and terminal metadata is not inferred', () async {
     var count = '';
     final service = FanqieServiceClient((path, query) async {
