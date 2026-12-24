@@ -11,8 +11,8 @@ concurrency:
 jobs:
   reader:
     if: github.ref == 'refs/heads/dev/maofan-v3-codex-unified' || github.ref == 'refs/heads/dev/maofan-v3'
-    runs-on: macos-15
-    timeout-minutes: 45
+    runs-on: macos-15-intel
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 26
@@ -23,6 +23,8 @@ jobs:
           sudo xcode-select -s "$selected/Contents/Developer"
           xcodebuild -version
           xcrun simctl list runtimes
+      - name: Warm up the iPhone while building
+        run: python3 tool/run_simulator_smoke.py --boot
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -47,9 +49,12 @@ jobs:
       - name: Build simulator entry point
         if: always() && !cancelled()
         run: flutter build ios --simulator --debug -t tool/simulator_smoke.dart
-      - name: iPhone and iPad screenshots with native bridge
+      - name: iPhone light mode screenshots with native bridge
         if: always() && !cancelled()
-        run: python3 tool/run_simulator_smoke.py
+        run: python3 tool/run_simulator_smoke.py iPhone
+      - name: iPad dark mode screenshots with native bridge
+        if: always() && !cancelled()
+        run: python3 tool/run_simulator_smoke.py iPad
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
         with:

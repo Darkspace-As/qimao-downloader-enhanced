@@ -80,7 +80,7 @@ Future<void> main() async {
   Future<void> capture(String name) async {
     await Future<void>.delayed(const Duration(milliseconds: 1250));
     signal('ready').writeAsStringSync(name);
-    for (var i = 0; i < 120 && signal('ready').existsSync(); i++) {
+    for (var i = 0; i < 480 && signal('ready').existsSync(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
     if (signal('ready').existsSync()) {

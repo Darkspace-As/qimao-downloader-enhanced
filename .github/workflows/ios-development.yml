@@ -67,6 +67,7 @@ jobs:
           cp CHANGELOG.md TEST_REPORT.md "$out/"
           cd "$out"
           mv qimao-ios-unsigned.ipa MaoFan.ipa
+          shasum -a 256 MaoFan.ipa > SHA256SUMS
           python3 - <<'PY'
           import json, os, pathlib
           p = pathlib.Path("manifest.json")

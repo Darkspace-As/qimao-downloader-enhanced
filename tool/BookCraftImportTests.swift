@@ -16,13 +16,22 @@ final class MaoFanImportTests: XCTestCase {
         for file in samples {
             let original = try IndexedPublication.open(file, verifyAll: true)
             XCTAssertFalse(original.resourcePaths.isEmpty)
-            var draft = try store.importFile(file)
-            draft.title = "校订 · " + draft.title
-            let saved = try store.save(draft)
+            print("Verifying", file.lastPathComponent)
+            let draft = try store.importFile(file)
+            let title = "校订 · " + draft.title
+            let saved = try store.commitEdits(draft, operations: [
+                .metadata(title: title, author: draft.author)
+            ])
             let reopened = try store.read(saved.id)
-            XCTAssertEqual(reopened.title, draft.title)
+            XCTAssertEqual(reopened.title, title)
             let prepared = try store.prepareEPUB(reopened)
             XCTAssertFalse(prepared.publication.resourcePaths.isEmpty)
+            XCTAssertEqual(prepared.publication.title, title)
+            XCTAssertEqual(prepared.publication.documentCount, original.documentCount)
+            for path in original.resourcePaths where path.hasPrefix("EPUB/images/") {
+                let before = try XCTUnwrap(original.resourceData(at: path))
+                XCTAssertEqual(try prepared.publication.resourceData(at: path), before, path)
+            }
             XCTAssertTrue(prepared.report.missing.isEmpty, file.lastPathComponent)
             print("BookCraft verified import, edit, reload and export", file.lastPathComponent)
         }
