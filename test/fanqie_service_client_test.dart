@@ -143,6 +143,47 @@ void main() {
     expect(report.complete, isFalse);
   });
 
+  test('Fanqie request budget counts text and rating-only rows together', () async {
+    final counts = <String>[];
+    var page = 0;
+    final service = FanqieServiceClient((_, query) async {
+      counts.add(query['count']!);
+      page++;
+      return {'book_id': '123', 'scope': 'book_reviews', 'has_more': true,
+        'cursor': 'cursor-$page',
+        'comments': page == 1
+          ? [
+              {'comment_id': 'text', 'text': '原创书评'},
+              {'comment_id': 'rating', 'text': '', 'score': 2},
+            ]
+          : [
+              {'comment_id': 'third', 'text': '另一条原创书评'},
+              {'comment_id': 'fourth', 'text': '第四条原创书评'},
+            ]};
+    });
+    final report = await service.previewBookReviews('123', 3, interval: Duration.zero);
+    expect(counts, ['3', '1']);
+    expect(report.rows.length, 3);
+    expect(report.textCount, 2);
+    expect(report.ratingCount, 1);
+    expect(report.stopReason, 'target');
+    expect(report.complete, isTrue);
+  });
+
+  test('Fanqie repeated cursors stop before a duplicate request', () async {
+    var calls = 0;
+    final service = FanqieServiceClient((_, _) async {
+      calls++;
+      return {'book_id': '123', 'scope': 'book_reviews', 'has_more': true,
+        'cursor': 'same', 'comments': [{'comment_id': 'r$calls', 'text': '原创$calls'}]};
+    });
+    final report = await service.previewBookReviews('123', 10, interval: Duration.zero);
+    expect(calls, 2);
+    expect(report.rows.length, 2);
+    expect(report.stopReason, 'repeated_cursor');
+    expect(report.complete, isFalse);
+  });
+
   test('configured review limit bounds oversized pages and terminal metadata is not inferred', () async {
     var count = '';
     final service = FanqieServiceClient((path, query) async {

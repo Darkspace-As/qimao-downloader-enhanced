@@ -131,6 +131,32 @@ void main() {
     expect(result.sourceExhausted, isFalse);
   });
 
+  test('Qimao preview counts rating-only rows against the same request cap', () async {
+    final requested = <String?>[];
+    var page = 0;
+    final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 3, (cursor) async {
+      requested.add(cursor);
+      page++;
+      return {'data': {
+        if (page == 1) 'evaluates_info': {'eval_comment_count': 10},
+        'next_id': 'cursor-$page',
+        'list': page == 1
+          ? [
+              {'comment_id': 'text', 'content': '原创书评'},
+              {'comment_id': 'rating', 'content': '', 'eval_rating': 2},
+            ]
+          : [
+              {'comment_id': 'third', 'content': '另一条原创书评'},
+              {'comment_id': 'fourth', 'content': '第四条原创书评'},
+            ],
+      }};
+    }, interval: Duration.zero);
+    expect(requested, [null, 'cursor-1']);
+    expect(result.reviews.length, 3);
+    expect(result.reviews.where((r) => r.isRatingOnly).length, 1);
+    expect(warning, isNull);
+  });
+
   test('preview retains valid first page and explains missing continuation', () async {
     final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 20, (_) async =>
       {'data': {'evaluates_info': {'eval_comment_count': 1310}, 'list': [
