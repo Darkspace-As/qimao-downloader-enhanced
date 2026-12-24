@@ -23,6 +23,40 @@ Future<void> pumpCenter(WidgetTester tester, Size size,
 }
 
 void main() {
+  testWidgets('iPad task panes keep the recovery filter and search when narrowed', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1194, 834);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(overrides: [
+      downloadHistoryLoaderProvider.overrideWithValue(() async => [
+        {'recordId':'a','title':'山水原书','source':'qimao','format':'epub',
+          'status':'待确认文件','outputCommitVersion':2},
+        {'recordId':'b','title':'山水副本','source':'fanqie','format':'epub','status':'部分完成'},
+      ]),
+    ],child: const MaterialApp(home:DownloadCenterScreen())));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('task-panes')),findsOneWidget);
+    await tester.enterText(find.byType(TextField).first,'山水');
+    await tester.tap(find.text('待核验'));
+    await tester.pumpAndSettle();
+    expect(find.text('山水副本'),findsNothing);
+    expect(find.text('核验已保存文件'),findsOneWidget);
+    tester.view.physicalSize = const Size(375, 800);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('task-panes')),findsNothing);
+    expect(find.text('山水'),findsOneWidget);
+    expect(find.text('山水副本'),findsNothing);
+    await tester.enterText(find.byType(TextField).first,'不存在的书名');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('清除搜索和筛选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('清除搜索和筛选'));
+    await tester.pumpAndSettle();
+    expect(find.text('山水副本'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('incremental history offers recovery and separates rating and image counts', (tester) async {
     await pumpCenter(tester,const Size(320,640),()async=>[
       for(final pending in [true,false]) {

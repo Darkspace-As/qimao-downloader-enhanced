@@ -40,7 +40,36 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
   bool _busy = false;
   bool _wasDownloading = false;
   String _filter = 'all';
+  final _search = TextEditingController();
   String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _filterHistory({String? query, String? filter}) {
+    setState(() {
+      if (query != null) _query = query.trim().toLowerCase();
+      if (filter != null) _filter = filter;
+      _visible = _pageSize;
+      _selected.clear();
+    });
+  }
+
+  bool _matchesHistory(Map<String, dynamic> row) {
+    final exists = row['existingPath'] != null;
+    final matches = switch (_filter) {
+      'pending' => row['status'] == '待确认文件',
+      'partial' => row['status'] == '部分完成',
+      'exists' => exists && row['status'] != '待确认文件',
+      'missing' => !exists && row['status'] != '待确认文件',
+      _ => true,
+    };
+    return matches && ['title', 'author', 'bookId'].any((key) =>
+        (row[key]?.toString() ?? '').toLowerCase().contains(_query));
+  }
   static const _pageSize = 20;
   int _visible = _pageSize;
 
@@ -570,7 +599,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
 
   Widget _historyCard(Map<String, dynamic> record, bool active) {
     final id = record['recordId'];
-    final exists = record['existingPath'] != null;
+    final exists = record['existingPath'] != null && record['status'] != '待确认文件';
     final status = record['status'] == '进行中' && !active ? '中断或未确认' : record['status']?.toString() ?? '未知';
     final manageable = id is String && !active && !_busy;
     final fileKind = ['epub', 'singleTxt'].contains(record['format']);
@@ -733,22 +762,27 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     final metrics = ref.watch(downloadMetricsProvider);
     if (_wasDownloading && !state.isDownloading && !kIsWeb) _history = _load();
     _wasDownloading = state.isDownloading;
-    return Scaffold(appBar: AppBar(title: const Text('任务管理'), actions: [
+    final compact = MediaQuery.sizeOf(context).width < 420 || MediaQuery.textScalerOf(context).scale(16) > 22;
+    final toggle = _busy || state.isDownloading ? null : () => setState(() {
+      _selecting = !_selecting;
+      _selected.clear();
+    });
+    return Scaffold(appBar: AppBar(title: const Text('任务管理', maxLines: 1, overflow: TextOverflow.ellipsis), actions: [
       if (!kIsWeb) IconButton(tooltip: '正文快照管理', onPressed: _busy || state.isDownloading ? null : _manageSnapshots, icon: const Icon(Icons.storage)),
       if (!kIsWeb) IconButton(tooltip: '刷新历史与文件状态', onPressed: _busy ? null : _refresh, icon: const Icon(Icons.refresh)),
-      if (!kIsWeb) TextButton(onPressed: _busy || state.isDownloading ? null : () => setState(() {
-        _selecting = !_selecting; _selected.clear();
-      }), child: Text(_selecting ? '取消' : '选择')),
+      if (!kIsWeb && compact)
+        IconButton(tooltip: _selecting ? '取消选择' : '选择记录', onPressed: toggle,
+            icon: Icon(_selecting ? Icons.close : Icons.checklist))
+      else if (!kIsWeb)
+        TextButton(onPressed: toggle, child: Text(_selecting ? '取消' : '选择')),
     ]), body: SafeArea(top: false, child: LayoutBuilder(builder: (context, constraints) {
-      final inset = ((constraints.maxWidth - 760) / 2).clamp(16.0, double.infinity);
-      return ListView(padding: EdgeInsets.symmetric(vertical: 16, horizontal: inset), children: [
-      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+      final split = constraints.maxWidth >= 960 && constraints.maxWidth >= 810 * scale &&
+          constraints.maxHeight >= 460;
+      final current = Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('当前任务', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
-        if (metrics.isNotEmpty) _TaskMetrics(metrics: metrics),
-        const SizedBox(height: 8),
-        ExpansionTile(tilePadding: EdgeInsets.zero, title: const Text('运行状态与详细信息'), initiallyExpanded: metrics.isEmpty, children: [SelectableText(state.status)]),
-        TextButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReviewDiagnosticsScreen())), icon: const Icon(Icons.bug_report_outlined), label: const Text('查看诊断日志')),
+        if (state.status.isNotEmpty) SelectableText(state.status),
         if (!state.isDownloading && (state.status.startsWith('错误:') || state.status.contains('失败') || state.status.contains('部分内容不可用') || state.status.contains('补评副本已保存'))) const DiagnosticExportButton(),
         if (state.isDownloading) ...[
           const SizedBox(height: 8), LinearProgressIndicator(value: state.progress.clamp(0.0, 1.0).toDouble()),
@@ -758,22 +792,35 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
               ref.read(qimaoCollectorProvider).pause();
               setState(() {});
             }, icon: const Icon(Icons.pause), label: Text(ref.read(qimaoCollectorProvider).pauseRequested ? '正在暂停评论收录' : '暂停评论收录并保存进度')),
-          const Text('iOS 正文传输可由系统在后台继续；评论和 EPUB 处理仍可能等待回到前台。')
+          const Text('iOS 后台可继续传输正文。请回到前台完成评论收录和 EPUB 导出。')
         ],
-      ]))),
-      const SizedBox(height: 16),
+        ExpansionTile(tilePadding: EdgeInsets.zero,
+          title: Text(metrics.isEmpty ? '任务诊断' : '运行状态与详细信息'),
+          children: [
+            if (metrics.isNotEmpty) _TaskMetrics(metrics: metrics),
+            TextButton.icon(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => const ReviewDiagnosticsScreen())),
+              icon: const Icon(Icons.bug_report_outlined), label: const Text('查看诊断日志')),
+          ]),
+      ])));
+      final history = <Widget>[
       Text('下载历史', style: Theme.of(context).textTheme.titleLarge),
       if (!kIsWeb) Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: TextField(
-        onChanged: (v) => setState(() { _query = v.trim().toLowerCase(); _visible = _pageSize; _selected.clear(); }),
-        decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: '搜索书名、作者或 ID', border: OutlineInputBorder()),
+        controller: _search,
+        onChanged: (v) => _filterHistory(query: v),
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(prefixIcon: const Icon(Icons.search), labelText: '搜索书名、作者或 ID',
+          suffixIcon: _search.text.isEmpty ? null : IconButton(tooltip: '清除搜索', icon: const Icon(Icons.clear),
+            onPressed: () { _search.clear(); _filterHistory(query: ''); }),
+          border: const OutlineInputBorder()),
       )),
       if (kIsWeb) const Text('Web 端不提供本地文件历史操作。')
       else ...[
         Wrap(spacing: 8, children: [
-          for (final filter in [('all', '全部'), ('exists', '文件存在'), ('missing', '缺失 / 未校验')])
-            ChoiceChip(label: Text(filter.$2), selected: _filter == filter.$1, onSelected: (_) => setState(() {
-              _filter = filter.$1; _visible = _pageSize; _selected.clear();
-            })),
+          for (final filter in [('all', '全部'), ('pending', '待核验'), ('partial', '部分完成'),
+              ('exists', '文件存在'), ('missing', '缺失 / 未校验')])
+            ChoiceChip(label: Text(filter.$2), selected: _filter == filter.$1,
+                onSelected: (_) => _filterHistory(filter: filter.$1)),
         ]),
         FutureBuilder<List<Map<String, dynamic>>>(future: _history, builder: (context, snapshot) {
           if (snapshot.hasError) {
@@ -782,11 +829,19 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           }
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
           final records = snapshot.data!;
-          final rows = records.where((r) => (_filter == 'all' || (_filter == 'exists' ? r['existingPath'] != null : r['existingPath'] == null)) &&
-            ['title', 'author', 'bookId'].any((key) => (r[key]?.toString() ?? '').toLowerCase().contains(_query))).toList();
+          final rows = records.where(_matchesHistory).toList();
+          final pending = records.where((r) => r['status'] == '待确认文件').length;
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('共 ${records.length} 条 · 文件存在 ${records.where((r) => r['existingPath'] != null).length} 条'),
-            if (rows.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 20), child: Text('暂无符合条件的记录')),
+            Text('匹配 ${rows.length} / ${records.length} 条 · 待核验 $pending 条'),
+            if (_filter == 'pending' && rows.isNotEmpty)
+              const Text('核对文件大小和摘要后才能确认完成。缺失或变更的文件会保留待确认状态。'),
+            if (records.isEmpty)
+              const Padding(padding: EdgeInsets.symmetric(vertical: 20), child: Text('暂无下载记录。完成下载后可在这里打开或分享文件。'))
+            else if (rows.isEmpty) ...[
+              const Text('暂无符合条件的记录'),
+              TextButton.icon(icon: const Icon(Icons.filter_alt_off_outlined), label: const Text('清除搜索和筛选'),
+                onPressed: () { _search.clear(); _filterHistory(query: '', filter: 'all'); }),
+            ],
             for (final row in rows.take(_visible)) _historyCard(row, state.isDownloading),
             if (rows.length > _visible) Center(child: OutlinedButton(
               onPressed: () => setState(() => _visible += _pageSize),
@@ -794,9 +849,22 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           ]);
         }),
       ],
-      const SizedBox(height: 20),
-      const ExpansionTile(title: Text('辅助：本地导出任务'), children: [OfflineTaskPanel()]),
-    ]);
+      ];
+      const local = ExpansionTile(title: Text('辅助：本地导出任务'), children: [OfflineTaskPanel()]);
+      final inset = ((constraints.maxWidth - 760) / 2).clamp(16.0, double.infinity);
+      if (!split) {
+        return ListView(key: const ValueKey('tasks-stacked'),
+          padding: EdgeInsets.symmetric(vertical: 16, horizontal: inset),
+          children: [current, const SizedBox(height: 16), ...history, const SizedBox(height: 20), local]);
+      }
+      return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1380),
+        child: Row(key: const ValueKey('task-panes'), children: [
+          Expanded(flex: 4, child: ListView(primary: false, key: const ValueKey('tasks-current'),
+            padding: const EdgeInsets.all(16), children: [current, local])),
+          const VerticalDivider(width: 1),
+          Expanded(flex: 6, child: ListView(primary: false, key: const ValueKey('tasks-history'),
+            padding: const EdgeInsets.all(20), children: history)),
+        ])));
     })), bottomNavigationBar: _selecting ? SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: Wrap(
       alignment: WrapAlignment.spaceEvenly, spacing: 8, children: [
         Text('已选 ${_selected.length} 项'),
