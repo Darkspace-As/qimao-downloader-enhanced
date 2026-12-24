@@ -2,6 +2,7 @@
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import '../../enhanced/download/fanqie_novel_bundle.dart';
 import '../../enhanced/download/fanqie_service_client.dart';
@@ -135,7 +136,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     if(mounted)setState(()=>_status='批量导出已完成，文件见书籍设置 → 任务管理');
   }
 
-  Future<void> _downloadOnline(bool epub) async {
+  Future<void> _downloadOnline(bool epub, {bool attachReviews = false}) async {
     final service = _service;
     if (service == null) {
       setState(() => _status = '实时搜索不需要服务；下载正文与书评需要可用的自有只读服务。');
@@ -145,16 +146,32 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     final first = int.tryParse(_first.text) ?? 0, last = int.tryParse(_last.text) ?? 0;
     final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('确认下载并导出'),
-      content: const Text('仅获取当前有权保存的官网可见正文；EPUB 按猫番设置收录书评。权限错误或限流立即停止，不保证 App 全文。'),
+      content: Text(attachReviews
+        ? '仅导入有权保存的同书、所选章节评论 JSON。段评须包含完整原文锚点，不执行书源脚本；最终只保存 EPUB。'
+        : '仅获取当前有权保存的官网可见正文；EPUB 按猫番设置收录评论。权限错误或限流立即停止，不保证 App 全文。'),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('确认'))],
     ));
     if (confirmed != true || !mounted) return;
+    String? reviewInput;
+    if (attachReviews) {
+      final picked = await FilePicker.platform.pickFiles(type: FileType.custom,
+        allowedExtensions: ['json'], withData: false);
+      if (picked == null || !mounted) return;
+      final item = picked.files.single;
+      final path = item.path;
+      if (path == null || item.size > FanqieNovelBundle.maxBytes ||
+          await File(path).length() > FanqieNovelBundle.maxBytes) {
+        throw const FormatException('评论资料过大或不可读取');
+      }
+      reviewInput = await File(path).readAsString();
+    }
     final settings = await DownloadSettings.load();
-    final bundle = await service.download(book, first, last,
+    var bundle = await service.download(book, first, last,
       reviewLimit: epub && settings.bookReviews ? settings.bookReviewLimit : 0,
       onStatus: (status) { if (mounted) setState(() => _status = status); });
     if (!mounted) return;
+    if (reviewInput != null) bundle = bundle.withReviewFile(reviewInput);
     await _export(bundle, epub);
   }
 
@@ -187,9 +204,13 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       final warnings = result?.warnings ?? const <String>[];
       await DownloadHistory.update(id, {...record, 'status': warnings.isEmpty ? '完成' : '部分完成',
         'message': '番茄官网可见范围导出（自有服务）', 'progress': 1.0, 'completedChapters': book.catalog.length,
+        if (result != null) 'metrics': {'writtenBook': result.bookReviewCount,
+          'writtenParagraph': result.paragraphReviewCount,
+          'writtenParagraphChapters': result.paragraphChapterCount,
+          'bodyChapters': book.catalog.length, 'totalChapters': book.catalog.length},
         'reviewFinalized': true, 'bytes': await DownloadHistory.outputBytes(path), 'outputModified': await DownloadHistory.outputModified(path),
         'finishedAt': DateTime.now().toUtc().toIso8601String()});
-      final description = result == null ? 'TXT 正文' : '书评 ${result.bookReviewCount} 条';
+      final description = result == null ? 'TXT 正文' : '书评 ${result.bookReviewCount} 条 · 段评 ${result.paragraphReviewCount} 条';
       if (mounted) setState(() => _status = '已保存 ${p.basename(path)}；$description。本次临时资料已释放。');
     } catch (_) {
       if (saved) {
@@ -237,7 +258,9 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
             icon: const Icon(Icons.link), label: const Text('连接下载服务')),
           const Text('正文与书评下载需要连接自有服务。'),
         ],
-        FilledButton(onPressed: _busy ? null : () => _run(() => _downloadOnline(true)), child: const Text('下载并导出 EPUB（含书评）')),
+        FilledButton(onPressed: _busy ? null : () => _run(() => _downloadOnline(true)), child: const Text('下载并导出 EPUB')),
+        if (_service != null) TextButton.icon(onPressed: _busy ? null : () => _run(() => _downloadOnline(true, attachReviews: true)),
+          icon: const Icon(Icons.add_comment_outlined), label: const Text('附加已授权评论资料')),
         OutlinedButton(onPressed: _busy ? null : () => _run(() => _downloadOnline(false)), child: const Text('下载并导出 TXT')),
       ] else if (_onlineResults.isNotEmpty) ...[
         for (final item in _onlineResults) ListTile(title: Text(item.title), subtitle: Text(item.author),

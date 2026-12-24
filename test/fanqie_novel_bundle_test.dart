@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/enhanced/download/fanqie_novel_bundle.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review_anchor.dart';
 
 void main() {
   final data = <String, dynamic>{'version': 1, 'source': 'fanqie', 'bookId': '123', 'title': '原创小说', 'author': '原创作者',
@@ -34,6 +35,31 @@ void main() {
       {'type':'book','source':'fanqie','bookId':'other','id':'r1','body':'原创评价'},
     ]})), throwsFormatException);
   });
+  test('authorized paragraph records export actual anchored comments without claiming completeness', () {
+    final bundle = FanqieNovelBundle.parse(jsonEncode(data));
+    final row = {'type': 'paragraph', 'source': 'fanqie', 'bookId': '123', 'id': 'p1',
+      'chapterId': '1', 'body': '原创段评', 'anchor': ReviewAnchor(index: 0, text: '原创第一段').toJson()};
+    final merged = bundle.withReviewFile(jsonEncode({'version': 1, 'reviews': [row]}));
+    expect(merged.reviews.length, 2);
+    final first = merged.exportEpub(const DownloadEpubOptions(), 1, 1);
+    expect(first.bookReviewCount, 1);
+    expect(first.paragraphReviewCount, 1);
+    expect(first.paragraphChapterCount, 1);
+    expect(first.warnings, isNotEmpty);
+    final second = merged.exportEpub(const DownloadEpubOptions(), 2, 2);
+    expect(second.paragraphReviewCount, 0);
+    expect(() => bundle.withReviewFile(jsonEncode({'version': 1, 'reviews': [
+      {...row, 'anchor': ReviewAnchor(index: 0, text: '原创第一').toJson()},
+    ]})), throwsFormatException);
+    expect(() => bundle.withReviewFile(jsonEncode({'version': 1, 'reviews': [
+      {...row, 'source': 'moyue'},
+    ]})), throwsFormatException);
+    final ambiguous = FanqieNovelBundle.parse(jsonEncode({...data,
+      'chapters': [{'id': '1', 'title': '第一章', 'content': '原创第一段\n原创第一段'}]}));
+    expect(() => ambiguous.withReviewFile(jsonEncode({'version': 1, 'reviews': [row]})),
+      throwsFormatException);
+  });
+
   test('reject wrong source, mixed book and invalid chapter range', () {
     expect(() => FanqieNovelBundle.parse(jsonEncode({...data, 'source': 'qimao'})), throwsFormatException);
     expect(() => FanqieNovelBundle.parse(jsonEncode({...data, 'reviews': [

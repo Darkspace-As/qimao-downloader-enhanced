@@ -42,4 +42,8 @@
 - [Legado 书源架构文档](https://github.com/LegadoTeam/Legado-docs/blob/main/guide/introduction.md)：搜索、书籍资料、章节目录、正文分离的来源契约参考；不执行任意来源脚本或引入未经授权的具体规则。
 - 既有 [FANQIE_INTEGRATION_PLAN.md](FANQIE_INTEGRATION_PLAN.md)、[REVIEW_SOURCE_AUDIT.md](REVIEW_SOURCE_AUDIT.md)、[PROJECT_FREEZE.md](PROJECT_FREEZE.md) 保留原有来源和授权限制。公开书源规则不等于版权许可或接口授权。真实书评/段评来源待核验，不宣称已取得新的合法接口。
 
+## RC27 来源结构专项（初步）
+
+见 [READER_SOURCE_REVIEW_AUDIT.md](READER_SOURCE_REVIEW_AUDIT.md)。新增授权服务书评结构归一化、分页边界、同书段评完整锚点导入与历史实写数量。未承诺真实书源可用，未接入其他来源凭据或限制修改。
+
 源代码、CI、未签名包与真实设备验收分开记录。此文档不修改封存历史或已发行版本状态。

@@ -6,10 +6,13 @@ import 'download_epub.dart';
 
 /// Explicitly authorized local data, not an upstream API response.
 class FanqieNovelBundle {
-  FanqieNovelBundle._(this.book, this.chapters, this.reviews, {this.bookReviewsComplete = false, this.websiteVisible = false});
+  FanqieNovelBundle._(this.book, this.chapters, this.reviews, {this.bookReviewsComplete = false,
+    this.websiteVisible = false, this.sourceWarnings = const []});
   final bool bookReviewsComplete, websiteVisible;
-  FanqieNovelBundle withSourceResult(bool complete) => FanqieNovelBundle._(book, chapters, reviews,
-    bookReviewsComplete: complete, websiteVisible: true);
+  final List<String> sourceWarnings;
+  FanqieNovelBundle withSourceResult(bool complete, {List<String> warnings = const []}) =>
+      FanqieNovelBundle._(book, chapters, reviews, bookReviewsComplete: complete,
+        websiteVisible: true, sourceWarnings: List.unmodifiable(warnings));
   final Book book;
   final Map<String, String> chapters;
   final List<Review> reviews;
@@ -53,21 +56,10 @@ class FanqieNovelBundle {
     }
     final rawReviews = root['reviews'] ?? const [];
     if (rawReviews is! List || rawReviews.length > 10000) throw const FormatException('书评数量无效');
-    final reviews = <Review>[];
-    final seen = <String>{};
-    for (final raw in rawReviews) {
-      if (raw is! Map<String, dynamic>) throw const FormatException('书评格式无效');
-      final review = Review.fromJson(raw);
-      if (review.type != ReviewType.book || review.bookId != id || review.source != 'fanqie' ||
-          review.id == null || review.id!.isEmpty || review.id!.length > 200 ||
-          (review.body?.length ?? 0) > 20000 || (review.nickname?.length ?? 0) > 500 ||
-          (review.body?.trim().isNotEmpty != true && review.rating == null)) {
-        throw const FormatException('仅支持同一本番茄小说的真实书评记录');
-      }
-      if (!seen.add(review.id!)) continue;
-      reviews.add(Review(type: ReviewType.book, id: review.id, source: 'fanqie', bookId: bookId,
-        body: review.body, nickname: review.nickname, rating: review.rating, likes: review.likes, time: review.time));
-    }
+    final reviews = _mergeReviews(id, chapters, const [], rawReviews.map((raw) {
+      if (raw is! Map<String, dynamic>) throw const FormatException('评论格式无效');
+      return Review.fromJson(raw);
+    }));
     final book = Book(bookId: bookId, title: field(root, 'title', 500), author: field(root, 'author', 500),
       intro: root['intro'] == null ? '' : field(root, 'intro', 10000), wordsNum: words, tags: '', imgUrl: '',
       catalog: List.unmodifiable(catalog));
@@ -105,43 +97,91 @@ class FanqieNovelBundle {
       'title': title, 'author': author, 'chapters': parts}));
   }
 
-  /// Import only normalized book reviews of the same source and book.
+  /// Accept normalized book/paragraph records only for this book and selected
+  /// chapter identity. Full original anchor text (not a preview) is required.
+  static List<Review> _mergeReviews(String id, Map<String, String> chapters,
+      Iterable<Review> existing, Iterable<Review> incoming) {
+    final merged = <(ReviewType, String?, String), Review>{
+      for (final row in existing) (row.type, row.chapterId, row.id!): row,
+    };
+    final paragraphs = <String, List<String>>{};
+    for (final row in incoming) {
+      final rid = row.id;
+      if (row.source != 'fanqie' || row.bookId != id || rid == null ||
+          rid.trim().isEmpty || rid.length > 200 ||
+          (row.body?.length ?? 0) > 20000 || (row.nickname?.length ?? 0) > 500 ||
+          (row.body?.trim().isNotEmpty != true && !row.isRatingOnly)) {
+        throw const FormatException('评论必须属于当前番茄书籍且具有真实身份及内容');
+      }
+      ReviewAnchor? anchor;
+      if (row.type == ReviewType.paragraph) {
+        final chapterId = row.chapterId;
+        final sourceAnchor = row.anchor;
+        if (chapterId == null || !chapters.containsKey(chapterId) ||
+            sourceAnchor == null || sourceAnchor.text.trim().isEmpty ||
+            sourceAnchor.text.length > 20000 ||
+            (sourceAnchor.previousText?.length ?? 0) > 20000 ||
+            (sourceAnchor.nextText?.length ?? 0) > 20000) {
+          throw const FormatException('段评缺少当前范围内的章节或完整原文锚点');
+        }
+        final body = paragraphs.putIfAbsent(chapterId, () => chapters[chapterId]!
+            .replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n'));
+        final match = sourceAnchor.locate(body);
+        if (match.index == null) throw const FormatException('段评原文不匹配或重复，拒绝猜测位置');
+        anchor = ReviewAnchor.capture(body, match.index!);
+      } else if (row.type != ReviewType.book) {
+        throw const FormatException('当前 EPUB 仅支持书评与准确定位的段评，章评不混入段评');
+      }
+      final normalized = Review(type: row.type, source: 'fanqie', bookId: 'fanqie:$id',
+        id: rid, chapterId: row.chapterId, anchor: anchor, body: row.body, nickname: row.nickname,
+        rating: row.rating, likes: row.likes, time: row.time, parentId: row.parentId);
+      final key = (row.type, row.chapterId, rid);
+      final previous = merged[key];
+      if (previous != null) {
+        // A duplicate with differing content or anchor is not a new review.
+        if (jsonEncode(previous.toJson()) != jsonEncode(normalized.toJson())) {
+          throw const FormatException('同一评论身份内容冲突');
+        }
+      } else {
+        merged[key] = normalized;
+      }
+      if (merged.length > 10000) throw const FormatException('评论数量超限');
+    }
+    return List.unmodifiable(merged.values);
+  }
+
+  /// A manually supplied authorized capture is temporary; it cannot prove
+  /// that every chapter/source page has been queried.
   FanqieNovelBundle withReviewFile(String input) {
-    if (utf8.encode(input).length > maxBytes) throw const FormatException('书评文件过大');
+    if (utf8.encode(input).length > maxBytes) throw const FormatException('评论文件过大');
     final data = ReviewBatch.importJson(input);
     if (data.issues.isNotEmpty || data.reviews.length > 10000) {
-      throw const FormatException('书评 JSON 不完整或超限');
+      throw const FormatException('评论 JSON 不完整或超限');
     }
     final originalId = book.bookId.substring('fanqie:'.length);
-    final merged = <String, Review>{for (final row in reviews) row.id!: row};
-    for (final row in data.reviews) {
-      if (row.type != ReviewType.book || row.source != 'fanqie' || row.bookId != originalId ||
-          row.id == null || row.id!.isEmpty || row.id!.length > 200 ||
-          (row.body?.length ?? 0) > 20000 || (row.nickname?.length ?? 0) > 500 ||
-          (row.body?.trim().isNotEmpty != true && row.rating == null)) {
-        throw const FormatException('书评必须属于当前番茄书籍 ID');
-      }
-      merged[row.id!] = Review(type: ReviewType.book, id: row.id, source: 'fanqie',
-        bookId: book.bookId, body: row.body, nickname: row.nickname,
-        rating: row.rating, likes: row.likes, time: row.time);
-    }
-    if (merged.length > 10000) throw const FormatException('书评数量超限');
-    return FanqieNovelBundle._(book, chapters, List.unmodifiable(merged.values));
+    return FanqieNovelBundle._(book, chapters, _mergeReviews(originalId, chapters, reviews, data.reviews),
+      bookReviewsComplete: bookReviewsComplete, websiteVisible: websiteVisible, sourceWarnings: sourceWarnings);
   }
 
   DownloadEpubResult exportEpub(DownloadEpubOptions defaults, int first, int last) {
     final selected = selectBook(first, last);
     final settings = defaults.toJson();
-    settings['paragraphReviews'] = false;
     final title = Map<String, dynamic>.from(defaults.titlePage.toJson());
     title['platform'] = '番茄小说';
     title['tagBookId'] = null;
     title['selectedTags'] = <String>[];
     settings['titlePage'] = title;
-    return buildDownloadEpub(selected, chapters,
+    final ids = selected.catalog.map((chapter) => chapter.id).toSet();
+    final selectedReviews = reviews.where((row) =>
+      row.type == ReviewType.book || ids.contains(row.chapterId)).toList();
+    final result = buildDownloadEpub(selected, chapters,
       options: DownloadEpubOptions.fromJson(settings, allowWithoutReviews: true),
-      reviews: DownloadReviewData(reviews: reviews, bookComplete: bookReviewsComplete,
-        sourceWarnings: websiteVisible ? const ['正文仅为官网可见范围，不保证与 App 全文一致'] : const []));
+      reviews: DownloadReviewData(reviews: selectedReviews, bookComplete: bookReviewsComplete));
+    return DownloadEpubResult(result.bytes, List.unmodifiable({
+      ...result.warnings, ...sourceWarnings,
+      if (websiteVisible) '正文仅为官网可见范围，不保证与 App 全文一致',
+    }), result.bookReviewCount, result.paragraphReviewCount,
+      paragraphChapterCount: result.paragraphChapterCount);
   }
 
   Book selectBook(int first, int last) {

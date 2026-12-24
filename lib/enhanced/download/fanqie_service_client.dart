@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import '../../models/book.dart';
 import 'fanqie_novel_bundle.dart';
+import 'fanqie_book_review_page.dart';
 
 typedef FanqieRead = Future<Map<String, dynamic>> Function(String path, Map<String, String> query);
 
@@ -268,38 +269,49 @@ class FanqieServiceClient {
       chapters.add({'id': chapter.id, 'title': chapter.title, 'content': text, 'volume': chapter.volume});
     }
     final reviews = <Map<String, dynamic>>[];
-    final seen = <String>{}, cursors = <String>{};
+    final seen = <String, Map<String, dynamic>>{}, cursors = <String>{};
     String? cursor;
     var complete = reviewLimit == 0;
+    var rejected = 0;
     for (var page = 0; reviews.length < reviewLimit && page < 10; page++) {
       onStatus?.call('正在获取书评 ${reviews.length}/$reviewLimit');
-      final data = await get('/api/comment', {'book_id': book.bookId, 'count': '$reviewLimit',
-        'cursor': ?cursor});
-      if (_id(data['book_id']) != book.bookId || data['scope'] != 'book_reviews') throw const FormatException('书评身份无效');
-      for (final raw in _list(data['comments'])) {
-        final row = _map(raw);
-        final id = row['comment_id'];
-        final body = _text(row['text']);
-        final score = row['score'];
-        if (id is! String || id.isEmpty || !seen.add(id)) continue;
-        if (body.trim().isEmpty && (score is! num || !score.isFinite)) continue;
-        final likes = row['like_count'];
-        reviews.add({'type': 'book', 'id': id, 'source': 'fanqie', 'bookId': book.bookId,
-          'body': body.isEmpty ? null : body, 'nickname': _text(row['user_name']),
-          'rating': score is num && score.isFinite ? score : null,
-          'likes': likes is int && likes >= 0 ? likes : null});
+      final data = await get('/api/comment', {'book_id': book.bookId,
+        'count': '${reviewLimit - reviews.length}', 'cursor': ?cursor});
+      final response = FanqieBookReviewPage.parse(data, book.bookId);
+      rejected += response.rejected;
+      for (final row in response.rows) {
+        final id = row['id'] as String;
+        final previous = seen[id];
+        if (previous != null) {
+          if (jsonEncode(previous) != jsonEncode(row)) {
+            throw const FormatException('同一书评 ID 内容冲突');
+          }
+          continue;
+        }
+        seen[id] = row;
+        reviews.add(row);
+        if (reviews.length >= reviewLimit) {
+          break;
+        }
       }
-      if (reviews.length >= reviewLimit || data['has_more'] == false) {
-        complete = true;
+      if (reviews.length >= reviewLimit) {
+        complete = true; // Only the configured number of valid unique rows.
         break;
       }
-      final next = data['cursor'];
-      if (data['has_more'] != true || next is! String || next.isEmpty || !cursors.add(next)) break;
+      if (response.hasMore == false) {
+        complete = rejected == 0;
+        break;
+      }
+      final next = response.cursor;
+      if (response.hasMore != true || next == null || !cursors.add(next)) {
+        break; // Missing or repeated continuation is not source completion.
+      }
       cursor = next;
     }
     return FanqieNovelBundle.parse(jsonEncode({'version': 1, 'source': 'fanqie',
       'bookId': book.bookId, 'title': book.title, 'author': book.author,
       if (book.intro.trim().isNotEmpty) 'intro': book.intro,
-      'chapters': chapters, 'reviews': reviews})).withSourceResult(complete);
+      'chapters': chapters, 'reviews': reviews})).withSourceResult(complete,
+        warnings: [if (rejected > 0) '书评中有 $rejected 条缺少稳定身份或有效内容，未收录']);
   }
 }

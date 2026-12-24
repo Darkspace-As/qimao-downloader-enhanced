@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/enhanced/download/fanqie_service_client.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
+import 'package:swiftcat_downloader/enhanced/download/fanqie_book_review_page.dart';
 
 void main() {
   test('public search uses online metadata without a service and rejects local index fallback', () async {
@@ -31,6 +32,22 @@ void main() {
     expect(() => FanqieServiceClient.validateBase('http://example.com'), throwsFormatException);
     expect(() => FanqieServiceClient.validateBase('https://a:b@example.com'), throwsFormatException);
   });
+  test('nested review capture requires stable IDs, preserves full text and never invents pagination', () {
+    final page = FanqieBookReviewPage.parse({'book_id': '123', 'scope': 'book_reviews',
+      'data': {'data_list': [
+        {'comment_id': 'r1', 'comment': {'common': {'content': {'text': '原创完整书评'},
+          'user_info': {'base_info': {'user_name': '原创读者'}}}}},
+        {'comment': {'common': {'content': {'text': '没有稳定 ID'}}}},
+      ]}}, '123');
+    expect(page.rows.single['body'], '原创完整书评');
+    expect(page.rows.single['nickname'], '原创读者');
+    expect(page.rejected, 1);
+    expect(page.hasMore, isNull);
+    expect(page.cursor, isNull);
+    expect(() => FanqieBookReviewPage.parse({'book_id': '456', 'scope': 'book_reviews',
+      'comments': []}, '123'), throwsFormatException);
+  });
+
   test('documented read-only service contract exports genuine book reviews', () async {
     final service = FanqieServiceClient((path, query) async {
       switch (path) {
@@ -50,5 +67,32 @@ void main() {
     expect(bundle.bookReviewsComplete, isTrue);
     final result = bundle.exportEpub(const DownloadEpubOptions(), 1, 1);
     expect(result.bookReviewCount, 1);
+  });
+
+  test('configured review limit bounds oversized pages and terminal metadata is not inferred', () async {
+    var count = '';
+    final service = FanqieServiceClient((path, query) async {
+      switch (path) {
+        case '/api/detail': return {'book_id': '123', 'book_name': '原创', 'author': '作者'};
+        case '/api/book': return {'book_id': '123', 'total': 1, 'has_more': false,
+          'chapters': [{'item_id': '456', 'title': '第一章'}]};
+        case '/api/chapter': return {'book_id': '123', 'item_id': '456', 'content': '原创正文',
+          'completeness': 'website_visible_content'};
+        case '/api/comment':
+          count = query['count']!;
+          return {'book_id': '123', 'scope': 'book_reviews', 'comments': [
+            for (var i = 0; i < 3; i++) {'comment_id': 'r$i', 'text': '原创评价$i'},
+          ]};
+        default: throw StateError('unexpected route');
+      }
+    });
+    final book = await service.detail('123');
+    final bounded = await service.download(book, 1, 1, reviewLimit: 2);
+    expect(count, '2');
+    expect(bounded.reviews.length, 2);
+    expect(bounded.bookReviewsComplete, isTrue);
+    final incomplete = await service.download(book, 1, 1, reviewLimit: 4);
+    expect(incomplete.reviews.length, 3);
+    expect(incomplete.bookReviewsComplete, isFalse);
   });
 }
