@@ -13,30 +13,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6c836aecfb1e28ab9afdfbf52dd37925ce48ca28
           persist-credentials: false
-      - name: Check exact delivery source and validation run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          git rev-parse HEAD
-          test "$(git rev-parse HEAD)" = 6c836aecfb1e28ab9afdfbf52dd37925ce48ca28
-          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51650604449" --jq .head_sha)" = "$(git rev-parse HEAD)"
-          swift --version
-      - uses: actions/download-artifact@v4
+      - uses: subosito/flutter-action@v2
         with:
-          run-id: 51650604449
-          github-token: ${{ github.token }}
-          name: epub-first-original-samples
-          path: build/epub-samples
+          channel: stable
+          flutter-version: '3.38.3'
+      - name: Generate editable EPUB fixtures
+        run: |
+          flutter pub get --enforce-lockfile
+          dart run tool/export_download_sample.dart build/epub-samples
+          flutter test --no-pub test/rc17_incremental_epub_test.dart --dart-define=RC18_SAMPLE_DIR=build/epub-samples
+          flutter test --no-pub test/unified_tasks_test.dart --dart-define=MAOFAN_SAMPLE_DIR=build/epub-samples
       - uses: actions/checkout@v4
         with:
           repository: Darkspace-As/bookcraft
           ref: 08cf7f2d7a0120b838021cd82b428fcf63b557c2
           path: build/bookcraft-check
           persist-credentials: false
-      - name: Import, commit edits, reload and export the EPUBCheck files
+      - name: Import, commit edits, reload and export reflowable EPUBs
         run: |
           set -euo pipefail
           sha256sum build/epub-samples/*.epub
