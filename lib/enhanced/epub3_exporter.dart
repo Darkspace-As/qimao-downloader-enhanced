@@ -210,33 +210,33 @@ a { text-decoration: none; }
     addText('EPUB/styles/book.css', css ??
         (configuration == null ? stylesheet : '$stylesheet\n${config.toCss()}'));
 
-    final manifest = <XmlNode>[
-      _item('nav', 'nav.xhtml', 'application/xhtml+xml', 'nav'),
-      _item('css', 'styles/book.css', 'text/css'),
-    ];
-    final spine = <XmlNode>[];
-    final links = <XmlNode>[];
+    // Retain serialized entries instead of three complete XML trees.
+    final manifest = StringBuffer()
+      ..write(_item('nav', 'nav.xhtml', 'application/xhtml+xml', 'nav'))
+      ..write(_item('css', 'styles/book.css', 'text/css'));
+    final spine = StringBuffer();
+    final links = StringBuffer();
     final titlePage = book.titlePage;
     final titleEnabled = titlePage != null && titlePage.enabled;
     final imagePath = extension == null ? null : 'images/cover.$extension';
     if (titleEnabled) {
       titlePage.validate();
-      manifest.add(_item('title-page', 'title-page.xhtml', 'application/xhtml+xml'));
-      manifest.add(_item('title-page-css', 'styles/title-page.css', 'text/css'));
-      spine.add(_element('itemref', {'idref': 'title-page', 'properties': 'rendition:layout-pre-paginated rendition:spread-none'}));
+      manifest.write(_item('title-page', 'title-page.xhtml', 'application/xhtml+xml'));
+      manifest.write(_item('title-page-css', 'styles/title-page.css', 'text/css'));
+      spine.write(_element('itemref', {'idref': 'title-page', 'properties': 'rendition:layout-pre-paginated rendition:spread-none'}));
       if (titlePage.showInContents) {
-        links.add(_element('li', {}, [_element('a', {'href': 'title-page.xhtml'}, [XmlText('扉页')])]));
+        links.write(_element('li', {}, [_element('a', {'href': 'title-page.xhtml'}, [XmlText('扉页')])]));
       }
       addText('EPUB/styles/title-page.css', _titlePageCss(titlePage.layout, titlePage.style));
       addText('EPUB/title-page.xhtml', _buildTitlePage(book, titlePage, imagePath));
     }
     if (imagePath != null && (book.includeCoverPage || (titleEnabled && titlePage.showCover))) {
       archive.addFile(ArchiveFile.bytes('EPUB/$imagePath', cover!));
-      manifest.add(_item('cover-image', imagePath,
+      manifest.write(_item('cover-image', imagePath,
           extension == 'png' ? 'image/png' : 'image/jpeg', 'cover-image'));
       if (book.includeCoverPage) {
-      manifest.add(_item('cover-page', 'cover.xhtml', 'application/xhtml+xml'));
-      spine.add(_element('itemref', {'idref': 'cover-page'}));
+      manifest.write(_item('cover-page', 'cover.xhtml', 'application/xhtml+xml'));
+      spine.write(_element('itemref', {'idref': 'cover-page'}));
       addText('EPUB/cover.xhtml', _page(book, book.title, [
         _element('section', {'class': 'cover', 'epub:type': 'cover'}, [
           _element('img', {'src': imagePath, 'alt': book.title}),
@@ -246,8 +246,8 @@ a { text-decoration: none; }
     }
 
     void addFrontMatter(String id, String title, String value) {
-      manifest.add(_item(id, '$id.xhtml', 'application/xhtml+xml'));
-      spine.add(_element('itemref', {'idref': id}));
+      manifest.write(_item(id, '$id.xhtml', 'application/xhtml+xml'));
+      spine.write(_element('itemref', {'idref': id}));
       addText('EPUB/$id.xhtml', _page(book, title, [
         _element('h1', {}, [XmlText(title)]),
         _element('p', {}, [XmlText(value)]),
@@ -255,14 +255,14 @@ a { text-decoration: none; }
     }
     if (book.infoFields.isNotEmpty) {
       if (extension != null && book.includeCoverPage) {
-        links.add(_element('li', {}, [_element('a', {'href': 'cover.xhtml'}, [XmlText('封面')])]));
+        links.write(_element('li', {}, [_element('a', {'href': 'cover.xhtml'}, [XmlText('封面')])]));
       }
       for (final field in book.infoFields.entries) {
         _validateXml(field.key, 'info key');
         _validateXml(field.value, 'info value');
       }
-      manifest.add(_item('book-info', 'info.xhtml', 'application/xhtml+xml'));
-      spine.add(_element('itemref', {'idref': 'book-info'}));
+      manifest.write(_item('book-info', 'info.xhtml', 'application/xhtml+xml'));
+      spine.write(_element('itemref', {'idref': 'book-info'}));
       addText('EPUB/info.xhtml', _page(book, '书籍信息', [
         _element('h1', {}, [XmlText('书籍信息')]),
         for (final field in book.infoFields.entries)
@@ -273,7 +273,7 @@ a { text-decoration: none; }
             _element('p', {'class': 'no-indent'}, [XmlText(paragraph)]),
         ],
       ]));
-      links.add(_element('li', {}, [_element('a', {'href': 'info.xhtml'}, [XmlText('书籍信息')])]));
+      links.write(_element('li', {}, [_element('a', {'href': 'info.xhtml'}, [XmlText('书籍信息')])]));
     } else if (config.showDescription && book.description != null && book.description!.trim().isNotEmpty) {
       addFrontMatter('description', '简介', book.description!);
     }
@@ -281,34 +281,29 @@ a { text-decoration: none; }
       addFrontMatter('copyright', '版权', book.copyright!);
     }
     String? previousVolume;
-    XmlElement? volumeList;
+    var volumeOpen = false;
     for (var i = 0; i < book.chapters.length; i++) {
       final chapter = book.chapters[i];
       // Do not use caller IDs as XML IDs or paths (may contain Chinese, /, &).
       final id = 'chapter-${i + 1}';
       final href = 'text/$id.xhtml';
-      manifest.add(_item(id, href, 'application/xhtml+xml'));
-      spine.add(_element('itemref', {'idref': id}));
+      // id and href are generated only from the integer chapter position.
+      manifest.write('<item id="$id" href="$href" media-type="application/xhtml+xml"/>');
+      spine.write('<itemref idref="$id"/>');
       final volume = chapter.volume?.trim();
       final group = volume == null || volume.isEmpty ? null : volume;
       final title = config.formatTitle(chapter.title, i + 1, group);
       _required(title, 'formatted chapter title');
       final newVolume = group != null && group != previousVolume;
+      if (volumeOpen && group != previousVolume) {
+        links.write('</ol></li>');
+        volumeOpen = false;
+      }
       if (book.groupVolumes && newVolume) {
-        volumeList = _element('ol', {});
-        links.add(_element('li', {}, [
-          _element('a', {'href': href}, [XmlText(group)]), volumeList,
-        ]));
+        links.write('<li><a href="$href">${defaultEntityMapping.encodeText(group)}</a><ol>');
+        volumeOpen = true;
       }
-      final link = _element('li', {}, [
-        _element('a', {'href': href}, [XmlText(title)]),
-      ]);
-      if (!book.groupVolumes || group == null) {
-        links.add(link);
-        volumeList = null;
-      } else {
-        volumeList!.children.add(link);
-      }
+      links.write('<li><a href="$href">${defaultEntityMapping.encodeText(title)}</a></li>');
       previousVolume = group;
       final images = <XmlNode>[];
       if (config.showIllustrations) {
@@ -318,7 +313,7 @@ a { text-decoration: none; }
           final imageId = 'illustration-${i + 1}-${j + 1}';
           final path = 'images/$imageId.$ext';
           archive.addFile(ArchiveFile.bytes('EPUB/$path', image.bytes));
-          manifest.add(_item(imageId, path,
+          manifest.write(_item(imageId, path,
               ext == 'png' ? 'image/png' : 'image/jpeg'));
           images.add(_element('figure', {'class': 'illustration'}, [
             _element('img', {
@@ -331,22 +326,38 @@ a { text-decoration: none; }
         }
       }
       String renderChapter() {
-        final paragraphs = chapter.content.replaceAll('\r\n', '\n')
-            .replaceAll('\r', '\n').split('\n');
-        return _page(book, title, [
-          _element('section', {'class': 'chapter'}, [
-            if (config.showVolumeTitle && newVolume)
-              _element('h2', {'class': 'volume-title'}, [XmlText(group)]),
-            _element('h1', {}, [XmlText(title)]),
-            if (config.showUpdated && chapter.updated != null)
-              _element('p', {'class': 'updated'}, [
-                XmlText('更新时间：${chapter.updated!.toUtc().toIso8601String()}'),
-              ]),
-            for (final paragraph in paragraphs)
-              _element('p', {}, [XmlText(paragraph)]),
-            ...images.map((node) => node.copy()),
-          ]),
-        ], cssHref: '../styles/book.css');
+        final page = _startPage(book, title, '../styles/book.css')
+          ..write('<section class="chapter">');
+        if (config.showVolumeTitle && newVolume) {
+          page.write('<h2 class="volume-title">${defaultEntityMapping.encodeText(group)}</h2>');
+        }
+        page.write('<h1>${defaultEntityMapping.encodeText(title)}</h1>');
+        if (config.showUpdated && chapter.updated != null) {
+          page.write('<p class="updated">更新时间：${chapter.updated!.toUtc().toIso8601String()}</p>');
+        }
+        // Preserve empty paragraphs and consume CRLF as a single separator.
+        final text = chapter.content;
+        var start = 0;
+        void paragraph(int end) {
+          page
+            ..write('<p>')
+            ..write(defaultEntityMapping.encodeText(text.substring(start, end)))
+            ..write('</p>');
+        }
+        for (var j = 0; j < text.length; j++) {
+          final c = text.codeUnitAt(j);
+          if (c != 10 && c != 13) continue;
+          paragraph(j);
+          if (c == 13 && j + 1 < text.length && text.codeUnitAt(j + 1) == 10) {
+            j++;
+          }
+          start = j + 1;
+        }
+        paragraph(text.length);
+        for (final image in images) {
+          page.write(image.toXmlString());
+        }
+        return (page..write('</section></body></html>')).toString();
       }
       if (deferChapters) {
         archive.addFile(_ChapterEntry('EPUB/$href', renderChapter));
@@ -354,17 +365,13 @@ a { text-decoration: none; }
         addText('EPUB/$href', renderChapter());
       }
     }
-    addText('EPUB/nav.xhtml', _page(book, '目录', [
-      _element('nav', {'epub:type': 'toc', 'id': 'toc'}, [
-        _element('h1', {}, [XmlText('目录')]),
-        _element('ol', {}, links),
-      ]),
-    ]));
-    addText('EPUB/package.opf', _document(_element('package', {
-      'xmlns': 'http://www.idpf.org/2007/opf',
-      'version': '3.0',
-      'unique-identifier': 'book-id',
-    }, [
+    if (volumeOpen) links.write('</ol></li>');
+    final nav = _startPage(book, '目录', 'styles/book.css')
+      ..write('<nav epub:type="toc" id="toc"><h1>目录</h1><ol>')
+      ..write(links)
+      ..write('</ol></nav></body></html>');
+    addText('EPUB/nav.xhtml', nav.toString());
+    final metadata =
       _element('metadata', {'xmlns:dc': 'http://purl.org/dc/elements/1.1/'}, [
         _element('dc:identifier', {'id': 'book-id'}, [XmlText(book.identifier)]),
         _element('dc:title', {}, [XmlText(book.title)]),
@@ -375,10 +382,10 @@ a { text-decoration: none; }
         if (config.showCopyright && book.copyright != null && book.copyright!.trim().isNotEmpty)
           _element('dc:rights', {}, [XmlText(book.copyright!)]),
         _element('meta', {'property': 'dcterms:modified'}, [XmlText(timestamp)]),
-      ]),
-      _element('manifest', {}, manifest),
-      _element('spine', {}, spine),
-    ])));
+      ]);
+    addText('EPUB/package.opf', '${_declaration}<package xmlns="http://www.idpf.org/2007/opf" '
+        'version="3.0" unique-identifier="book-id">$metadata'
+        '<manifest>$manifest</manifest><spine>$spine</spine></package>');
     // Use the supplied publication time for every ZIP entry as well as OPF.
     // archive 4.7 uses seconds since the Unix epoch.
     for (final file in archive.files) {
@@ -469,6 +476,17 @@ body { font-family: sans-serif; color: #292929; background: #ffffff; font-size: 
         'id': id, 'href': href, 'media-type': media,
         'properties': ?properties,
       });
+
+  static const _declaration = '<?xml version="1.0" encoding="UTF-8"?>';
+
+  static StringBuffer _startPage(EpubBook book, String title, String css) {
+    final lang = defaultEntityMapping.encodeAttributeValueWithQuotes(
+      book.language, XmlAttributeType.DOUBLE_QUOTE,
+    );
+    return StringBuffer('${_declaration}<html xmlns="${_xhtml}" xmlns:epub="${_epub}" '
+        'lang=$lang xml:lang=$lang><head><title>${defaultEntityMapping.encodeText(title)}</title>'
+        '<link rel="stylesheet" type="text/css" href="$css"/></head><body>');
+  }
 
   static String _document(XmlElement root) => XmlDocument([
     XmlProcessing('xml', 'version="1.0" encoding="UTF-8"'), root,

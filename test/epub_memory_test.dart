@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart' show Archive, ArchiveFile, ZipDecoder;
@@ -8,10 +9,39 @@ import 'package:swiftcat_downloader/enhanced/download/preserved_epub_media.dart'
 import 'package:swiftcat_downloader/enhanced/download/workspace_epub_media.dart';
 import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
 import 'package:swiftcat_downloader/enhanced/epub_deflate.dart' as portable;
+import 'package:swiftcat_downloader/enhanced/epub_deflate_io.dart' as native;
 import 'package:swiftcat_downloader/enhanced/epub_zip.dart';
 import '../tool/export_download_sample.dart' show fixturePng;
 
 void main() {
+  test('raw DEFLATE accepts incompressible input across window boundaries', () {
+    final rng = Random(734);
+    for (final n in [
+      0,
+      1,
+      249,
+      250,
+      251,
+      3834,
+      8191,
+      8192,
+      8193,
+      65535,
+      65536,
+      65537,
+    ]) {
+      final bytes = Uint8List(n);
+      for (var i = 0; i < n; i++) {
+        bytes[i] = rng.nextInt(256);
+      }
+      expect(
+        ZLibCodec(raw: true).decode(native.deflateEpubEntry(bytes)),
+        bytes,
+        reason: 'raw length $n',
+      );
+    }
+  });
+
   test(
     'ZIP compression boundaries, portable fallback and stored photos round-trip',
     () {

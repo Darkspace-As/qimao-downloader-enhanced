@@ -1,14 +1,18 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:archive/archive.dart' show Deflate;
 
-// Each entry has its own native compressor. A full zlib window and hash
-// table per short chapter can accumulate faster than native finalizers run.
+// Thousands of short-lived native compressors can outpace their finalizers.
+// Use managed buffers sized to one short entry. Large documents still benefit
+// from the native codec. Both paths produce a raw RFC 1951 stream for ZIP.
 List<int> deflateEpubEntry(Uint8List bytes) {
   final n = bytes.length;
-  final codec = n <= 8192
-      ? ZLibCodec(raw: true, windowBits: 12, memLevel: 4)
-      : n <= 65536
-      ? ZLibCodec(raw: true, windowBits: 14, memLevel: 6)
-      : ZLibCodec(raw: true);
-  return codec.encode(bytes);
+  if (n <= 65536) {
+    return Deflate(
+      bytes,
+      inputSize: n,
+      windowBits: n <= 8192 ? 12 : 14,
+    ).getBytes();
+  }
+  return ZLibCodec(raw: true).encode(bytes);
 }

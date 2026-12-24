@@ -27,6 +27,27 @@ List<XmlElement> elements(XmlNode node, String local) => node.descendants
     .whereType<XmlElement>().where((e) => e.name.local == local).toList();
 
 void main() {
+  test('deferred paragraphs and nested navigation escape only user text', () {
+    final value = EpubBook(identifier: 'i', title: special, author: special,
+        groupVolumes: true, chapters: [
+      for (final (i, volume) in [special, special, null, special].indexed)
+        EpubChapter(id: 'c$i', volume: volume, title: '标题$i $special',
+            content: '\r\n$special\r\r最后$i\n'),
+    ]);
+    final zip = unpack(value);
+    final nav = elements(xml(zip, 'EPUB/nav.xhtml'), 'ol');
+    expect(nav.map((list) => list.childElements.length), [3, 2, 1]);
+    for (var i = 0; i < 4; i++) {
+      final page = xml(zip, 'EPUB/text/chapter-${i + 1}.xhtml');
+      expect(elements(page, 'h1').single.innerText, '标题$i $special');
+      expect(elements(page, 'p').map((p) => p.innerText),
+          ['', special, '', '最后$i', '']);
+    }
+    expect(elements(xml(zip, 'EPUB/package.opf'), 'itemref')
+        .map((e) => e.getAttribute('idref')),
+        ['chapter-1', 'chapter-2', 'chapter-3', 'chapter-4']);
+  });
+
   test('custom CSS replaces defaults verbatim; old modified call still works', () {
     final exporter = Epub3Exporter();
     final legacy = ZipDecoder().decodeBytes(
