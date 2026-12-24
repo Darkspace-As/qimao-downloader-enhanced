@@ -37,17 +37,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
   String _filter = 'all';
   String _query = '';
 
-  Future<List<Map<String, dynamic>>> _load() async {
-    final records = await ref.read(downloadHistoryLoaderProvider)();
-    return Future.wait(records.map((record) async {
-      final id = record['recordId'];
-      String? path;
-      if (id is String) {
-        try { path = await DownloadHistory.existingPath(id); } catch (_) {}
-      }
-      return {...record, 'existingPath': path};
-    }));
-  }
+  Future<List<Map<String, dynamic>>> _load() => ref.read(downloadHistoryLoaderProvider)();
 
   @override
   void initState() {
@@ -481,7 +471,9 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     final fileKind = ['epub', 'singleTxt'].contains(record['format']);
     final finalized = record['reviewFinalized'] == true;
     final pendingContinuous=record['rc19Continuous']==true&&!exists&&!finalized;
-    final pendingCommit = record['source'] == 'fanqie' && record['status'] == '待确认文件' && record['outputCommitVersion'] == 1;
+    final pendingCommit = record['status'] == '待确认文件' && (
+        (record['source'] == 'fanqie' && record['outputCommitVersion'] == 1) ||
+        (record['source'] == 'qimao' && record['format'] == 'epub' && record['outputCommitVersion'] == 2));
     final large=record['rc17Incremental']==true;
     final bookId = record['bookId'];
     final metrics = record['metrics'];

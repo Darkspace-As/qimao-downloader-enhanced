@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:swiftcat_downloader/core/book_downloader.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_paths.dart';
@@ -127,6 +129,63 @@ void main() {
     final active = await root.createTemp('.fanqie-export-');
     expect(await purgeFanqieExportStaging(root), 0);
     expect(await active.exists(), isTrue);
+  });
+
+  test('verified Qimao save recovers after rename, retaining partial metrics exactly once', () async {
+    final file = File(p.join(root.path, 'review.epub'));
+    final bytes = Uint8List.fromList(utf8.encode('original'));
+    final id = await DownloadHistory.begin({'status': '进行中'}, supportDirectory: root);
+    late Map<String, dynamic> intent;
+    final digest = await BookDownloader.writeVerifiedEpub(file.path, bytes, onPrepared: (digest) async {
+      expect(await file.exists(), isFalse);
+      intent = {
+        'source': 'qimao', 'format': 'epub', 'path': file.path,
+        'status': '待确认文件', 'outputCommitVersion': 2, 'preparedStatus': '部分完成',
+        'bytes': bytes.length, 'outputSha256': digest, 'reviewFinalized': false,
+        'metrics': {'writtenParagraph': 2, 'writtenParagraphImages': 1, 'outputEpubSha256': digest},
+      };
+      await DownloadHistory.update(id, intent, supportDirectory: root);
+      expect(await DownloadHistory.recoverPreparedOutput(id, supportDirectory: root), isFalse);
+    });
+    expect(digest, sha256.convert(bytes).toString());
+    for (final change in [
+      {'metrics': {}}, {'metrics': {'outputEpubSha256': 'bad'}}, {'rc19Continuous': true},
+      {'format': 'singleTxt'}, {'source': 'fanqie'}, {'outputCommitVersion': 1},
+    ]) {
+      await DownloadHistory.update(id, {...intent, ...change}, supportDirectory: root);
+      expect(await DownloadHistory.recoverPreparedOutput(id, supportDirectory: root), isFalse);
+    }
+    await DownloadHistory.update(id, intent, supportDirectory: root);
+    await file.writeAsString('modified');
+    expect(await DownloadHistory.recoverPreparedOutput(id, supportDirectory: root), isFalse);
+    expect(await file.readAsString(), 'modified');
+    await file.writeAsBytes(bytes);
+    expect(await DownloadHistory.recoverPreparedOutput(id, supportDirectory: root), isTrue);
+    expect(await DownloadHistory.recoverPreparedOutput(id, supportDirectory: root), isTrue);
+    final record = (await DownloadHistory.list(supportDirectory: root)).single;
+    expect(record['status'], '部分完成');
+    expect(record['metrics'], intent['metrics']);
+    expect((await DownloadHistory.list(supportDirectory: root, includeOutput: true)).single['existingPath'], file.path);
+    expect(record['reviewFinalized'], isFalse);
+    expect(record.containsKey('preparedStatus'), isFalse);
+    expect(await DownloadHistory.verifiedPath(id, supportDirectory: root), file.path);
+    await file.writeAsString('modified');
+    expect(await DownloadHistory.recoverPreparedOutput(id, supportDirectory: root), isFalse);
+    await file.delete();
+    expect((await DownloadHistory.list(supportDirectory: root, includeOutput: true)).single['existingPath'], isNull);
+  });
+
+  test('failed intent and a concurrent save never promote staging over a user file', () async {
+    final file = File(p.join(root.path, 'reserved.epub'));
+    final bytes = Uint8List.fromList([1, 2, 3]);
+    await expectLater(BookDownloader.writeVerifiedEpub(file.path, bytes,
+      onPrepared: (_) async => throw StateError('history unavailable')), throwsStateError);
+    expect(await root.list().toList(), isEmpty);
+    await expectLater(BookDownloader.writeVerifiedEpub(file.path, bytes, onPrepared: (_) async {
+      await file.writeAsString('user');
+    }), throwsStateError);
+    expect(await file.readAsString(), 'user');
+    expect(await root.list().toList(), hasLength(1));
   });
 
   test('prepared Fanqie output recovers exactly matching final bytes and is idempotent', () async {

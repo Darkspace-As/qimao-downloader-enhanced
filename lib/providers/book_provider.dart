@@ -318,12 +318,13 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     var lastCheckpoint = DateTime.now();
     var checkpointProgress = 0.0;
     var checkpointFailed = false;
+    Map<String, dynamic>? prepared;
     void progressChanged(double value) {
       if (!value.isFinite) return;
       final progress = value.clamp(0.0, 1.0).toDouble();
       state = state.copyWith(progress: progress);
       final id = historyId;
-      if (id == null || progress < checkpointProgress ||
+      if (id == null || prepared != null || progress < checkpointProgress ||
           (progress - checkpointProgress < .1 &&
           DateTime.now().difference(lastCheckpoint) < const Duration(seconds: 5))) {
         return;
@@ -362,6 +363,22 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
           onEpubWarnings: warnings.addAll,
           savePath: savePath,
           continuousTaskId: continuous ? historyId : null,
+          onEpubPrepared: (bytes, metrics) async {
+            final id = historyId;
+            if (id == null || continuous) throw StateError('无法建立 EPUB 保存记录');
+            await checkpoints;
+            final intent = <String, dynamic>{
+              ...record, 'source': 'qimao', 'outputCommitVersion': 2,
+              'status': '待确认文件', 'preparedStatus': warnings.isEmpty ? '完成' : '部分完成',
+              'bytes': bytes, 'outputSha256': metrics['outputEpubSha256'],
+              'metrics': {...?readMetrics?.call(), ...metrics},
+              'completedChapters': book.catalog.length,
+              'reviewFinalized': warnings.isEmpty,
+              if (warnings.isNotEmpty) 'message': warnings.join('；'),
+            };
+            await DownloadHistory.update(id, intent);
+            prepared = intent;
+          },
           onStatusUpdate: (status) => state = state.copyWith(status: status),
           onProgressUpdate: progressChanged,
         );
@@ -387,7 +404,21 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
             if (done && format != DownloadFormat.chapterTxt) 'bytes': await DownloadHistory.outputBytes(savePath),
             if (done && format != DownloadFormat.chapterTxt) 'outputModified': await DownloadHistory.outputModified(savePath),
           });
-          await DownloadHistory.update(historyId, record);
+          // Never replace a durable intent with a late progress or failure
+          // snapshot. A crash after rename is recoverable without a request.
+          if (prepared == null) {
+            await DownloadHistory.update(historyId, record);
+          } else if (done) {
+            final intent = prepared!;
+            if (record['bytes'] != intent['bytes'] || record['outputModified'] == null) {
+              throw StateError('成品已变化，保留待确认记录');
+            }
+            await DownloadHistory.update(historyId, {
+              ...intent, ...record, 'metrics': intent['metrics'],
+            }..remove('preparedStatus'));
+          } else {
+            state = state.copyWith(status: '文件尚未确认，请在下载历史核验成品');
+          }
           if(done&&continuous){await _downloader.finalizeContinuous(historyId,savePath);}
           if (checkpointFailed) {
             state = state.copyWith(status: '${state.status}；部分中间进度未保存');
@@ -403,7 +434,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
 }
 
 // Override only with a verified, authorized review source. Null means unsupported.
-final downloadHistoryLoaderProvider = Provider<Future<List<Map<String, dynamic>>> Function()>((ref) => DownloadHistory.list);
+final downloadHistoryLoaderProvider = Provider<Future<List<Map<String, dynamic>>> Function()>((ref) => () => DownloadHistory.list(includeOutput: true));
 
 final downloadReviewSourceProvider = Provider<DownloadReviewSource?>((ref) => null);
 

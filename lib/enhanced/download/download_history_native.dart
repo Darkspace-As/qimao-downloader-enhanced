@@ -56,14 +56,20 @@ class DownloadHistory {
     }
   }
 
-  static Future<List<Map<String, dynamic>>> list({Directory? supportDirectory}) async {
+  static Future<List<Map<String, dynamic>>> list({Directory? supportDirectory, bool includeOutput = false}) async {
     final items = <Map<String, dynamic>>[];
     await for (final entry in (await _root(supportDirectory)).list(followLinks: false)) {
       if (entry is! Directory || !_taskId.hasMatch(p.basename(entry.path))) continue;
       final id = p.basename(entry.path);
       try {
         final raw = await _readFile(File(p.join(entry.path, 'record.json')));
-        items.add({...raw, 'recordId': id});
+        // Reuse the parsed record. Probe one file at a time and reserve
+        // content hashing for explicit verification or destructive actions.
+        String? path;
+        if (includeOutput) {
+          try { path = (await _output(raw))?.path; } catch (_) {}
+        }
+        items.add({...raw, 'recordId': id, if (includeOutput) 'existingPath': path});
       } catch (_) {
         // Missing, malformed and oversized records remain visible.
         items.add({'recordId': id, 'title': '无法读取的历史记录', 'status': '记录损坏'});
@@ -140,7 +146,7 @@ class DownloadHistory {
     final embedded = metrics is Map ? metrics['outputEpubSha256'] : null;
     final digest = record['outputSha256'] ?? embedded;
     if (embedded != null && embedded != digest) return null;
-    if (record['outputCommitVersion'] == 1 && digest == null) return null;
+    if (record['outputCommitVersion'] != null && !_hasValidCommit(record)) return null;
     if (digest != null) {
       if (digest is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(digest)) return null;
       if ((await sha256.bind(file.openRead()).first).toString() != digest) return null;
@@ -151,14 +157,23 @@ class DownloadHistory {
     return file.path;
   }
 
-  /// A Fanqie export writes a bounded, content-free commit intent before
+  static bool _hasValidCommit(Map<String, dynamic> record) {
+    final version = record['outputCommitVersion'];
+    if (version is! int || record['outputSha256'] is! String) return false;
+    if (version == 1) return record['source'] == 'fanqie';
+    final metrics = record['metrics'];
+    return version == 2 && record['source'] == 'qimao' && record['format'] == 'epub' &&
+        record['rc19Continuous'] != true && metrics is Map &&
+        metrics['outputEpubSha256'] == record['outputSha256'];
+  }
+
+  /// Single-pass Qimao and Fanqie exports write a bounded commit intent before
   /// moving its verified staging file. Recover only an already present final
   /// file. Never promote staging, overwrite, delete or fetch a new book here.
   static Future<bool> recoverPreparedOutput(String id, {Directory? supportDirectory}) async {
     final record = await _read(id, supportDirectory);
-    if (record['source'] != 'fanqie') return false;
-    if (['完成', '部分完成'].contains(record['status']) &&
-        record['outputCommitVersion'] == 1 && record['outputSha256'] != null) {
+    if (!_hasValidCommit(record)) return false;
+    if (['完成', '部分完成'].contains(record['status'])) {
       return await verifiedPath(id, supportDirectory: supportDirectory) != null;
     }
     final path = record['path'], kind = record['format'];
@@ -168,7 +183,7 @@ class DownloadHistory {
       return false;
     }
     final status = record['preparedStatus'];
-    if (record['outputCommitVersion'] != 1 || record['status'] != '待确认文件' ||
+    if (record['status'] != '待确认文件' ||
         path is! String || !p.isAbsolute(path) ||
         !['epub', 'singleTxt'].contains(kind) ||
         p.extension(path).toLowerCase() != (kind == 'epub' ? '.epub' : '.txt') ||
@@ -187,7 +202,9 @@ class DownloadHistory {
     // Do not replace a record which changed while verification was running.
     final latest = await _read(id, supportDirectory);
     if (jsonEncode(latest) != jsonEncode(record)) {
-      if (['完成', '部分完成'].contains(latest['status'])) {
+      if (latest['outputSha256'] == digest && latest['source'] == record['source'] &&
+          latest['outputCommitVersion'] == record['outputCommitVersion'] &&
+          ['完成', '部分完成'].contains(latest['status'])) {
         return await verifiedPath(id, supportDirectory: supportDirectory) == path;
       }
       return false;

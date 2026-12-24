@@ -1,6 +1,5 @@
 // lib/core/book_downloader.dart
 import 'dart:convert';
-import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -21,6 +20,8 @@ import '../enhanced/download/epub_source_snapshot.dart';
 import '../enhanced/download/epub_review_recovery.dart';
 import '../enhanced/download/continuous_review_workspace.dart';
 import '../enhanced/reviews/review.dart';
+
+typedef EpubOutputPrepared = Future<void> Function(int size, Map<String, Object?> metrics);
 
 enum DownloadFormat { singleTxt, chapterTxt, epub }
 
@@ -129,7 +130,7 @@ class BookDownloader {
     } catch (e) {
       onStatusUpdate('下载失败: $e');
       ReviewDiagnostics.record('download.failed',{'revision':'rc22','stage':stage,'kind':e.runtimeType.toString()});
-      developer.log('Web download failed: $e');
+      ReviewDiagnostics.record('web.download.failed', {'kind': e.runtimeType.toString()});
       rethrow;
     }
   }
@@ -144,6 +145,7 @@ class BookDownloader {
     DownloadEpubOptions epubOptions = const DownloadEpubOptions(bookReviews: false, paragraphReviews: false),
     void Function(List<String>)? onEpubWarnings,
     String? continuousTaskId,
+    EpubOutputPrepared? onEpubPrepared,
   }) async {
     // --- 新增: 如果在Web环境调用了此方法，则抛出异常 ---
     if (kIsWeb) {
@@ -250,7 +252,7 @@ class BookDownloader {
           await _generateSingleTxt(book, decryptedChapters, savePath);
           break;
         case DownloadFormat.epub:
-          await _generateEpub(book, decryptedChapters, savePath, epubOptions, onStatusUpdate, onEpubWarnings, continuousTaskId: continuousTaskId);
+          await _generateEpub(book, decryptedChapters, savePath, epubOptions, onStatusUpdate, onEpubWarnings, continuousTaskId: continuousTaskId, onPrepared: onEpubPrepared);
           break;
         case DownloadFormat.chapterTxt:
           await _generateChapterTxts(book, decryptedChapters, savePath);
@@ -261,8 +263,7 @@ class BookDownloader {
     } catch (e) {
       ReviewDiagnostics.record('download.failed',{'revision':'rc22','stage':stage,'kind':e.runtimeType.toString()});
       onStatusUpdate('下载失败: $e');
-      // 如果需要，可以在这里添加更详细的日志记录
-      developer.log('Download failed: $e');
+
       rethrow;
     } finally {
       // 确保临时文件夹最后一定会被清理
@@ -354,7 +355,7 @@ class BookDownloader {
 
   Future<void> _generateEpub(Book book, Map<String, String> chapters,
       String path, DownloadEpubOptions options, void Function(String) status,
-      void Function(List<String>)? onWarnings, {String? continuousTaskId}) async {
+      void Function(List<String>)? onWarnings, {String? continuousTaskId, EpubOutputPrepared? onPrepared}) async {
     final cover = options.needsCover && book.imgUrl.isNotEmpty ? await _downloadImageForWeb(book.imgUrl) : null;
     if (options.continuousRequests > 0 && options.authorizedOnlineReviews && options.paragraphReviews) {
       if(continuousTaskId==null||continuousSource==null){throw StateError('连续采集任务未初始化，未退回100次旧模式');}
@@ -368,17 +369,23 @@ class BookDownloader {
       source: reviewSource, contextSource: contextReviewSource, cover: cover, onStatus: status,
       evaluationFields: evaluationSource?.call(book) ?? const {});
     onWarnings?.call(result.warnings);
-    await _writeEpub(path, result.bytes);
-    onMetrics?.call({'outputEpubSha256': sha256.convert(result.bytes).toString()});
-    onMetrics?.call({...result.bookWriteMetrics, 'writtenParagraph': result.paragraphReviewCount,
-      'writtenParagraphChapters': result.paragraphChapterCount});
+    final metrics = <String, Object?>{
+      ...result.bookWriteMetrics, 'writtenParagraph': result.paragraphReviewCount,
+      'writtenParagraphChapters': result.paragraphChapterCount,
+    };
+    await writeVerifiedEpub(path, result.bytes, onPrepared: (digest) async {
+      if (result.warnings.isNotEmpty && options.wantsReviews) {
+        try {
+          await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(book, chapters, options, cover));
+        } catch (_) { onWarnings?.call(['补评快照不可用']); }
+      }
+      metrics['outputEpubSha256'] = digest;
+      await onPrepared?.call(result.bytes.length, metrics);
+    });
+    onMetrics?.call(metrics);
     if (result.warnings.isEmpty) {
       final cleanup = await _finishReviewExport(book, options);
       if (cleanup != null) onWarnings?.call([cleanup]);
-    } else if (options.wantsReviews) {
-      try {
-        await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(book, chapters, options, cover));
-      } catch (_) { onWarnings?.call(['正文已保存，但补评快照不可用']); }
     }
   }
 
@@ -447,7 +454,7 @@ class BookDownloader {
       await EpubSourceSnapshot.save(result.bytes,EpubSourceSnapshot(snapshot.book,snapshot.chapters,options,snapshot.cover));
     }
     await workspace.recordOutput(digest,outputMetrics,finalWarnings);
-    await _writeEpub(path,result.bytes);
+    await writeVerifiedEpub(path,result.bytes);
     ReviewDiagnostics.record('continuous.export',{'revision':'rc25',
       'used':workspace.used,'limit':workspace.limit,'writtenBook':result.bookReviewCount,
       'writtenParagraph':result.paragraphReviewCount,'complete':complete});
@@ -487,8 +494,8 @@ class BookDownloader {
     final recovered = EpubReviewRecovery.read(result.bytes, snapshot.book);
     EpubReviewRecovery.verifyPreserved(recovered, preservedReviews);
     final previous = preservedReviews.where((r) => r.type == ReviewType.paragraph).length;
-    await _writeEpub(path, result.bytes);
-    onMetrics?.call({'outputEpubSha256': sha256.convert(result.bytes).toString()});
+    final digest = await writeVerifiedEpub(path, result.bytes);
+    onMetrics?.call({'outputEpubSha256': digest});
     onMetrics?.call({'preservedReviewRows': preservedReviews.length,
       'mergedReviewRows': result.bookReviewCount + result.paragraphReviewCount,
       'preservedParagraphRows': previous,
@@ -510,7 +517,9 @@ class BookDownloader {
     return result;
   }
 
-  Future<void> _writeEpub(String path, Uint8List bytes) async {
+  /// The history intent must be durable before the verified file becomes visible.
+  static Future<String> writeVerifiedEpub(String path, Uint8List bytes,
+      {Future<void> Function(String digest)? onPrepared}) async {
     final target = File(path);
     final temp = await target.parent.createTemp('.epub-write-');
     final pending = File(p.join(temp.path, 'book.epub'));
@@ -526,12 +535,19 @@ class BookDownloader {
       if (await FileSystemEntity.type(target.path,followLinks:false) != FileSystemEntityType.notFound) {
         throw StateError('目标文件已存在，请使用新的文件名');
       }
+      if (onPrepared != null) {
+        await onPrepared(digest);
+        if (await FileSystemEntity.type(target.path, followLinks: false) != FileSystemEntityType.notFound) {
+          throw StateError('目标文件已存在，请使用新的文件名');
+        }
+      }
       await pending.rename(target.path);
       if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.file ||
           await target.length() != bytes.length ||
           (await sha256.bind(target.openRead()).first).toString() != digest) {
         throw StateError('最终 EPUB 校验失败，保留文件供检查');
       }
+      return digest;
     } finally {
       // Never recursively remove unknown files or turn a verified save into
       // a failed download just because the temporary directory is busy.
@@ -555,7 +571,7 @@ class BookDownloader {
       );
       return response.data;
     } catch (e) {
-      developer.log('Failed to download cover image: $e');
+      ReviewDiagnostics.record('cover.failed', {'kind': e.runtimeType.toString()});
       return null;
     }
   }
