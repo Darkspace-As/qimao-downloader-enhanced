@@ -138,7 +138,7 @@ class DownloadHistory {
     final file = await _output(id, supportDirectory);
     if (file == null) return null;
     final metrics = record['metrics'];
-    final digest = metrics is Map ? metrics['outputEpubSha256'] : null;
+    final digest = record['outputSha256'] ?? (metrics is Map ? metrics['outputEpubSha256'] : null);
     if (digest != null) {
       if (digest is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(digest)) return null;
       if ((await sha256.bind(file.openRead()).first).toString() != digest) return null;
@@ -146,6 +146,52 @@ class DownloadHistory {
       if (await _output(id, supportDirectory) == null) return null;
     }
     return file.path;
+  }
+
+  /// A Fanqie export writes a bounded, content-free commit intent before
+  /// moving its verified staging file. Recover only an already present final
+  /// file. Never promote staging, overwrite, delete or fetch a new book here.
+  static Future<bool> recoverPreparedOutput(String id, {Directory? supportDirectory}) async {
+    final record = await _read(id, supportDirectory);
+    if (record['source'] != 'fanqie') return false;
+    if (['完成', '部分完成'].contains(record['status']) &&
+        record['outputCommitVersion'] == 1 && record['outputSha256'] != null) {
+      return await verifiedPath(id, supportDirectory: supportDirectory) != null;
+    }
+    final path = record['path'], kind = record['format'];
+    final digest = record['outputSha256'], size = record['bytes'];
+    final status = record['preparedStatus'];
+    if (record['outputCommitVersion'] != 1 || record['status'] != '待确认文件' ||
+        path is! String || !p.isAbsolute(path) ||
+        !['epub', 'singleTxt'].contains(kind) ||
+        p.extension(path).toLowerCase() != (kind == 'epub' ? '.epub' : '.txt') ||
+        !['完成', '部分完成'].contains(status) ||
+        digest is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(digest) ||
+        size is! int || size <= 0) {
+      return false;
+    }
+    if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.file) return false;
+    final file = File(path);
+    final before = await file.stat();
+    if (before.size != size || (await sha256.bind(file.openRead()).first).toString() != digest) return false;
+    if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.file) return false;
+    final after = await file.stat();
+    if (after.size != size || after.modified != before.modified) return false;
+    // Do not replace a record which changed while verification was running.
+    final latest = await _read(id, supportDirectory);
+    if (jsonEncode(latest) != jsonEncode(record)) {
+      if (['完成', '部分完成'].contains(latest['status'])) {
+        return await verifiedPath(id, supportDirectory: supportDirectory) == path;
+      }
+      return false;
+    }
+    final completed = <String, dynamic>{...record,
+      'status': status, 'progress': 1.0,
+      'outputModified': after.modified.toUtc().toIso8601String(),
+      'finishedAt': DateTime.now().toUtc().toIso8601String(),
+    }..remove('preparedStatus');
+    await update(id, completed, supportDirectory: supportDirectory);
+    return true;
   }
 
   static Future<void> deleteOutput(String id, {Directory? supportDirectory}) async {

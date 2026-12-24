@@ -129,6 +129,53 @@ void main() {
     expect(await active.exists(), isTrue);
   });
 
+  test('prepared Fanqie output recovers exactly matching final bytes and is idempotent', () async {
+    final file = File(p.join(root.path, 'prepared.epub'));
+    final digest = sha256.convert(utf8.encode('original')).toString();
+    final id = await DownloadHistory.begin({
+      'source': 'fanqie', 'format': 'epub', 'path': file.path,
+      'status': '待确认文件', 'outputCommitVersion': 1, 'preparedStatus': '部分完成',
+      'bytes': 8, 'outputSha256': digest, 'reviewFinalized': true,
+      'metrics': {'writtenBook': 5, 'outputEpubSha256': digest},
+    }, supportDirectory: root);
+    expect(await DownloadHistory.recoverPreparedOutput(id, supportDirectory: root), isFalse);
+    await file.writeAsString('modified');
+    expect(await DownloadHistory.recoverPreparedOutput(id, supportDirectory: root), isFalse);
+    expect((await DownloadHistory.list(supportDirectory: root)).single['status'], '待确认文件');
+    expect(await file.readAsString(), 'modified');
+    await file.writeAsString('original');
+    expect(await DownloadHistory.existingPath(id, supportDirectory: root), isNull);
+    expect(await DownloadHistory.recoverPreparedOutput(id, supportDirectory: root), isTrue);
+    expect(await DownloadHistory.recoverPreparedOutput(id, supportDirectory: root), isTrue);
+    final record = (await DownloadHistory.list(supportDirectory: root)).single;
+    expect(record['status'], '部分完成');
+    expect(record['progress'], 1.0);
+    expect(record['metrics']['writtenBook'], 5);
+    expect(record.containsKey('preparedStatus'), isFalse);
+    expect(await DownloadHistory.verifiedPath(id, supportDirectory: root), file.path);
+    expect(await file.readAsString(), 'original');
+  });
+
+  test('prepared TXT uses the same digest protection and does not recover other sources', () async {
+    final file = File(p.join(root.path, 'prepared.txt'));
+    await file.writeAsString('original');
+    final prepared = <String, dynamic>{
+      'source': 'fanqie', 'format': 'singleTxt', 'path': file.path,
+      'status': '待确认文件', 'outputCommitVersion': 1, 'preparedStatus': '完成',
+      'bytes': 8, 'outputSha256': sha256.convert(utf8.encode('original')).toString(),
+    };
+    final foreign = await DownloadHistory.begin({...prepared, 'source': 'qimao'}, supportDirectory: root);
+    expect(await DownloadHistory.recoverPreparedOutput(foreign, supportDirectory: root), isFalse);
+    final id = await DownloadHistory.begin(prepared, supportDirectory: root);
+    expect(await DownloadHistory.recoverPreparedOutput(id, supportDirectory: root), isTrue);
+    final stamp = await file.lastModified();
+    await file.writeAsString('modified');
+    await file.setLastModified(stamp);
+    expect(await DownloadHistory.verifiedPath(id, supportDirectory: root), isNull);
+    await expectLater(DownloadHistory.deleteOutput(id, supportDirectory: root), throwsStateError);
+    expect(await file.readAsString(), 'modified');
+  });
+
   test('legacy history permits file presence checks but not unverified destructive deletion', () async {
     final file = File(p.join(root.path, 'legacy.txt'));
     await file.writeAsString('data');

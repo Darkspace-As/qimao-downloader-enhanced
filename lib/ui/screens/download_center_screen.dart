@@ -454,6 +454,22 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     finally{if(mounted){setState(()=>_busy=false);_refresh();}}
   }
 
+  Future<void> _recoverPrepared(String id) async {
+    if (_busy || ref.read(downloadProvider).isDownloading) return;
+    setState(() => _busy = true);
+    try {
+      final recovered = await DownloadHistory.recoverPreparedOutput(id);
+      _notify(recovered ? '已核验原成品并恢复历史，无需重新下载' : '成品不存在或摘要不一致，保留未确认记录');
+    } catch (_) {
+      _notify('核验未完成，原文件与记录保留');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        _refresh();
+      }
+    }
+  }
+
   Widget _historyCard(Map<String, dynamic> record, bool active) {
     final id = record['recordId'];
     final exists = record['existingPath'] != null;
@@ -462,6 +478,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     final fileKind = ['epub', 'singleTxt'].contains(record['format']);
     final finalized = record['reviewFinalized'] == true;
     final pendingContinuous=record['rc19Continuous']==true&&!exists&&!finalized;
+    final pendingCommit = record['source'] == 'fanqie' && record['status'] == '待确认文件' && record['outputCommitVersion'] == 1;
     final large=record['rc17Incremental']==true;
     final bookId = record['bookId'];
     final metrics = record['metrics'];
@@ -489,8 +506,12 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           TextButton.icon(onPressed:manageable?()=>_resumeContinuous(record,true):null,icon:const Icon(Icons.file_download_outlined),label:const Text('立即导出最终 EPUB')),
           const Text('不生成中间文件；中断资料保留24小时。'),
         ],
+        if (pendingCommit && id is String && !_selecting)
+          TextButton.icon(onPressed: manageable ? () => _recoverPrepared(id) : null,
+            icon: const Icon(Icons.fact_check_outlined), label: const Text('核验已保存文件')),
         if (details.isNotEmpty) Text(details, style: Theme.of(context).textTheme.bodySmall),
         if(record['reviewTaskBudget'] is int) Text('采集模式：${record['reviewTaskBudget']==0?'单轮（上限见实际请求统计）':'连续 ${record['reviewTaskBudget']} 次总额度'}'),
+        if (!pendingCommit)
         if (record['metrics'] case final Map values) ...[
           Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
           if (values['writtenBookImages'] is int) Text('实写书评图片：${values['writtenBookImages']} 张'),
@@ -498,7 +519,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
             Text('文字书评 ${values['writtenBookText']} · 纯评分 ${values['writtenBookRatings']}'
               '${(values['writtenBookUnclassified'] as int? ?? 0) > 0 ? ' · 未分类 ${values['writtenBookUnclassified']}' : ''}'),
         ],
-        if (coverage == null && metrics is Map && metrics['writtenParagraphChapters'] is int)
+        if (!pendingCommit && coverage == null && metrics is Map && metrics['writtenParagraphChapters'] is int)
           Text('本 EPUB 含段评章节 ${metrics['writtenParagraphChapters']} / ${record['requestedChapters'] ?? '—'} 章（非来源完整率）'),
         if (coverage != null && metrics is Map) ...[
           const SizedBox(height: 8),
@@ -513,7 +534,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           icon:const Icon(Icons.book_outlined),label:const Text('继续大容量补评')),
         if (large) const Text('通过大容量处理区续采；保留最初的正文快照'),
         if (large && metrics is Map) Text('本轮未定位 ${metrics['rc17Unlocated'] ?? '—'} · 冲突 ${metrics['rc17Conflicts'] ?? '—'}'),
-        if (finalized) const Text('评论任务已结束'),
+        if (finalized && !pendingCommit) const Text('评论任务已结束'),
         if (id is String && exists && record['format'] == 'epub' && status == '部分完成' && !finalized && !_selecting && !large)
           TextButton.icon(onPressed: manageable ? () => _supplement(id) : null,
             icon: const Icon(Icons.play_arrow), label: const Text('继续采集评论')),
