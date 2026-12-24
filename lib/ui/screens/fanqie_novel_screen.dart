@@ -11,6 +11,7 @@ import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/download_paths.dart';
 import '../../enhanced/download/download_history.dart';
 import '../../enhanced/txt_exporter.dart';
+import '../widgets/book_review_summary.dart';
 
 class FanqieNovelScreen extends StatefulWidget {
   const FanqieNovelScreen({super.key});
@@ -136,6 +137,40 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     if(mounted)setState(()=>_status='批量导出已完成，文件见书籍设置 → 任务管理');
   }
 
+  Future<void> _previewBookReviews() async {
+    final service = _service;
+    final book = _onlineBook;
+    if (service == null || book == null) return;
+    final settings = await DownloadSettings.load();
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('独立书评测试'),
+      content: Text('只读取本书最多 ${settings.bookReviewLimit} 条评价，最多 10 页；不下载正文、不保存评论。仅访问你有权读取的数据。'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('测试'))],
+    ));
+    if (confirmed != true || !mounted) return;
+    final report = await service.previewBookReviews(book.bookId, settings.bookReviewLimit);
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (context) => Scaffold(
+      appBar: AppBar(title: const Text('番茄书评测试')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Text(book.title, style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 12),
+        BookReviewSummary(textCount: report.textCount, ratingCount: report.ratingCount,
+          target: report.requested, status: report.statusLabel, pages: report.pages,
+          rejected: report.rejected),
+        const SizedBox(height: 12),
+        for (final row in report.rows) Card(child: ListTile(
+          title: Text(row['nickname'] as String? ?? '匿名'),
+          subtitle: Text((row['body'] as String?)?.trim().isNotEmpty == true
+            ? row['body'] as String : '来源评分：${row['rating']}'),
+        )),
+      ]),
+    )));
+    if (mounted) setState(() => _status = '书评测试：${report.rows.length} 条 · ${report.statusLabel}');
+  }
+
   Future<void> _downloadOnline(bool epub, {bool attachReviews = false}) async {
     final service = _service;
     if (service == null) {
@@ -258,6 +293,8 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
             icon: const Icon(Icons.link), label: const Text('连接下载服务')),
           const Text('正文与书评下载需要连接自有服务。'),
         ],
+        if (_service != null) OutlinedButton.icon(onPressed: _busy ? null : () => _run(_previewBookReviews),
+          icon: const Icon(Icons.chat_bubble_outline), label: const Text('独立书评测试')),
         FilledButton(onPressed: _busy ? null : () => _run(() => _downloadOnline(true)), child: const Text('下载并导出 EPUB')),
         if (_service != null) TextButton.icon(onPressed: _busy ? null : () => _run(() => _downloadOnline(true, attachReviews: true)),
           icon: const Icon(Icons.add_comment_outlined), label: const Text('附加已授权评论资料')),

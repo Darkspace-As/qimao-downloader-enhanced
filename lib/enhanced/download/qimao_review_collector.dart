@@ -482,7 +482,10 @@ class QimaoReviewCollector {
         } else if (parsed.nextId == null) {
           bookStopReason = '来源未提供更多书评游标';
         }
-        if (parsed.nextId != null) bookCursors.add(parsed.nextId!);
+        if (parsed.nextId != null && !bookCursors.add(parsed.nextId!)) {
+          bookIssue = true;
+          bookStopReason = '来源重复分页游标';
+        }
         if (cursor == null) evaluation = parsed.evaluation;
         if (parsed.cursorInvalid) { bookIssue = true; note('书评分页游标格式异常，已保留有效书评'); }
         if (parsed.skippedRows > 0) { bookIssue = true; note('部分书评记录格式异常，已跳过'); }
@@ -523,6 +526,17 @@ class QimaoReviewCollector {
       await persistRows?.call(candidates);
       bookRows = rows.length;
       bookRatingsWritten = rows.where((r) => r.isRatingOnly).length;
+    }
+    final reportedBookTotal = evaluation.commentCount;
+    if (options.bookReviews && bookPagesComplete && bookRows < options.bookReviewLimit &&
+        reportedBookTotal != null && bookRows < reportedBookTotal) {
+      bookIssue = true;
+      bookStopReason = '来源结束但书评数量低于已报告总数';
+    }
+    if (options.bookReviews && reportedBookTotal == 0 && bookRows > 0 &&
+        bookRows < options.bookReviewLimit) {
+      bookIssue = true;
+      bookStopReason = '来源报告零条但返回了有效评价，数量存在冲突';
     }
     bookComplete = !options.bookReviews || (!bookIssue && (bookPagesComplete || bookRows >= options.bookReviewLimit));
     bookCompletion = !options.bookReviews ? 'disabled' : !bookComplete ? 'partial' : bookRows >= options.bookReviewLimit ? 'target' : 'source';

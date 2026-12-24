@@ -334,15 +334,30 @@ class QimaoReviewImport {
       next = parsed.nextId;
       issue = issue || parsed.skippedRows > 0 || parsed.cursorInvalid;
       sourceExhausted = parsed.sourceExhausted && !issue;
-      final total = evaluation.commentCount;
-      final target = total != null && total < limit ? total : limit;
-      if (rows.length >= target || sourceExhausted) break;
+      if (rows.length >= limit) {
+        break;
+      }
+      if (sourceExhausted) {
+        final count = selectBookEvaluations([...rows, ...ratingCandidates], limit: limit).length;
+        final total = evaluation.commentCount;
+        if (total != null && count < (total < limit ? total : limit)) {
+          sourceExhausted = false;
+          warning = '来源结束但书评数量低于已报告总数，已保留有效评价';
+        }
+        break;
+      }
       if (parsed.cursorInvalid) {
         warning = '来源书评分页游标格式异常，已保留有效书评';
         break;
       }
       if (next == null) {
-        warning = parsed.cursorInvalid ? '来源书评分页游标格式异常，已保留有效书评' : '来源未提供更多书评游标';
+        final count = selectBookEvaluations([...rows, ...ratingCandidates], limit: limit).length;
+        final total = evaluation.commentCount;
+        if (!issue && total != null && count >= (total < limit ? total : limit) &&
+            (total != 0 || count == 0)) {
+          break;
+        }
+        warning = '来源未提供更多书评游标';
         break;
       }
       if (!seen.add(next)) {
@@ -354,6 +369,10 @@ class QimaoReviewImport {
     }
     rows = selectBookEvaluations([...rows, ...ratingCandidates], limit: limit);
     if (!issue && rows.length >= limit && (warning == '达到书评分页上限' || warning == '来源未提供更多书评游标')) warning = null;
+    if (issue) {
+      warning ??= '部分书评记录或分页格式异常，已保留有效评价';
+      sourceExhausted = false;
+    }
     ReviewDiagnostics.record('book.previewEnd', {'bookId': bookId, 'rows': rows.length, 'target': limit, 'reportedTotal': evaluation.commentCount, 'complete': warning == null, 'stopReason': warning == null ? (sourceExhausted ? 'source_exhausted' : 'target_or_source_total') : next == null ? 'no_verified_continuation' : 'partial'});
     return (QimaoBookReviews(evaluation, rows, nextId: next, ratingOnlyRows: ratingOnly, sourceExhausted: sourceExhausted), warning);
   }

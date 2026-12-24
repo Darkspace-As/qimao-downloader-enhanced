@@ -86,6 +86,36 @@ void main() {
     expect(result.evaluation.commentCount, 1310);
     expect(warning, isNull);
   });
+  test('preview follows real continuation even when the first reported total is zero', () async {
+    var calls = 0;
+    final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 2, (cursor) async {
+      calls++;
+      return {'data': {
+        if (cursor == null) 'evaluates_info': {'eval_comment_count': 0},
+        'list': [{'comment_id': '$calls', 'content': '原创书评$calls'}],
+        if (cursor == null) 'next_id': 'real-next',
+      }};
+    }, interval: Duration.zero);
+    expect(calls, 2);
+    expect(result.reviews.length, 2);
+    expect(warning, isNull);
+  });
+
+  test('preview preserves valid rows but does not verify malformed or contradictory terminal pages', () async {
+    final (gap, gapWarning) = await QimaoReviewImport.loadBookPreview('123', 20, (_) async =>
+      {'data': {'evaluates_info': {'eval_comment_count': 10},
+        'comment_list': [{'comment_id': '1', 'content': '原创书评'}]}},
+      interval: Duration.zero);
+    expect(gap.reviews.length, 1);
+    expect(gap.sourceExhausted, isFalse);
+    expect(gapWarning, contains('低于'));
+    final (invalid, warning) = await QimaoReviewImport.loadBookPreview('123', 1, (_) async =>
+      {'data': {'list': [{'comment_id': '1', 'content': '原创书评'}, null]}},
+      interval: Duration.zero);
+    expect(invalid.reviews.length, 1);
+    expect(warning, isNotNull);
+  });
+
   test('preview retains valid first page and explains missing continuation', () async {
     final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 20, (_) async =>
       {'data': {'evaluates_info': {'eval_comment_count': 1310}, 'list': [

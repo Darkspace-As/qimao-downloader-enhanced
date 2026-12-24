@@ -8,6 +8,31 @@ import 'fanqie_book_review_page.dart';
 
 typedef FanqieRead = Future<Map<String, dynamic>> Function(String path, Map<String, String> query);
 
+class FanqieBookReviewResult {
+  const FanqieBookReviewResult(this.rows, this.requested, this.pages, this.rejected, this.stopReason);
+  final List<Map<String, dynamic>> rows;
+  final int requested, pages, rejected;
+  final String stopReason;
+  bool get complete => stopReason == 'target' || stopReason == 'source_end' || stopReason == 'disabled';
+  int get textCount => rows.where((row) => (row['body'] as String?)?.trim().isNotEmpty == true).length;
+  int get ratingCount => rows.length - textCount;
+  String get statusLabel => switch (stopReason) {
+    'target' => '达到本次收录目标',
+    'source_end' => '来源明确结束',
+    'disabled' => '未开启书评',
+    'invalid_rows' => '来源记录不完整',
+    'missing_cursor' => '缺少有效续页信息',
+    'repeated_cursor' => '重复分页游标，已停止',
+    'page_limit' => '达到本次分页上限',
+    'source_error' => '来源请求或解析失败，已停止',
+    _ => '部分取得',
+  };
+  List<String> get warnings => [
+    if (!complete) statusLabel,
+    if (rejected > 0) '书评中有 $rejected 条缺少稳定身份或有效内容，未收录',
+  ];
+}
+
 class FanqieServiceClient {
   FanqieServiceClient(this.read);
   final FanqieRead read;
@@ -237,6 +262,87 @@ class FanqieServiceClient {
     throw const FormatException('目录超过安全分页范围');
   }
 
+  /// Explicit book-review test: no chapter body calls and no persistent cache.
+  Future<FanqieBookReviewResult> previewBookReviews(String bookId, int limit, {
+    Duration interval = const Duration(milliseconds: 500),
+  }) async {
+    _id(bookId);
+    if (limit < 1 || limit > 100 || interval.isNegative) throw const FormatException('书评测试参数无效');
+    var calls = 0;
+    return _collectBookReviews(bookId, limit, (path, query) async {
+      if (calls++ > 0) await Future<void>.delayed(interval);
+      return read(path, query);
+    }, retainPartialOnFailure: true);
+  }
+
+  /// Shared preview/download pagination; only source-provided continuation.
+  Future<FanqieBookReviewResult> _collectBookReviews(String bookId, int limit, FanqieRead get, {
+    void Function(String)? onStatus, bool retainPartialOnFailure = false,
+  }) async {
+    final texts = <Map<String, dynamic>>[], ratings = <Map<String, dynamic>>[];
+    final seen = <String, Map<String, dynamic>>{}, cursors = <String>{};
+    String? cursor;
+    var pages = 0, rejected = 0;
+    var stopReason = limit == 0 ? 'disabled' : 'page_limit';
+    for (var page = 0; texts.length < limit && page < 10; page++) {
+      onStatus?.call('正在获取书评 ${texts.length}/$limit');
+      try {
+        pages++;
+        final data = await get('/api/comment', {'book_id': bookId,
+          'count': '${limit - texts.length}', 'cursor': ?cursor});
+        final response = FanqieBookReviewPage.parse(data, bookId);
+        rejected += response.rejected;
+        for (final row in response.rows) {
+          final id = row['id'] as String;
+          final previous = seen[id];
+          if (previous != null) {
+            if (jsonEncode(previous) != jsonEncode(row)) throw const FormatException('同一书评 ID 内容冲突');
+            continue;
+          }
+          seen[id] = row;
+          if ((row['body'] as String?)?.trim().isNotEmpty == true) {
+            texts.add(row);
+            if (texts.length >= limit) {
+              break;
+            }
+          } else if (ratings.length < limit) {
+            ratings.add(row);
+          }
+        }
+        if (response.hasMore == true && response.cursor != null && cursors.contains(response.cursor)) {
+          stopReason = 'repeated_cursor';
+          break;
+        }
+        if (texts.length >= limit) {
+          stopReason = 'target';
+          break;
+        }
+        if (response.hasMore == false) {
+          stopReason = rejected == 0 ? 'source_end' : 'invalid_rows';
+          break;
+        }
+        final next = response.cursor;
+        if (response.hasMore != true || next == null) {
+          stopReason = 'missing_cursor';
+          break;
+        }
+        cursors.add(next);
+        cursor = next;
+      } catch (_) {
+        if (!retainPartialOnFailure || page == 0) rethrow;
+        stopReason = 'source_error';
+        break;
+      }
+    }
+    final rows = [...texts, ...ratings].take(limit).toList();
+    if (rows.length >= limit && rejected == 0 &&
+        (stopReason == 'page_limit' || stopReason == 'missing_cursor')) {
+      stopReason = 'target';
+    }
+    if (rejected > 0 && stopReason == 'target') stopReason = 'invalid_rows';
+    return FanqieBookReviewResult(List.unmodifiable(rows), limit, pages, rejected, stopReason);
+  }
+
   /// One explicitly initiated range. No automatic retry, extra tasks, or
   /// access to locked/paid chapters. Website visibility is not App completeness.
   Future<FanqieNovelBundle> download(Book book, int first, int last, {
@@ -268,50 +374,11 @@ class FanqieServiceClient {
       if (units > 6000000) throw const FormatException('正文过大，请缩小章节范围');
       chapters.add({'id': chapter.id, 'title': chapter.title, 'content': text, 'volume': chapter.volume});
     }
-    final reviews = <Map<String, dynamic>>[];
-    final seen = <String, Map<String, dynamic>>{}, cursors = <String>{};
-    String? cursor;
-    var complete = reviewLimit == 0;
-    var rejected = 0;
-    for (var page = 0; reviews.length < reviewLimit && page < 10; page++) {
-      onStatus?.call('正在获取书评 ${reviews.length}/$reviewLimit');
-      final data = await get('/api/comment', {'book_id': book.bookId,
-        'count': '${reviewLimit - reviews.length}', 'cursor': ?cursor});
-      final response = FanqieBookReviewPage.parse(data, book.bookId);
-      rejected += response.rejected;
-      for (final row in response.rows) {
-        final id = row['id'] as String;
-        final previous = seen[id];
-        if (previous != null) {
-          if (jsonEncode(previous) != jsonEncode(row)) {
-            throw const FormatException('同一书评 ID 内容冲突');
-          }
-          continue;
-        }
-        seen[id] = row;
-        reviews.add(row);
-        if (reviews.length >= reviewLimit) {
-          break;
-        }
-      }
-      if (reviews.length >= reviewLimit) {
-        complete = true; // Only the configured number of valid unique rows.
-        break;
-      }
-      if (response.hasMore == false) {
-        complete = rejected == 0;
-        break;
-      }
-      final next = response.cursor;
-      if (response.hasMore != true || next == null || !cursors.add(next)) {
-        break; // Missing or repeated continuation is not source completion.
-      }
-      cursor = next;
-    }
+    final reviewResult = await _collectBookReviews(book.bookId, reviewLimit, get, onStatus: onStatus);
     return FanqieNovelBundle.parse(jsonEncode({'version': 1, 'source': 'fanqie',
       'bookId': book.bookId, 'title': book.title, 'author': book.author,
       if (book.intro.trim().isNotEmpty) 'intro': book.intro,
-      'chapters': chapters, 'reviews': reviews})).withSourceResult(complete,
-        warnings: [if (rejected > 0) '书评中有 $rejected 条缺少稳定身份或有效内容，未收录']);
+      'chapters': chapters, 'reviews': reviewResult.rows})).withSourceResult(reviewResult.complete,
+        warnings: reviewResult.warnings);
   }
 }

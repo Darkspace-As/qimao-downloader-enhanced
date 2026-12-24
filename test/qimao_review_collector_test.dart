@@ -42,6 +42,18 @@ Map<String, dynamic> paragraphPage(String? cursor) => {
 const options = DownloadEpubOptions(authorizedOnlineReviews: true,
   bookReviewLimit: 2, paragraphReviewLimit: 2, allowWithoutReviews: true);
 void main() {
+  test('book-only collection keeps valid rows but rejects contradictory terminal total', () async {
+    final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
+      bookPage: (_, _, _) async => {'data': {'evaluates_info': {'eval_comment_count': 10},
+        'comment_list': [{'comment_id': 'r1', 'content': '原创书评'}]}},
+      bubbles: (_, _, _) async => throw StateError('unexpected paragraph request'),
+      paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected paragraph request'));
+    final result = await collector.collect(book, chapters, const DownloadEpubOptions(
+      authorizedOnlineReviews: true, paragraphReviews: false, bookReviewLimit: 20), null);
+    expect(result.reviews.length, 1);
+    expect(result.bookComplete, isFalse);
+    expect(result.sourceWarnings.join('；'), contains('低于'));
+  });
   test('RC23 default single collection uses 1000 requests and 30 minutes without an explicit override', () async {
     for(final count in [215,501]){
       final catalog=List.generate(count,(i)=>BookChapter(id:'c$i',title:'原创章$i',sort:i+1,contentMd5:hash));

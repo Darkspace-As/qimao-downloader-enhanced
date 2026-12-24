@@ -17,6 +17,7 @@ import '../../enhanced/download/download_paths.dart';
 import '../../enhanced/download/chapter_selection.dart';
 import 'download_epub_dialog.dart';
 import 'review_task_budget_dialog.dart';
+import 'book_review_summary.dart';
 import '../screens/qimao_evaluation_screen.dart';
 import '../../models/book.dart';
 import '../../enhanced/reviews/review.dart';
@@ -452,7 +453,15 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
         Text('评分：${fields['评分'] ?? "未知"} · 评价人数：${fields['评价人数'] ?? "未知"}'),
         if (fields['评价评论数'] != null) Text('评价评论数：${fields['评价评论数']}'),
         if (reviewStatus != null) Text(reviewStatus),
-        Text('已载入书评 ${session?.bookReviews?.reviews.length ?? 0} 条'),
+        if (session?.bookReviews case final reviews?)
+          BookReviewSummary(
+            textCount: reviews.reviews.where((row) => !row.isRatingOnly).length,
+            ratingCount: reviews.reviews.where((row) => row.isRatingOnly).length,
+            reportedTotal: reviews.evaluation.commentCount,
+            status: reviewStatus ?? '当前会话取得的评价',
+          )
+        else
+          const Text('尚未载入书评'),
         for (final row in session?.bookReviews?.reviews.take(2) ?? const <Review>[])
           ListTile(contentPadding: EdgeInsets.zero, dense: true,
             title: Text(row.nickname ?? '匿名'),

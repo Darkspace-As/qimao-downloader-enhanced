@@ -69,6 +69,41 @@ void main() {
     expect(result.bookReviewCount, 1);
   });
 
+  test('standalone review experiment never requests body and prioritizes actual text', () async {
+    final requests = <String?>[];
+    final service = FanqieServiceClient((path, query) async {
+      expect(path, '/api/comment');
+      requests.add(query['cursor']);
+      return {'book_id': '123', 'scope': 'book_reviews', 'has_more': requests.length == 1,
+        if (requests.length == 1) 'cursor': 'actual-next',
+        'comments': requests.length == 1
+          ? [{'comment_id': 'v', 'text': '', 'score': 1}]
+          : [{'comment_id': 'r', 'text': '原创文字评价'}]};
+    });
+    final report = await service.previewBookReviews('123', 2, interval: Duration.zero);
+    expect(requests, [null, 'actual-next']);
+    expect(report.textCount, 1);
+    expect(report.ratingCount, 1);
+    expect(report.rows.first['id'], 'r');
+    expect(report.stopReason, 'source_end');
+    expect(report.complete, isTrue);
+  });
+
+  test('standalone experiment keeps prior valid rows and stops on source refusal', () async {
+    var calls = 0;
+    final service = FanqieServiceClient((path, query) async {
+      expect(path, '/api/comment');
+      if (++calls > 1) throw StateError('source refused');
+      return {'book_id': '123', 'scope': 'book_reviews', 'has_more': true,
+        'cursor': 'next', 'comments': [{'comment_id': 'r', 'text': '原创书评'}]};
+    });
+    final report = await service.previewBookReviews('123', 20, interval: Duration.zero);
+    expect(calls, 2);
+    expect(report.rows.length, 1);
+    expect(report.stopReason, 'source_error');
+    expect(report.complete, isFalse);
+  });
+
   test('configured review limit bounds oversized pages and terminal metadata is not inferred', () async {
     var count = '';
     final service = FanqieServiceClient((path, query) async {
