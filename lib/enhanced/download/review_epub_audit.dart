@@ -16,7 +16,7 @@ class ReviewEpubAudit {
   int get bookUnclassifiedRows => bookRows - bookTextRows - bookRatingRows;
   final List<String> warnings;
   static ReviewEpubAudit inspect(List<int> bytes) =>
-    inspectArchive(ZipDecoder().decodeBytes(bytes, verify: true));
+    inspectArchive(ZipDecoder().decodeBytes(bytes, verify: true), releaseContents: true);
 
   /// Legacy articles without recovery metadata remain countable, but their
   /// subtype is unknown. Never infer a text review from a nickname or rating.
@@ -39,6 +39,7 @@ class ReviewEpubAudit {
   static ReviewEpubAudit inspectArchive(Archive archive, {
     void Function(ArchiveFile, XmlDocument, Map<String,String>)? onDocument,
     void Function(XmlDocument)? onPackage,
+    bool releaseContents = false,
   }) {
     final warnings = <String>{};
     var books = 0, paragraphs = 0, paragraphChapters = 0;
@@ -50,6 +51,7 @@ class ReviewEpubAudit {
     final opf = resources['EPUB/package.opf'];
     if (opf != null && opf.size <= 4 * 1024 * 1024) {
       final doc = XmlDocument.parse(utf8.decode(opf.content));
+      if (releaseContents) opf.clear();
       onPackage?.call(doc);
       for (final item in doc.descendants.whereType<XmlElement>().where((e) => e.name.local == 'item')) {
         final href = item.getAttribute('href'), media = item.getAttribute('media-type');
@@ -73,6 +75,7 @@ class ReviewEpubAudit {
           return false;
         }
         final bytes = asset.content;
+        if (releaseContents) asset.clear();
         if (!BookReviewImages.supportedBytes(bytes)) return false;
         if ((ext == 'png') != (bytes.first == 137)) return false;
         return incremental == null || sha256.convert(bytes).toString() == incremental.group(1);
@@ -116,6 +119,7 @@ class ReviewEpubAudit {
       if (file.name != 'EPUB/reviews.xhtml' && !RegExp(r'^EPUB/text/chapter-\d+\.xhtml$').hasMatch(file.name)) continue;
       final doc = XmlDocument.parse(utf8.decode(file.content));
       onDocument?.call(file, doc, manifest);
+      if (releaseContents) file.clear();
       final elements = doc.descendants.whereType<XmlElement>().toList();
       if (file.name == 'EPUB/reviews.xhtml') {
         for (final article in elements.where((e) => review(e) &&

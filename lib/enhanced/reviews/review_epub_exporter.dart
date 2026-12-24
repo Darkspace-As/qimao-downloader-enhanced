@@ -42,8 +42,15 @@ class ReviewEpubExporter {
       throw ArgumentError('Invalid marker style');
     }
     final exportTime = (modified ?? DateTime.now()).toUtc();
-    final original = engine.export(book, modified: exportTime, css: css,
-        configuration: configuration);
+    // Preserve injected engines' export contract. The built-in engine can
+    // defer compression until notes and assets have been incorporated.
+    final publication = engine.runtimeType == Epub3Exporter
+        ? engine.buildArchive(book, modified: exportTime, css: css, configuration: configuration)
+        : null;
+    final external = publication == null
+        ? engine.export(book, modified: exportTime, css: css, configuration: configuration)
+        : null;
+    late final original = external ?? encodeEpubZip(publication!);
     if (mode == ReviewEpubMode.disabled) {
       return ReviewEpubResult(original, const []);
     }
@@ -62,7 +69,7 @@ class ReviewEpubExporter {
         selected.add(review);
       }
       if (selected.isEmpty) return ReviewEpubResult(original, warnings);
-      final source = ZipDecoder().decodeBytes(original);
+      final source = publication ?? ZipDecoder().decodeBytes(original);
       final replacements = <String, XmlDocument>{};
       XmlDocument read(String path) {
         return replacements.putIfAbsent(path, () {

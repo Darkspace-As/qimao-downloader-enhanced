@@ -32,20 +32,26 @@ class EpubReviewRecovery {
 
   static EpubReviewRecovery read(List<int> bytes, Book book, {
     void Function(String chapterId, String body)? onChapter,
+    PreservedEpubMedia reuse = PreservedEpubMedia.empty,
   }) {
     if (bytes.length > maxFileBytes) throw StateError('原 EPUB 超过补评读取上限');
-    final archive = ZipDecoder().decodeBytes(bytes, verify: true);
+    // The archive library keeps only the last entry for a repeated name.
+    // Reject aliases before that replacement can conceal a duplicate asset.
+    final names = <String>{};
+    final archive = ZipDecoder().decodeBytes(bytes, verify: true, callback: (file) {
+      if (!names.add(file.name)) throw StateError('原 EPUB 资源重名');
+    });
     var expandedBytes = 0;
     final files = <String, ArchiveFile>{};
     for (final file in archive.files) {
       expandedBytes += file.size;
-      if (expandedBytes > maxExpandedBytes || files.containsKey(file.name)) {
+      if (expandedBytes > maxExpandedBytes) {
         throw StateError('原 EPUB 解压容量超限或存在重复资源');
       }
       if (file.name.endsWith('.xhtml') && file.size > maxMetadataBytes) throw StateError('评论章节过大');
       files[file.name] = file;
     }
-    final images = EpubMediaReader(files);
+    final images = EpubMediaReader(files, reuse: reuse);
     var manifest = <String,String>{};
     final hasBodyIllustrations = archive.files.any((f) => f.name.startsWith('EPUB/images/illustration-'));
     final rows = <Review>[];
@@ -56,7 +62,7 @@ class EpubReviewRecovery {
     var packageVerified = false;
     var description = '';
     final chapters = <int>{};
-    final audit = ReviewEpubAudit.inspectArchive(archive, onPackage: (package) {
+    final audit = ReviewEpubAudit.inspectArchive(archive, releaseContents: true, onPackage: (package) {
       final identifier = package.descendants.whereType<XmlElement>().where((e) =>
           e.name.local == 'identifier' && e.getAttribute('id') == 'book-id');
       description = package.descendants.whereType<XmlElement>()

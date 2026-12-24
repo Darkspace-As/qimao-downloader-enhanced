@@ -23,6 +23,14 @@ class EpubIllustration {
   final int? width, height;
   EpubIllustration({required List<int> bytes, this.alt = '',
     this.width, this.height}) : bytes = _imageCopy(bytes) ?? const [];
+
+  EpubIllustration._shared(this.bytes, this.alt, this.width, this.height);
+
+  /// Repeated references can share immutable pixels but have different labels.
+  EpubIllustration withMetadata(String label, int? w, int? h) =>
+      alt == label && width == w && height == h
+          ? this
+          : EpubIllustration._shared(bytes, label, w, h);
 }
 
 
@@ -110,6 +118,16 @@ a { text-decoration: none; }
   /// Omitting configuration retains [stylesheet]; otherwise appends config CSS.
   /// This method performs no filesystem or network access.
   Uint8List export(EpubBook book, {
+    DateTime? modified,
+    String? css,
+    EpubConfiguration? configuration,
+  }) {
+    return encodeEpubZip(buildArchive(book, modified: modified, css: css, configuration: configuration));
+  }
+
+  /// Assemble the publication before ZIP compression. The review exporter
+  /// modifies separate entries and keeps this archive available for rollback.
+  Archive buildArchive(EpubBook book, {
     DateTime? modified,
     String? css,
     EpubConfiguration? configuration,
@@ -344,7 +362,7 @@ a { text-decoration: none; }
     for (final file in archive.files) {
       file.lastModTime = time.millisecondsSinceEpoch ~/ 1000;
     }
-    return encodeEpubZip(archive);
+    return archive;
   }
 
 

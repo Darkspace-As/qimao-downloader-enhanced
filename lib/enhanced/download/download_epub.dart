@@ -383,7 +383,7 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
   }
   final ReviewEpubAudit audit;
   if (verifyRecovery || !preservedMedia.isEmpty) {
-    final recovered = EpubReviewRecovery.read(result.bytes, book);
+    final recovered = EpubReviewRecovery.read(result.bytes, book, reuse: preservedMedia);
     EpubReviewRecovery.verifyPreserved(recovered, preservedReviews, media: preservedMedia);
     audit = recovered.audit;
     if (recovered.rows.length != audit.bookRows + audit.paragraphRows) {

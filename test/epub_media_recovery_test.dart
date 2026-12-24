@@ -296,7 +296,14 @@ void main() {
           expect(result.bookImageCount, 2);
           expect(result.bookRatingOnlyCount, 1);
           expect(result.paragraphImageCount, [3, 3, 4][round - 1]);
-          final next = EpubReviewRecovery.read(result.bytes, book);
+          final next = EpubReviewRecovery.read(result.bytes, book, reuse: old.media);
+          expect(next.media.cover, same(old.media.cover));
+          for (final key in old.media.reviews.keys) {
+            final original = old.media.reviews[key]!;
+            for (var i = 0; i < original.length; i++) {
+              expect(next.media.reviews[key]![i], same(original[i]));
+            }
+          }
           expect(next.audit.warnings, isEmpty);
           expect(next.rows.length, 3 + round);
           EpubReviewRecovery.verifyPreserved(next, old.rows, media: old.media);

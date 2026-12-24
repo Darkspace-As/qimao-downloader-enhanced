@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
+import 'epub_deflate.dart' if (dart.library.io) 'epub_deflate_io.dart';
 
 /// The archive package may insert ZIP extra fields even on stored mimetype.
 /// Write a deterministic ZIP32 container using its compression and CRC engine.
@@ -20,16 +21,15 @@ Uint8List encodeEpubZip(Archive archive) {
     }
     final name = utf8.encode(file.name);
     final bytes = file.content;
-    final stored = file.name == 'mimetype';
-    if (stored && utf8.decode(bytes) != 'application/epub+zip') {
+    final mime = file.name == 'mimetype';
+    if (mime && utf8.decode(bytes) != 'application/epub+zip') {
       throw StateError('Invalid EPUB mimetype');
     }
-    final compressed = stored ? bytes : ZLibEncoder().encodeBytes(bytes);
-    // RFC1950 wrapper has two header bytes and four Adler-32 bytes.
-    if (!stored && (compressed.length < 6 || (compressed[1] & 32) != 0)) {
-      throw StateError('Unexpected zlib wrapper');
-    }
-    final payload = stored ? bytes : compressed.sublist(2, compressed.length - 4);
+    // Already compressed images can be appended without a second full
+    // compressed copy. Keep the CRC and both ZIP headers for every asset.
+    final stored = mime || file.name.endsWith('.png') || file.name.endsWith('.jpg') ||
+        file.name.endsWith('.jpeg');
+    final payload = stored ? bytes : deflateEpubEntry(bytes);
     final offset = local.length;
     if (name.length > 65535 || bytes.length >= 0xffffffff ||
         payload.length >= 0xffffffff || offset >= 0xffffffff) {

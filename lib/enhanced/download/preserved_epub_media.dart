@@ -108,11 +108,12 @@ class PreservedEpubMedia {
 
   void verifyIn(PreservedEpubMedia output) {
     bool same(EpubIllustration a, EpubIllustration b) =>
+        identical(a, b) ||
         a.alt == b.alt &&
-        a.width == b.width &&
-        a.height == b.height &&
-        a.bytes.length == b.bytes.length &&
-        sha256.convert(a.bytes) == sha256.convert(b.bytes);
+            a.width == b.width &&
+            a.height == b.height &&
+            a.bytes.length == b.bytes.length &&
+            sha256.convert(a.bytes) == sha256.convert(b.bytes);
     void verify(
       Map<String, List<EpubIllustration>> expected,
       Map<String, List<EpubIllustration>> actual,
@@ -140,7 +141,8 @@ class PreservedEpubMedia {
 /// Accept only paths emitted by the ordinary and incremental exporters.
 /// Do not follow file URLs or guess ownership from a filename alone.
 class EpubMediaReader {
-  EpubMediaReader(this.files);
+  EpubMediaReader(this.files, {this.reuse = PreservedEpubMedia.empty});
+  final PreservedEpubMedia reuse;
   final Map<String, ArchiveFile> files;
   final _reviews = <String, List<EpubIllustration>>{};
   final _chapters = <String, List<EpubIllustration>>{};
@@ -155,6 +157,7 @@ class EpubMediaReader {
     String alt = '',
     int? width,
     int? height,
+    EpubIllustration? prior,
   }) {
     final file = files['EPUB/$href'];
     final png = href.endsWith('.png');
@@ -166,23 +169,32 @@ class EpubMediaReader {
       throw StateError('原书图片资源缺失、清单不匹配或容量超限');
     }
     _used.add(href);
-    return _cache.putIfAbsent(href, () {
-      final bytes = file.content;
-      if (!BookReviewImages.supportedBytes(bytes) ||
-          png != (bytes.first == 137)) {
-        throw StateError('原书图片类型与内容不一致');
-      }
-      return EpubIllustration(
-        bytes: bytes,
-        alt: alt,
-        width: width,
-        height: height,
-      );
-    });
+    return _cache
+        .putIfAbsent(href, () {
+          final bytes = file.content;
+          if (!BookReviewImages.supportedBytes(bytes) ||
+              png != (bytes.first == 137)) {
+            throw StateError('原书图片类型与内容不一致');
+          }
+          if (prior != null &&
+              prior.bytes.length == bytes.length &&
+              sha256.convert(prior.bytes) == sha256.convert(bytes)) {
+            return prior;
+          }
+          return EpubIllustration(
+            bytes: bytes,
+            alt: alt,
+            width: width,
+            height: height,
+          );
+        })
+        .withMetadata(alt, width, height);
   }
 
   void article(XmlElement article, Review row, Map<String, String> manifest) {
     final images = <EpubIllustration>[];
+    late final owner = PreservedEpubMedia.owner(row);
+    late final existing = reuse.reviews[owner];
     final prefix = row.type == ReviewType.paragraph ? '../' : '';
     for (final element in article.descendants.whereType<XmlElement>().where(
       (e) => e.name.local == 'img',
@@ -203,9 +215,16 @@ class EpubMediaReader {
       ).hasMatch(path)) {
         throw StateError('不支持的原评论图片路径');
       }
-      images.add(_read(path, manifest, alt: element.getAttribute('alt') ?? ''));
+      images.add(
+        _read(
+          path,
+          manifest,
+          alt: element.getAttribute('alt') ?? '',
+          prior: existing?.elementAtOrNull(images.length),
+        ),
+      );
     }
-    if (images.isNotEmpty) _reviews[PreservedEpubMedia.owner(row)] = images;
+    if (images.isNotEmpty) _reviews[owner] = images;
   }
 
   void chapter(
@@ -239,6 +258,7 @@ class EpubMediaReader {
           src!.substring(3),
           manifest,
           alt: img.getAttribute('alt') ?? '',
+          prior: reuse.chapters[id]?.elementAtOrNull(images.length),
           width: dimension('width'),
           height: dimension('height'),
         ),
@@ -256,7 +276,7 @@ class EpubMediaReader {
     for (final href in paths) {
       if (href == 'images/cover.png' || href == 'images/cover.jpg') {
         if (_cover != null) throw StateError('原书封面身份不唯一');
-        _cover = _read(href, manifest);
+        _cover = _read(href, manifest, prior: reuse.cover);
       } else if ((href.startsWith('images/illustration-') ||
               href.startsWith('images/review-') ||
               href.startsWith('images/rc18-')) &&

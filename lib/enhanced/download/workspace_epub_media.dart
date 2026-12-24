@@ -97,7 +97,7 @@ class WorkspaceEpubMedia {
     }
     final reviews = <String, List<EpubIllustration>>{};
     final chapters = <String, List<EpubIllustration>>{};
-    final cache = <(String, String, int?, int?), EpubIllustration>{};
+    final cache = <String, EpubIllustration>{};
     EpubIllustration? cover;
     var total = 0;
     for (final record in records) {
@@ -109,23 +109,20 @@ class WorkspaceEpubMedia {
           (total += size) > PreservedEpubMedia.maxBytes) {
         throw StateError('原图清单容量或摘要无效');
       }
-      final meta = (
-        digest,
-        record['alt'] as String,
-        record['width'] as int?,
-        record['height'] as int?,
-      );
-      final image = cache[meta] ??= EpubIllustration(
+      final label = record['alt'] as String;
+      final width = record['width'] as int?, height = record['height'] as int?;
+      final pixels = cache[digest] ??= EpubIllustration(
         bytes: await checked(
           digest,
           digest,
           PreservedEpubMedia.maxAssetBytes,
           size: size,
         ),
-        alt: meta.$2,
-        width: meta.$3,
-        height: meta.$4,
+        alt: label,
+        width: width,
+        height: height,
       );
+      final image = pixels.withMetadata(label, width, height);
       if (image.bytes.length != size) throw StateError('图片长度不一致');
       switch (record['scope']) {
         case 'cover' when key.isEmpty && cover == null:
