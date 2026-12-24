@@ -28,3 +28,13 @@ C 提交 4a8aeb42e3c641b369736f00ad35d1d911dbafcd，静态分析通过。
 ## D · 预览与移动端
 
 预览区区分收到、已接受、来源报告和本次目标，保留未知状态。空结果和筛选为空分别提供返回详情和清除筛选。历史显示本轮收录、停止原因及实写统计。窄屏和大字号下统计自动换行，宽屏导航栏可滚动。高对比度、超大字号或桥接不可用时保留 Flutter 导航，切换时解除旧视图通道。原有主题和入口保留。界面及番茄服务回归 31 项通过，包含 320×600、844×390、1024×768 深色双倍字号预览与模拟 iOS 能力回退。
+
+D 提交 2d8e05f9bfe5199208339322e21ac2a28aee0d6a。
+
+## E · 集成验收与续接
+
+- 本地额外运行 `flutter test --no-pub test/long_review_scale_test.dart --dart-define=LONG_REVIEW_SCALE=10000` 通过。Windows 合成 1 万条，SQLite 重开及 JSONL 逐行核对，输出 1 卷。仅代表独立工具此次运行。
+- 最终版本的 [Flutter 门禁](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/workflows/ci.yml?query=branch%3Adev%2Fmaofan-v3) 和 [iOS 26 开发候选](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/workflows/ios-development.yml?query=branch%3Adev%2Fmaofan-v3) 均按本次集成推送的 SHA 核对。复查命令为 `gh run list --commit "$(git rev-parse HEAD)"`。开发包不签名、不发布，检查其清单 commit 与 SHA256。
+- 在获授权的 iPhone 和 iPad 签名安装同版本后，切换横竖屏、分屏、深浅色、高对比度、大字、VoiceOver，验证四个导航入口及 UIGlassEffect 实际呈现。验证后台、取消、断网恢复、保存后强制退出再核验，检查文件 App 另存与分享。
+- 用 Apple Books 打开上传的普通六样本和增量样本，逐一核对封面、目录、正文、书评图片、气泡与脚注返回。记录机型、系统版本和 SHA。
+- 联网另需获授权的七猫测试书籍、番茄自有服务及脱敏的首末页、折叠页、仅评分、拒绝响应样本。验证预览、任务、历史及实际成品，凭据只由用户在应用内提供。未依赖历史 JSON 规则。暂不扩大来源范围。
