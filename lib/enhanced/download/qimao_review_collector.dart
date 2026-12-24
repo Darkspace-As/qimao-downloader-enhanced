@@ -226,9 +226,8 @@ class QimaoReviewCollector {
     var checkpointFailed = false;
     var bookIssue = false;
     var bookRatingOnlyRows = 0, bookRatingsWritten = 0;
-    var ratingCandidates = <Review>[];
+    final bookWindow = QimaoBookWindow(options.bookReviewLimit);
     var bookSourceExhausted = false;
-    var bookTerminalObserved = false;
     var bookCompletion = options.bookReviews ? 'partial' : 'disabled';
     var bookRequests = 0, bubbleRequests = 0, paragraphRequests = 0;
     var discoveredParagraphScopes = 0;
@@ -441,7 +440,12 @@ class QimaoReviewCollector {
           rows.add(review);
           accepted.add(review);
           kept++;
-          if (review.chapterId == null) { bookRows++; } else { paragraphRows++; }
+          if (review.chapterId == null) {
+            bookRows++;
+            if (review.isRatingOnly) bookRatingsWritten++;
+          } else {
+            paragraphRows++;
+          }
         }
         if (accepted.isNotEmpty) await persistRows?.call(accepted);
         publish();
@@ -473,12 +477,11 @@ class QimaoReviewCollector {
         final parsed = await verifiedPage(['book', 'folded-v2', cursor],
           () => bookPage(book.bookId, cursor, options.sort),
           (raw) => QimaoReviewImport.book(book.bookId, raw),
-          (parsed) => !parsed.cursorInvalid && parsed.skippedRows == 0 &&
+          (parsed) => !parsed.cursorInvalid && !parsed.totalInvalid && parsed.skippedRows == 0 &&
             (parsed.nextId == null || !bookCursors.contains(parsed.nextId)), allowNetwork: allowNetwork);
         bookSourceExhausted = parsed.sourceExhausted;
-        bookTerminalObserved = parsed.nextId == null && !parsed.cursorInvalid;
         bookRatingOnlyRows += parsed.ratingOnlyRows;
-        ratingCandidates = QimaoReviewImport.mergePages([...ratingCandidates, ...parsed.ratingOnlyReviews], limit: options.bookReviewLimit);
+        final additions = bookWindow.add(parsed);
         if (parsed.cursorInvalid) {
           bookStopReason = '来源书评分页游标格式异常';
         } else if (parsed.nextId == null) {
@@ -491,7 +494,16 @@ class QimaoReviewCollector {
         if (cursor == null) evaluation = parsed.evaluation;
         if (parsed.cursorInvalid) { bookIssue = true; note('书评分页游标格式异常，已保留有效书评'); }
         if (parsed.skippedRows > 0) { bookIssue = true; note('部分书评记录格式异常，已跳过'); }
-        return (parsed.reviews, parsed.nextId);
+        if (evaluation.commentCount == null && bookWindow.total != null) {
+          evaluation = evaluation.withTotal(bookWindow.total!);
+        }
+        if (bookWindow.issue != null) {
+          bookIssue = true;
+          bookStopReason = bookWindow.issue;
+          note(bookStopReason!);
+          return (additions, null);
+        }
+        return (additions, parsed.nextId);
       }, retain: options.bookReviews, expectedCount: () => evaluation.commentCount,
         terminalComplete: () => bookSourceExhausted && !bookIssue);
     } on FoldedReviewParameterException {
@@ -507,52 +519,23 @@ class QimaoReviewCollector {
       note(bookStopReason!);
     }
     }
-    // Finalize the valid rows even when a later page failed.
+    // All accepted rows, including ratings, are persisted once by collectPages.
     if (options.bookReviews) {
-      final existing = rows.where((r) => r.chapterId == null).toList();
-      final candidates = QimaoReviewImport.selectBookEvaluations([...existing, ...ratingCandidates], limit: options.bookReviewLimit);
+      final sorted = QimaoReviewImport.selectBookEvaluations(rows, limit: options.bookReviewLimit);
       rows.removeWhere((r) => r.chapterId == null);
-      for (final review in candidates) {
-        if (review.isRatingOnly) {
-          final units = (review.nickname?.length ?? 0);
-          if (rows.length >= maxRows || textUnits + units > maxTextUnits) {
-            bookIssue = true;
-            stopped = true;
-            note('达到评论内存保护上限');
-            break;
-          }
-          textUnits += units;
-        }
-        rows.add(review);
-      }
-      await persistRows?.call(List.unmodifiable(rows.where((r) => r.type == ReviewType.book)));
-      bookRows = rows.length;
-      bookRatingsWritten = rows.where((r) => r.isRatingOnly).length;
+      rows.addAll(sorted);
     }
     final reportedBookTotal = evaluation.commentCount;
-    // The generic page collector counts written reviews only. At a verified
-    // terminal observation, include real unique rating-only records in its
-    // comparison against the source's evaluation count.
-    if (options.bookReviews && bookTerminalObserved && !bookIssue &&
-        reportedBookTotal != null && bookRows >= reportedBookTotal) {
-      bookPagesComplete = true;
-    }
     if (options.bookReviews && bookPagesComplete && bookRows < options.bookReviewLimit &&
         reportedBookTotal != null && bookRows < reportedBookTotal) {
       bookIssue = true;
       bookStopReason = '来源结束但书评数量低于已报告总数';
-    }
-    if (options.bookReviews && reportedBookTotal == 0 && bookRows > 0 &&
-        bookRows < options.bookReviewLimit) {
-      bookIssue = true;
-      bookStopReason = '来源报告零条但返回了有效评价，数量存在冲突';
     }
     bookComplete = !options.bookReviews || (!bookIssue && (bookPagesComplete || bookRows >= options.bookReviewLimit));
     bookCompletion = !options.bookReviews ? 'disabled' : !bookComplete ? 'partial' : bookRows >= options.bookReviewLimit ? 'target' : 'source';
     if (!bookComplete) {
       bookStopReason = scopeStopReason ?? bookStopReason ?? '书评未达到本次收录上限';
       note(bookStopReason!);
-      if (bookRatingOnlyRows > 0 && bookRatingsWritten == 0) note('来源含无文字评分，文字优先收录');
     } else { bookStopReason = null; }
     if (!scanOnly && (plan == null || options.bookReviews) && (evaluation.score == null || (evaluation.peopleCount == null && evaluation.peopleCountDisplay == null))) {
       note('评分或评价人数未返回');

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../enhanced/download/qimao_review_client.dart';
+import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/qimao_review_data.dart';
 import '../../enhanced/download/book_review_images.dart';
 import '../../enhanced/reviews/review.dart';
@@ -75,8 +76,10 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
   Future<void> _book({required bool online, bool more = false}) => _perform(() async {
     final id = widget.book.bookId;
     final previous = _session.bookReviews;
-    if (more && (previous == null || _onlineBookCursor == null || _bookPages >= 10)) return;
+    if (more && (previous?.target == null || _onlineBookCursor == null || _bookPages >= 10)) return;
     Map<String, dynamic> raw;
+    final limit = online ? (more ? previous!.target! : (await DownloadSettings.load()).bookReviewLimit) : 10000;
+    if (!mounted) return;
     if (online) {
       raw = await QimaoReviewClient().fetchBook(id, nextId: more ? _onlineBookCursor : null, sort: _hot ? '0' : '1');
     } else {
@@ -90,28 +93,38 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
       _seenBookCursors.clear();
       _bookPages = 0;
     }
-    if (more && parsed.nextId != null && !_seenBookCursors.add(parsed.nextId!)) {
-      setState(() => _onlineBookCursor = null);
-      throw const FormatException('来源返回重复游标，已停止翻页');
-    }
-    if (!more && online && parsed.nextId != null) _seenBookCursors.add(parsed.nextId!);
-    final result = more ? QimaoBookReviews(previous!.evaluation,
-      QimaoReviewImport.selectBookEvaluations([...previous.reviews, ...parsed.reviews, ...parsed.ratingOnlyReviews], limit: 10000), nextId: parsed.nextId,
-      ratingOnlyRows: previous.ratingOnlyRows + parsed.ratingOnlyRows)
-      : !online && previous != null
-        ? QimaoBookReviews(parsed.evaluation.fields.isEmpty ? previous.evaluation : parsed.evaluation,
-          QimaoReviewImport.selectBookEvaluations([...previous.reviews, ...parsed.reviews, ...parsed.ratingOnlyReviews], limit: 10000),
-          skippedRows: parsed.skippedRows)
-        : QimaoBookReviews(parsed.evaluation, QimaoReviewImport.selectBookEvaluations([...parsed.reviews, ...parsed.ratingOnlyReviews], limit: 10000),
-          nextId: parsed.nextId, ratingOnlyRows: parsed.ratingOnlyRows, sourceExhausted: parsed.sourceExhausted);
+    final window = QimaoBookWindow(limit);
+    if ((more || !online) && previous != null) window.add(previous);
+    window.add(parsed);
+    final repeated = online && parsed.nextId != null && !_seenBookCursors.add(parsed.nextId!);
+    final pages = online ? _bookPages + 1 : null;
+    final skipped = parsed.skippedRows + (more ? previous!.skippedRows : 0);
+    final targetMet = online && window.length >= limit;
+    final reason = window.issue ?? (repeated ? '重复分页游标，已停止'
+        : parsed.cursorInvalid ? '分页游标格式异常'
+        : skipped > 0 ? '部分记录异常，已保留有效评价'
+        : !online && window.truncated ? '达到导入数量上限'
+        : !online || targetMet ? null
+        : parsed.nextId == null && window.length != window.total &&
+            (!parsed.sourceExhausted || window.total != null) ? '来源结束或缺少游标，数量未核实'
+        : pages == 10 && parsed.nextId != null ? '达到本次分页上限' : null);
+    var evaluation = more || (!online && previous != null && parsed.evaluation.fields.isEmpty)
+        ? previous!.evaluation : parsed.evaluation;
+    if (window.total != null) evaluation = evaluation.withTotal(window.total!);
+    final result = QimaoBookReviews(evaluation, window.rows,
+      nextId: online && reason == null && !targetMet ? parsed.nextId : null,
+      target: online ? limit : null, pagesRead: pages, skippedRows: skipped,
+      warning: reason, cursorInvalid: parsed.cursorInvalid,
+      sourceExhausted: online && !targetMet && parsed.sourceExhausted && reason == null,
+      ratingOnlyRows: window.rows.where((r) => r.isRatingOnly).length);
     _save(_session.withBook(result));
     setState(() {
       if (online) _bookPages++;
-      _onlineBookCursor = online && _bookPages < 10 ? parsed.nextId : null;
+      _onlineBookCursor = result.nextId;
       _visible = 10;
       _showTaskResults = false;
       _showParagraphs = false;
-      _message = '本次载入 ${parsed.reviews.length + parsed.ratingOnlyReviews.length} 条评价，累计 ${result.reviews.length} 条。'
+      _message = '本页有效 ${parsed.inSourceOrder.length} 条，累计接受 ${result.reviews.length} 条。'
         '${parsed.ratingOnlyRows > 0 ? "其中含 ${result.reviews.where((r) => r.isRatingOnly).length} 条无文字评分。" : ""}';
     });
   });
@@ -231,10 +244,12 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
             BookReviewSummary(textCount: observed.reviews.where((r) => !r.isRatingOnly).length,
               ratingCount: observed.reviews.where((r) => r.isRatingOnly).length,
               reportedTotal: observed.evaluation.commentCount,
-              pages: observed.pagesRead, rejected: observed.skippedRows,
+              target: observed.target, pages: observed.pagesRead, rejected: observed.skippedRows,
               knownLikes: observed.reviews.where((r) => r.likes != null).length,
               knownTimes: observed.reviews.where((r) => r.time != null).length,
-              status: observed.cursorInvalid ? '分页异常，保留有效记录' : '本次会话观察')
+              status: observed.warning ?? (observed.sourceExhausted ? '来源明确结束' :
+                observed.target == observed.reviews.length ? '达到本次收录目标' :
+                observed.nextId != null ? '可继续加载' : '本次会话观察'))
           else
             const Text('尚未载入书评'),
           Wrap(spacing: 8, children: [

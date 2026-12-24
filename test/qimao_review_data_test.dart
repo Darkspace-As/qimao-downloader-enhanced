@@ -88,7 +88,7 @@ void main() {
     expect(result.evaluation.commentCount, 1310);
     expect(warning, isNull);
   });
-  test('preview follows real continuation even when the first reported total is zero', () async {
+  test('preview stops on contradictory zero even with a continuation', () async {
     var calls = 0;
     final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 2, (cursor) async {
       calls++;
@@ -98,9 +98,11 @@ void main() {
         if (cursor == null) 'next_id': 'real-next',
       }};
     }, interval: Duration.zero);
-    expect(calls, 2);
-    expect(result.reviews.length, 2);
-    expect(warning, isNull);
+    expect(calls, 1);
+    expect(result.reviews.single.id, '1');
+    expect(result.evaluation.commentCount, 0);
+    expect(result.sourceExhausted, isFalse);
+    expect(warning, contains('冲突'));
   });
 
   test('preview preserves valid rows but does not verify malformed or contradictory terminal pages', () async {

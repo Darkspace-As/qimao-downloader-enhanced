@@ -32,6 +32,7 @@ class FanqieBookReviewResult {
     'missing_cursor' => '缺少有效续页信息',
     'repeated_cursor' => '重复分页游标，已停止',
     'page_limit' => '达到本次分页上限',
+    'identity_conflict' => '同一书评 ID 正文或评分冲突，保留首次记录',
     'source_error' => '来源请求或解析失败，已停止',
     _ => '部分取得',
   };
@@ -280,12 +281,12 @@ class FanqieServiceClient {
     return _collectBookReviews(bookId, limit, (path, query) async {
       if (calls++ > 0) await Future<void>.delayed(interval);
       return read(path, query);
-    }, retainPartialOnFailure: true);
+    }, preview: true);
   }
 
   /// Shared preview/download pagination; only source-provided continuation.
   Future<FanqieBookReviewResult> _collectBookReviews(String bookId, int limit, FanqieRead get, {
-    void Function(String)? onStatus, bool retainPartialOnFailure = false,
+    void Function(String)? onStatus, bool preview = false,
   }) async {
     final texts = <Map<String, dynamic>>[], ratings = <Map<String, dynamic>>[];
     final seen = <String, String>{}, cursors = <String>{};
@@ -304,19 +305,24 @@ class FanqieServiceClient {
         final inconsistentTotal = response.totalInvalid ||
           (reportedTotal != null && response.reportedTotal != null && reportedTotal != response.reportedTotal);
         reportedTotal ??= response.reportedTotal;
-        var overflow = false;
+        var conflict = false;
+        final overflow = <String>{};
         for (final row in response.rows) {
-          if (seen.length == limit) {
-            overflow = true;
-            break;
-          }
           final id = row['id'] as String;
+          if (seen.length == limit && !seen.containsKey(id)) {
+            overflow.add(id);
+            continue;
+          }
           // Mutable likes, nickname and optional timestamp are not identity.
           // Keep the first observation. Compact digests bound replay memory.
           final signature = sha256.convert(utf8.encode(jsonEncode([row['body'], row['rating']]))).toString();
           final previous = seen[id];
           if (previous != null) {
-            if (previous != signature) throw const FormatException('同一书评 ID 内容冲突');
+            if (previous != signature) {
+              conflict = true;
+              rejected++;
+              continue;
+            }
             duplicates++;
             continue;
           }
@@ -329,8 +335,12 @@ class FanqieServiceClient {
         }
         // Reaching a configured cap does not prove source completeness;
         // contradictory counts are always visible, even at that cap.
-        if (inconsistentTotal || (reportedTotal != null && seen.length > reportedTotal)) {
+        if (inconsistentTotal || (reportedTotal != null && seen.length + overflow.length > reportedTotal)) {
           stopReason = 'source_count_conflict';
+          break;
+        }
+        if (conflict) {
+          stopReason = 'identity_conflict';
           break;
         }
         if (response.hasMore == false && reportedTotal != null &&
@@ -345,7 +355,7 @@ class FanqieServiceClient {
         if (seen.length >= limit) {
           // Explicit end is evidence only if no valid row was cut off
           // and the declared total, when present, has been met.
-          stopReason = response.hasMore == false && !overflow &&
+          stopReason = response.hasMore == false && overflow.isEmpty &&
               (reportedTotal == null || reportedTotal == seen.length)
               ? 'source_end' : 'target';
           break;
@@ -362,9 +372,9 @@ class FanqieServiceClient {
         cursors.add(next);
         cursor = next;
       } catch (_) {
-        if (!retainPartialOnFailure || page == 0) {
+        if (page == 0) {
           ReviewDiagnostics.record('fanqie.book.failure', {'source': 'fanqie', 'pages': pages,
-            'target': limit, 'mode': retainPartialOnFailure ? 'preview' : 'download',
+            'target': limit, 'mode': preview ? 'preview' : 'download',
             'stopReason': 'source_error'});
           rethrow;
         }
@@ -372,17 +382,14 @@ class FanqieServiceClient {
         break;
       }
     }
-    final rows = [...texts, ...ratings].take(limit).toList();
-    if (seen.length >= limit && rejected == 0 &&
-        (stopReason == 'page_limit' || stopReason == 'missing_cursor')) {
-      stopReason = 'target';
-    }
+    final rows = [...texts, ...ratings];
+    if (limit > 0) onStatus?.call('已接受书评 ${rows.length}/$limit');
     if (rejected > 0 && (stopReason == 'target' || stopReason == 'source_end')) stopReason = 'invalid_rows';
     final report = FanqieBookReviewResult(List.unmodifiable(rows), limit, pages, rejected, stopReason,
       duplicates: duplicates, reportedTotal: reportedTotal);
     if (limit > 0) {
       ReviewDiagnostics.record('fanqie.book.end', {
-      'source': 'fanqie', 'mode': retainPartialOnFailure ? 'preview' : 'download',
+      'source': 'fanqie', 'mode': preview ? 'preview' : 'download',
       'target': limit, 'pages': pages, 'rows': rows.length, 'rejected': rejected,
       'duplicates': duplicates, 'reportedTotal': reportedTotal,
       'textRows': report.textCount, 'ratingRows': report.ratingCount,

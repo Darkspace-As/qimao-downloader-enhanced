@@ -170,6 +170,70 @@ void main() {
     expect(report.complete, isTrue);
   });
 
+  test('rating-only overflow cannot displace earlier votes or trigger another request', () async {
+    var calls = 0;
+    final service = FanqieServiceClient((_, query) async {
+      calls++;
+      expect(query['count'], '2');
+      return {'book_id': '123', 'scope': 'book_reviews', 'has_more': true, 'cursor': 'next',
+        'comments': [
+          for (var i = 0; i < 5; i++) {'comment_id': 'v$i', 'score': 2},
+          {'comment_id': 'later', 'text': '后来文字'},
+        ]};
+    });
+    final report = await service.previewBookReviews('123', 2, interval: Duration.zero);
+    expect(calls, 1);
+    expect(report.rows.map((r) => r['id']), ['v0', 'v1']);
+    expect(report.ratingCount, 2);
+    expect(report.stopReason, 'target');
+  });
+
+  test('download retains accepted ratings on later request failure and exports them', () async {
+    final statuses = <String>[], counts = <String>[];
+    final service = FanqieServiceClient((path, query) async {
+      switch (path) {
+        case '/api/detail': return {'book_id': '123', 'book_name': '原创', 'author': '作者'};
+        case '/api/book': return {'book_id': '123', 'total': 1, 'has_more': false,
+          'chapters': [{'item_id': '456', 'title': '第一章'}]};
+        case '/api/chapter': return {'book_id': '123', 'item_id': '456', 'content': '原创正文',
+          'completeness': 'website_visible_content'};
+        case '/api/comment':
+          counts.add(query['count']!);
+          if (counts.length > 1) throw StateError('PRIVATE');
+          return {'book_id': '123', 'scope': 'book_reviews', 'has_more': true, 'cursor': 'next',
+            'comments': [{'comment_id': 'r', 'score': 1}]};
+        default: throw StateError('unexpected route');
+      }
+    });
+    final book = await service.detail('123');
+    final bundle = await service.download(book, 1, 1, reviewLimit: 2, onStatus: statuses.add);
+    expect(counts, ['2', '1']);
+    expect(statuses, contains('正在获取书评 1/2'));
+    expect(bundle.bookReviewsComplete, isFalse);
+    expect(bundle.sourceWarnings.join(), contains('失败'));
+    expect(bundle.sourceWarnings.join(), isNot(contains('PRIVATE')));
+    final output = bundle.exportEpub(const DownloadEpubOptions(), 1, 1);
+    expect(output.bookReviewCount, 1);
+    expect(output.bookRatingOnlyCount, 1);
+  });
+
+  test('malformed rows, missing continuation and conflicting identities remain partial', () async {
+    for (final (rows, reason) in [
+      (<Object>[], 'missing_cursor'),
+      (<Object>[42], 'invalid_rows'),
+      (<Object>[{'comment_id': 'v', 'score': 1}, {'comment_id': 'v', 'score': 2}], 'identity_conflict'),
+      (<Object>[{'comment_id': 'v', 'text': '甲'}, {'comment_id': 'v', 'text': '乙'}], 'identity_conflict'),
+    ]) {
+      final report = await FanqieServiceClient((_, _) async => {
+        'book_id': '123', 'scope': 'book_reviews', 'has_more': rows.isEmpty,
+        'cursor': [], 'comments': rows,
+      }).previewBookReviews('123', 3, interval: Duration.zero);
+      expect(report.stopReason, reason);
+      expect(report.complete, isFalse);
+      expect(report.rows.length, reason == 'identity_conflict' ? 1 : 0);
+    }
+  });
+
   test('Fanqie repeated cursors stop before a duplicate request', () async {
     var calls = 0;
     final service = FanqieServiceClient((_, _) async {

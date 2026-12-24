@@ -66,6 +66,7 @@ void main() {
 
   test('six written reviews plus fourteen real votes fill twenty slots and export', () async {
     final normal = normalPage();
+    normal['data']['evaluates_info']['eval_comment_count'] = 36;
     final folded = {'data': {'comment_list': [
       {'comment_id': '6', 'content': '原创折叠短评', 'eval_rating': 2},
       for (var i = 0; i < 30; i++) {'comment_id': 'vote-$i', 'content': '', 'eval_rating': i % 3 + 1, 'like_count': 0},

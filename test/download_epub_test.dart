@@ -342,7 +342,7 @@ void main() {
     expect(partial.warnings, isNotEmpty);
   });
 
-  test('hot sort and per-resolved-paragraph limits count actual selected reviews', () {
+  test('hot sort preserves accepted book quota and ranks each resolved paragraph', () {
     final texts = ['原创段落一', '原创段落二'];
     Review para(String body, int index, int likes) => Review(type: ReviewType.paragraph,
       bookId: 'sample', chapterId: 'one', body: body, likes: likes,
@@ -357,8 +357,8 @@ void main() {
     final zip = ZipDecoder().decodeBytes(result.bytes);
     final bookPage = read(zip, 'EPUB/reviews.xhtml');
     final chapter = read(zip, 'EPUB/text/chapter-1.xhtml');
-    expect(bookPage, contains('HIGH_BOOK'));
-    expect(bookPage, isNot(contains('LOW_BOOK')));
+    expect(bookPage, contains('LOW_BOOK'));
+    expect(bookPage, isNot(contains('HIGH_BOOK')));
     expect(chapter, contains('HIGH_PARAGRAPH'));
     expect(chapter, contains('OTHER_PARAGRAPH'));
     expect(chapter, isNot(contains('LOW_PARAGRAPH')));

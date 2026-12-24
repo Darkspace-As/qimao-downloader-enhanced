@@ -42,6 +42,62 @@ Map<String, dynamic> paragraphPage(String? cursor) => {
 const options = DownloadEpubOptions(authorizedOnlineReviews: true,
   bookReviewLimit: 2, paragraphReviewLimit: 2, allowWithoutReviews: true);
 void main() {
+  test('preview, collected rows and EPUB keep the same bounded mixed prefix', () async {
+    var calls = 0;
+    Future<Map<String, dynamic>> page(String? cursor) async {
+      calls++;
+      return {'data': {'next_id': 'more', 'list': [
+        {'comment_id': 'v', 'content': '', 'eval_rating': 2},
+        {'comment_id': 'v', 'content': '', 'eval_rating': 2},
+        {'comment_id': 't', 'content': '先到'},
+        {'comment_id': 'late', 'content': '后来', 'like_count': 900},
+      ]}};
+    }
+    final (preview, warning) = await QimaoReviewImport.loadBookPreview('123', 2, page);
+    expect(warning, isNull);
+    const settings = DownloadEpubOptions(authorizedOnlineReviews: true, paragraphReviews: false, bookReviewLimit: 2);
+    final data = await QimaoReviewCollector(minimumInterval: Duration.zero,
+      bookPage: (_, cursor, _) => page(cursor),
+      bubbles: (_, _, _) async => throw StateError('unexpected'),
+      paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected'))
+        .collect(book, chapters, settings, null);
+    expect(calls, 2);
+    expect(data.bookComplete, isTrue);
+    expect(preview.reviews.map((r) => r.id), ['t', 'v']);
+    expect(data.reviews.map((r) => r.id), ['t', 'v']);
+    final result = buildDownloadEpub(book, chapters, options: settings, reviews: data);
+    expect(result.bookReviewCount, 2);
+    expect(result.bookTextCount, 1);
+    expect(result.bookRatingOnlyCount, 1);
+  });
+
+  test('preview and real collection flag inconsistent counts and changed ratings', () async {
+    for (final (total, rating) in [(5, 1), ('bad', 1), (4, 3), (0, 1)]) {
+      Future<Map<String, dynamic>> page(String? cursor) async => {'data': {
+        'evaluates_info': {'eval_comment_count': cursor == null ? 4 : total},
+        if (cursor == null) 'next_id': 'next',
+        'list': [
+          {'comment_id': 'v', 'content': '', 'eval_rating': cursor == null ? 1 : rating},
+          if (cursor != null) {'comment_id': 't', 'content': '有效'},
+        ],
+      }};
+      final (preview, warning) = await QimaoReviewImport.loadBookPreview('123', 2, page, interval: Duration.zero);
+      expect(warning, isNotNull);
+      expect(preview.evaluation.commentCount, 4);
+      expect(preview.reviews.last.rating, 1);
+      final data = await QimaoReviewCollector(minimumInterval: Duration.zero,
+        bookPage: (_, cursor, _) => page(cursor),
+        bubbles: (_, _, _) async => throw StateError('unexpected'),
+        paragraphPage: (_, _, _, _, _) async => throw StateError('unexpected'))
+          .collect(book, chapters, const DownloadEpubOptions(authorizedOnlineReviews: true,
+            paragraphReviews: false, bookReviewLimit: 2), null);
+      expect(data.bookComplete, isFalse);
+      expect(data.sourceWarnings, contains(warning));
+      expect(data.reviews.map((r) => r.id), ['t', 'v']);
+      expect(data.reviews.last.rating, 1);
+    }
+  });
+
   test('terminal source total includes real rating records, not only written reviews', () async {
     final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
       bookPage: (_, _, _) async => {'data': {'evaluates_info': {'score': '8.0',

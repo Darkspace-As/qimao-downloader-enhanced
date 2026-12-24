@@ -561,7 +561,7 @@ final downloadProvider =
       final preview=ref.read(verifiedPreviewProvider)[book.bookId];
       if(authorized&&!bookDone && preview!=null && preview.$2==original.sort && DateTime.now().difference(preview.$1)<const Duration(minutes:10) &&
           (preview.$3.reviews.length>=original.bookReviewLimit || preview.$3.sourceExhausted)) {
-        await workspace.persist(QimaoReviewImport.selectBookEvaluations(preview.$3.reviews,limit:original.bookReviewLimit));
+        await workspace.persist(QimaoReviewImport.selectBookEvaluations(preview.$3.inSourceOrder,limit:original.bookReviewLimit));
         evaluation={...evaluation,...preview.$3.evaluation.fields};
         bookDone=true;
       }

@@ -259,21 +259,24 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   final ids = book.catalog.map((c) => c.id).toSet();
   final selected = <Review>[...preservedReviews];
   final identities = preservedReviews.map(EpubReviewRecovery.identity).toSet();
-  // A page replay can repeat rows within the same task, not just across tasks.
-  // Keep the first sorted new row and never replace a preserved record.
-  final seen = {...identities};
-  final rows = ReviewExporter.select(reviews.reviews, bookId: book.bookId, sort: options.sort)
-    .where((row) => seen.add(EpubReviewRecovery.identity(row))).toList();
   bool isNew(Review row) => !identities.contains(EpubReviewRecovery.identity(row));
   if (options.bookReviews) {
-    final bookRows = rows.where((r) => r.type == ReviewType.book && isNew(r));
+    // Book quotas follow acceptance order. Display sorting and grouping
+    // only apply to the selected prefix. Paragraph sorting is independent.
+    final bookSeen = {...identities};
+    final bookRows = reviews.reviews.where((r) => r.bookId == book.bookId &&
+        r.type == ReviewType.book && bookSeen.add(EpubReviewRecovery.identity(r)));
     final remaining = options.bookReviewLimit - preservedReviews.where((r) => r.type == ReviewType.book).length;
     if (remaining > 0) {
-      selected.addAll([...bookRows.where((r) => !r.isRatingOnly),
-        ...bookRows.where((r) => r.isRatingOnly)].take(remaining));
+      final accepted = ReviewExporter.select(bookRows.take(remaining), sort: options.sort);
+      selected.addAll(accepted.where((r) => !r.isRatingOnly));
+      selected.addAll(accepted.where((r) => r.isRatingOnly));
     }
   }
   if (options.paragraphReviews) {
+    final seen = {...identities};
+    final rows = ReviewExporter.select(reviews.reviews.where((r) => r.type == ReviewType.paragraph),
+      bookId: book.bookId, sort: options.sort).where((row) => seen.add(EpubReviewRecovery.identity(row)));
     final paragraphs = <String, List<String>>{};
     final counts = <(String, int), int>{};
     for (final r in [...preservedReviews.where((r) => r.type == ReviewType.paragraph),
