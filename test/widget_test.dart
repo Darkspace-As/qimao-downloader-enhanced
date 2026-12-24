@@ -146,8 +146,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('主题显示'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('淡粉'));
-      await tester.tap(find.text('淡粉'));
+      final rose = find.widgetWithText(ChoiceChip, '淡粉');
+      await tester.ensureVisible(rose);
+      await tester.pumpAndSettle();
+      await tester.tap(rose);
       await tester.pumpAndSettle();
       expect(container.read(paletteProvider), AppPalette.rose);
       await tester.tap(find.byType(BackButton));

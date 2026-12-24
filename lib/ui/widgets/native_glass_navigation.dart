@@ -87,7 +87,12 @@ class _NativeGlassNavigationState extends State<NativeGlassNavigation> {
     // Use the safe width of the active window (including Split View).
     // Leave the home indicator and landscape sensor housing outside UIKit.
     final safeWidth = MediaQuery.sizeOf(context).width - MediaQuery.paddingOf(context).horizontal;
-    _useNative = MediaQuery.textScalerOf(context).scale(12) <= 18 &&
+    // Flutter margins (24), the UIKit stack edges (10) and its three
+    // gaps (6) share the width with four equal buttons. Leave room for
+    // the longest label, 书籍设置, even with moderate text enlargement.
+    final labelSize = MediaQuery.textScalerOf(context).scale(12);
+    final buttonWidth = (safeWidth - 40) / 4;
+    _useNative = labelSize <= 18 && buttonWidth >= labelSize * 4 + 4 &&
         !MediaQuery.highContrastOf(context) && !MediaQuery.boldTextOf(context) && safeWidth >= 320;
     if (!_useNative) {
       _viewChannel?.setMethodCallHandler(null);

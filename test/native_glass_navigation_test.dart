@@ -31,6 +31,9 @@ void main() {
     for (final data in const [
       MediaQueryData(size: Size(380, 320), padding: EdgeInsets.symmetric(horizontal: 44)),
       MediaQueryData(size: Size(430, 932), boldText: true),
+      MediaQueryData(size: Size(320, 800), textScaler: TextScaler.linear(1.5)),
+      MediaQueryData(size: Size(390, 844), padding: EdgeInsets.symmetric(horizontal: 30),
+        textScaler: TextScaler.linear(1.45)),
     ]) {
       await tester.pumpWidget(MaterialApp(home: MediaQuery(data: data,
         child: NativeGlassNavigation(selectedIndex: 0, onSelected: (_) {},
