@@ -98,6 +98,34 @@ void main() {
     await expectLater(DownloadHistory.removeRecord('../outside', supportDirectory: root), throwsArgumentError);
   });
 
+  test('long task metadata is visible and oversized updates preserve the previous record', () async {
+    final record = <String, dynamic>{'title': '原创长书', 'status': '进行中', 'metrics': {
+      'paragraphCoverageV1': List.filled(10000, 'P').join(),
+      'rc24ChapterErrors': {for (var i = 0; i < 4000; i++) 'chapter-$i': 'verified_source_error'},
+    }};
+    final id = await DownloadHistory.begin(record, supportDirectory: root);
+    final path = p.join(root.path, 'download-history-v1', id, 'record.json');
+    expect(await File(path).length(), greaterThan(65536));
+    expect((await DownloadHistory.list(supportDirectory: root)).single['title'], '原创长书');
+    await expectLater(DownloadHistory.update(id, {'tooLarge': List.filled(DownloadHistory.maxRecordBytes, 'x').join()},
+      supportDirectory: root), throwsStateError);
+    expect((await DownloadHistory.list(supportDirectory: root)).single['title'], '原创长书');
+    expect(await File(p.join(p.dirname(path), 'record.tmp')).exists(), isFalse);
+  });
+
+  test('invalid and missing metadata appears as a damaged record instead of disappearing', () async {
+    final id = await DownloadHistory.begin({'title': '原创'}, supportDirectory: root);
+    final file = File(p.join(root.path, 'download-history-v1', id, 'record.json'));
+    for (final invalid in ['[]', 'broken']) {
+      await file.writeAsString(invalid);
+      final row = (await DownloadHistory.list(supportDirectory: root)).single;
+      expect(row['recordId'], id);
+      expect(row['status'], '记录损坏');
+    }
+    await file.delete();
+    expect((await DownloadHistory.list(supportDirectory: root)).single['status'], '记录损坏');
+  });
+
   test('book defaults are isolated and cleared by empty overrides', () async {
     await DownloadSettings.saveBookMetadata('one', {'category': '科幻', 'publishedDate': '2025.07.24'}, supportDirectory: root);
     expect((await DownloadSettings.loadBookMetadata('one', supportDirectory: root))['category'], '科幻');

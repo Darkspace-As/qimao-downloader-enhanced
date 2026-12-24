@@ -7,6 +7,10 @@ import 'package:path_provider/path_provider.dart';
 /// One private record per task; never read output files through record paths.
 /// Records survive app restart; an unfinished record is displayed as interrupted.
 class DownloadHistory {
+  // Long-book diagnostic metadata can exceed the old 64 KiB read limit.
+  // Keep one bounded read/write limit; never store book content here.
+  static const maxRecordBytes = 4 * 1024 * 1024;
+  static final _taskId = RegExp(r'^task-[a-zA-Z0-9_-]+$');
   static Future<Directory> _root(Directory? supportDirectory) async {
     final support = supportDirectory ?? await getApplicationSupportDirectory();
     return Directory(p.join(support.path, 'download-history-v1')).create(recursive: true);
@@ -14,35 +18,54 @@ class DownloadHistory {
 
   static Future<String> begin(Map<String, dynamic> record, {Directory? supportDirectory}) async {
     final dir = await (await _root(supportDirectory)).createTemp('task-');
-    await _write(dir, record);
-    return p.basename(dir.path);
+    try {
+      await _write(dir, record);
+      return p.basename(dir.path);
+    } catch (_) {
+      try { await dir.delete(); } catch (_) {}
+      rethrow;
+    }
   }
 
   static Future<void> update(String id, Map<String, dynamic> record, {Directory? supportDirectory}) async {
-    if (!RegExp(r'^task-[a-zA-Z0-9_-]+$').hasMatch(id)) throw ArgumentError('Invalid task ID');
-    await _write(Directory(p.join((await _root(supportDirectory)).path, id)), record);
+    await _write(await _recordDir(id, supportDirectory), record);
   }
 
   static Future<void> _write(Directory dir, Map<String, dynamic> record) async {
     final target = File(p.join(dir.path, 'record.json'));
     final tmp = File(p.join(dir.path, 'record.tmp'));
-    await tmp.writeAsString(jsonEncode(record), flush: true);
-    await tmp.rename(target.path);
+    final bytes = utf8.encode(jsonEncode(record));
+    if (bytes.length > maxRecordBytes) throw StateError('历史元数据超过安全容量，原记录保留');
+    for (final file in [target, tmp]) {
+      final type = await FileSystemEntity.type(file.path, followLinks: false);
+      if (type != FileSystemEntityType.notFound && type != FileSystemEntityType.file) {
+        throw StateError('历史记录路径异常');
+      }
+    }
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      await tmp.rename(target.path);
+    } finally {
+      // Only remove the private temporary file; never touch an EPUB.
+      try {
+        if (await FileSystemEntity.type(tmp.path, followLinks: false) == FileSystemEntityType.file) {
+          await tmp.delete();
+        }
+      } catch (_) {}
+    }
   }
 
   static Future<List<Map<String, dynamic>>> list({Directory? supportDirectory}) async {
     final items = <Map<String, dynamic>>[];
     await for (final entry in (await _root(supportDirectory)).list(followLinks: false)) {
-      if (entry is! Directory) continue;
-      final file = File(p.join(entry.path, 'record.json'));
+      if (entry is! Directory || !_taskId.hasMatch(p.basename(entry.path))) continue;
+      final id = p.basename(entry.path);
       try {
-        if (!await file.exists() || await file.length() > 65536) continue;
-        final raw = jsonDecode(await file.readAsString());
-        if (raw is Map<String, dynamic>) {
-          items.add({...raw, 'recordId': p.basename(entry.path)});
-        }
+        final raw = await _readFile(File(p.join(entry.path, 'record.json')));
+        items.add({...raw, 'recordId': id});
       } catch (_) {
-        items.add({'recordId': p.basename(entry.path), 'title': '无法读取的历史记录', 'status': '记录损坏'});
+        // Missing, malformed and oversized records remain visible.
+        items.add({'recordId': id, 'title': '无法读取的历史记录', 'status': '记录损坏'});
       }
     }
     items.sort((a, b) => (b['startedAt']?.toString() ?? '').compareTo(a['startedAt']?.toString() ?? ''));
@@ -50,7 +73,7 @@ class DownloadHistory {
   }
 
   static Future<Directory> _recordDir(String id, Directory? supportDirectory) async {
-    if (!RegExp(r'^task-[a-zA-Z0-9_-]+$').hasMatch(id)) throw ArgumentError('Invalid task ID');
+    if (!_taskId.hasMatch(id)) throw ArgumentError('Invalid task ID');
     final dir = Directory(p.join((await _root(supportDirectory)).path, id));
     if (await FileSystemEntity.type(dir.path, followLinks: false) != FileSystemEntityType.directory) {
       throw StateError('历史记录不存在');
@@ -60,12 +83,17 @@ class DownloadHistory {
 
   static Future<Map<String, dynamic>> _read(String id, Directory? supportDirectory) async {
     final dir = await _recordDir(id, supportDirectory);
-    final file = File(p.join(dir.path, 'record.json'));
+    return _readFile(File(p.join(dir.path, 'record.json')));
+  }
+
+  static Future<Map<String, dynamic>> _readFile(File file) async {
     if (await FileSystemEntity.type(file.path, followLinks: false) != FileSystemEntityType.file ||
-        await file.length() > 65536) {
-      throw StateError('历史记录损坏');
+        await file.length() > maxRecordBytes) {
+      throw StateError('历史记录损坏或超过安全容量');
     }
-    return jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    final value = jsonDecode(await file.readAsString());
+    if (value is! Map<String, dynamic>) throw const FormatException('历史记录格式无效');
+    return value;
   }
 
   static Future<void> removeRecord(String id, {Directory? supportDirectory}) async {
