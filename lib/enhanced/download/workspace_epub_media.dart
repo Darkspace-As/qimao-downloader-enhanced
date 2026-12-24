@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../epub3_exporter.dart';
+import '../epub_zip.dart';
 import 'preserved_epub_media.dart';
 
 /// Private, immutable files inside an existing continuous task. The task
@@ -22,13 +23,26 @@ class WorkspaceEpubMedia {
   static Future<String> _save(Directory task, PreservedEpubMedia media) async {
     final root = Directory(p.join(task.path, 'original-media'));
     await root.create();
+    if (FileSystemEntity.typeSync(root.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      throw StateError('原图工作区不可用');
+    }
+    final buffer = PhotoBuffer();
     final written = <String>{};
     final records = <Map<String, Object?>>[];
-    Future<void> add(String scope, String key, EpubIllustration image) async {
-      final bytes = image.bytes;
-      final digest = _digest(bytes);
+    void add(String scope, String key, EpubIllustration image) {
+      final ref = image.storage;
+      final bytes = ref?.read(buffer) ?? image.bytes;
+      final digest = ref?.digest ?? _digest(bytes);
       if (written.add(digest)) {
-        await File(p.join(root.path, digest)).writeAsBytes(bytes, flush: true);
+        final file = File(p.join(root.path, digest));
+        final type = FileSystemEntity.typeSync(file.path, followLinks: false);
+        if (type != FileSystemEntityType.notFound &&
+            type != FileSystemEntityType.file) {
+          throw StateError('原图存储路径异常');
+        }
+        // Consume the buffer before another photo can reuse it.
+        file.writeAsBytesSync(bytes, flush: true);
       }
       records.add({
         'scope': scope,
@@ -41,14 +55,14 @@ class WorkspaceEpubMedia {
       });
     }
 
-    if (media.cover != null) await add('cover', '', media.cover!);
+    if (media.cover != null) add('cover', '', media.cover!);
     for (final group in [
       ('review', media.reviews),
       ('chapter', media.chapters),
     ]) {
       for (final entry in group.$2.entries) {
         for (final image in entry.value) {
-          await add(group.$1, entry.key, image);
+          add(group.$1, entry.key, image);
         }
       }
     }
@@ -95,6 +109,7 @@ class WorkspaceEpubMedia {
       return bytes;
     }
 
+    final buffer = PhotoBuffer();
     final records = jsonDecode(
       utf8.decode(await checked('index.json', expected, _maxManifest)),
     );
@@ -121,22 +136,21 @@ class WorkspaceEpubMedia {
       final width = record['width'] as int?, height = record['height'] as int?;
       var pixels = cache[digest];
       if (pixels == null) {
-        final bytes = await checked(
-          digest,
-          digest,
-          PreservedEpubMedia.maxAssetBytes,
-          size: size,
-        );
+        final defer =
+            size >= FilePhoto.threshold && record['scope'] == 'review';
+        final path = p.join(root.path, digest);
+        final bytes = defer
+            ? FilePhoto.workspace(path, size, false, digest).read(buffer)
+            : await checked(
+                digest,
+                digest,
+                PreservedEpubMedia.maxAssetBytes,
+                size: size,
+              );
         if (!BookReviewImages.supportedBytes(bytes)) throw StateError('原图格式无效');
-        pixels = cache[digest] =
-            size >= FilePhoto.threshold && record['scope'] == 'review'
+        pixels = cache[digest] = defer
             ? EpubIllustration.stored(
-                FilePhoto.workspace(
-                  p.join(root.path, digest),
-                  size,
-                  bytes.first == 137,
-                  digest,
-                ),
+                FilePhoto.workspace(path, size, bytes.first == 137, digest),
                 alt: label,
                 width: width,
                 height: height,

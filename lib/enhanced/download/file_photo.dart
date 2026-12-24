@@ -68,15 +68,15 @@ class FilePhoto implements EpubImageRef {
   ) => FilePhoto._(path, length, 0, length, png, digest);
 
   @override
-  Uint8List read() {
+  Uint8List read([PhotoBuffer? buffer]) {
     try {
-      return _checked();
+      return _checked(buffer);
     } on FileSystemException {
       throw EpubPhotoChanged();
     }
   }
 
-  Uint8List _checked() {
+  Uint8List _checked(PhotoBuffer? buffer) {
     if (FileSystemEntity.typeSync(path, followLinks: false) !=
         FileSystemEntityType.file) {
       throw EpubPhotoChanged();
@@ -85,8 +85,14 @@ class FilePhoto implements EpubImageRef {
     try {
       if (handle.lengthSync() != _size) throw EpubPhotoChanged();
       handle.setPositionSync(offset);
-      final bytes = handle.readSync(length);
-      if (bytes.length != length ||
+      final bytes = buffer?.take(length) ?? Uint8List(length);
+      var position = 0;
+      while (position < length) {
+        final n = handle.readIntoSync(bytes, position, length);
+        if (n <= 0) throw EpubPhotoChanged();
+        position += n;
+      }
+      if (handle.lengthSync() != _size ||
           sha256.convert(bytes).toString() != digest) {
         throw EpubPhotoChanged();
       }

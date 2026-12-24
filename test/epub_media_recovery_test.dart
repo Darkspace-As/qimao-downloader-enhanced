@@ -264,6 +264,32 @@ void main() {
         final reloaded = await WorkspaceEpubMedia.load(root, manifest);
         final stored = reloaded.reviews.values.first.first;
         expect(stored.storage, isA<FilePhoto>());
+        final stage = StagedPublication(root);
+        final job = downloadRender(
+          book,
+          text,
+          options: const DownloadEpubOptions(
+            bookReviews: false,
+            paragraphReviews: false,
+          ),
+          modified: DateTime.utc(2026, 1, 1),
+          preservedReviews: old.rows,
+          preservedMedia: reloaded,
+          verifyRecovery: true,
+        );
+        final compact = await stage.render(job);
+        final memory = job(memoryEpub);
+        expect(compact.bytes, memory.bytes);
+        final reread = EpubReviewRecovery.read(compact.bytes, book);
+        expect(
+          reread.media.reviews.values
+              .expand((e) => e)
+              .map((e) => sha256.convert(e.bytes).toString()),
+          unorderedEquals(
+            images.map((e) => sha256.convert(e.bytes).toString()),
+          ),
+        );
+        await stage.dispose();
         final damaged = Uint8List.fromList(result.bytes);
         damaged[ref.offset + 20] ^= 1;
         await file.writeAsBytes(damaged);

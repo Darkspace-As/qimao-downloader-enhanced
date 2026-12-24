@@ -12,14 +12,6 @@ export '../epub3_exporter.dart';
 /// groupedFootnotes 将可靠定位的段评分组为章末可见脚注。
 enum ReviewEpubMode { disabled, appendix, linked, groupedFootnotes }
 
-class _StoredPhoto extends ArchiveFile {
-  _StoredPhoto(String path, this.ref) : super(path, ref.length, const []);
-  final EpubImageRef ref;
-
-  @override
-  Uint8List get content => ref.read();
-}
-
 class ReviewEpubResult {
   final EpubData data;
   Uint8List get bytes => data.bytes;
@@ -94,7 +86,7 @@ class ReviewEpubExporter {
       void addAsset(String name, String media, List<int> bytes, {EpubImageRef? ref}) {
         if (assets.containsKey(name)) return;
         assets[name] = ref == null ? ArchiveFile.bytes('EPUB/images/$name', bytes) :
-            _StoredPhoto('EPUB/images/$name', ref);
+            StoredPhotoEntry('EPUB/images/$name', ref);
         _first(read('EPUB/package.opf'), 'manifest').children.add(_el('item', {
           'id': 'review-asset-${assets.length}', 'href': 'images/$name', 'media-type': media,
         }));

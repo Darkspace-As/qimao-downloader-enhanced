@@ -142,7 +142,7 @@ class StagedPublication {
   }, debugName: 'maofan-epub-render');
 
   EpubData write(Iterable<ArchiveFile> entries) =>
-      _stage((add) => writeEpubZip(entries, add));
+      _stage((add) => writeEpubZip(entries, add, photoBuffer: PhotoBuffer()));
 
   void writeBytes(Uint8List bytes) => _stage((add) => add(bytes));
 

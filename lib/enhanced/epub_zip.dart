@@ -18,7 +18,26 @@ abstract class EpubImageRef {
   int get length;
   bool get png;
   String get digest;
-  Uint8List read();
+  Uint8List read([PhotoBuffer? buffer]);
+}
+
+/// For synchronous consumers only. A view expires on the next read. Never
+/// pass these views to the in-memory ZIP builder, which retains its input.
+class PhotoBuffer {
+  Uint8List _bytes = Uint8List(0);
+
+  Uint8List take(int length) {
+    if (_bytes.length < length) _bytes = Uint8List(length);
+    return Uint8List.sublistView(_bytes, 0, length);
+  }
+}
+
+class StoredPhotoEntry extends ArchiveFile {
+  StoredPhotoEntry(String path, this.ref) : super(path, ref.length, const []);
+  final EpubImageRef ref;
+
+  @override
+  Uint8List get content => ref.read();
 }
 
 /// Native exports can be inspected and committed without materializing bytes.
@@ -65,7 +84,11 @@ EpubData memoryEpub(Iterable<ArchiveFile> entries) {
 
 /// The sink consumes each chunk before requesting another chapter. Only
 /// central directory records survive between entries on disk.
-void writeEpubZip(Iterable<ArchiveFile> files, void Function(Uint8List) write) {
+void writeEpubZip(
+  Iterable<ArchiveFile> files,
+  void Function(Uint8List) write, {
+  PhotoBuffer? photoBuffer,
+}) {
   var length = 0;
   void append(Uint8List bytes) {
     length += bytes.length;
@@ -86,7 +109,9 @@ void writeEpubZip(Iterable<ArchiveFile> files, void Function(Uint8List) write) {
       throw StateError('Invalid EPUB resource path');
     }
     final name = utf8.encode(file.name);
-    final bytes = file.content;
+    final bytes = file is StoredPhotoEntry && photoBuffer != null
+        ? file.ref.read(photoBuffer)
+        : file.content;
     final mime = file.name == 'mimetype';
     if (mime && utf8.decode(bytes) != 'application/epub+zip') {
       throw StateError('Invalid EPUB mimetype');

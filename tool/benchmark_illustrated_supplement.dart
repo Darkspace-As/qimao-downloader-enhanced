@@ -2,6 +2,8 @@
 // Compile once using dart compile exe and run each workload in a fresh
 // process. Use --body for a long ordinary export without reviews.
 // Pass --photos for 800 distinct PNGs (about 40 MiB in total).
+// To separate fixture generation from export RSS, first --make-photos DIR,
+// then run --read-photos DIR in a fresh process.
 import 'dart:io';
 import 'package:swiftcat_downloader/enhanced/download/staged_epub.dart';
 import 'export_download_sample.dart' show fixturePng;
@@ -41,20 +43,54 @@ EpubIllustration picture(int seed) {
 }
 
 Future<void> main(List<String> args) async {
-  if (args.isNotEmpty &&
+  if (args.length == 2 && args.first == '--make-photos') {
+    final dir = Directory(args.last);
+    if (await dir.exists()) throw StateError('Choose a new fixture directory');
+    await dir.create();
+    for (var seed = 4000; seed < 12000; seed += 10) {
+      final file = File('${dir.path}/$seed.png');
+      await file.create(exclusive: true);
+      await file.writeAsBytes(picture(seed).bytes);
+    }
+    return;
+  }
+  final fixtures = args.length == 2 && args.first == '--read-photos'
+      ? Directory(args.last)
+      : null;
+  if (fixtures == null &&
+      args.isNotEmpty &&
       (args.length != 1 ||
           !const ['--photos', '--body'].contains(args.single))) {
-    throw ArgumentError('Expected no arguments, --photos or --body');
+    throw ArgumentError(
+      'Expected --photos, --body, --make-photos DIR or --read-photos DIR',
+    );
   }
   final dir = await Directory.systemTemp.createTemp('maofan-supplement-');
   try {
-    await runTrial(dir, args.contains('--photos'), args.contains('--body'));
+    await runTrial(
+      dir,
+      fixtures != null || args.contains('--photos'),
+      args.contains('--body'),
+      fixtures: fixtures,
+    );
   } finally {
     await dir.delete(recursive: true);
   }
 }
 
-Future<void> runTrial(Directory dir, bool heavy, bool body) async {
+Future<void> runTrial(
+  Directory dir,
+  bool heavy,
+  bool body, {
+  Directory? fixtures,
+}) async {
+  EpubIllustration photo(int seed) {
+    if (fixtures == null) return picture(seed);
+    final file = File('${fixtures.path}/$seed.png');
+    if (file.lengthSync() > 65536) throw StateError('Unexpected fixture size');
+    return EpubIllustration(bytes: file.readAsBytesSync(), alt: '测试图$seed');
+  }
+
   final image = EpubIllustration(bytes: fixturePng(120, 80), alt: '山水');
 
   const n = 4000;
@@ -167,7 +203,7 @@ Future<void> runTrial(Directory dir, bool heavy, bool body) async {
             images: {
               if (round == 1) bookReview: [image],
               for (var i = 0; i < n; i += 10)
-                next[i]: [heavy ? picture(n * round + i) : image],
+                next[i]: [heavy ? photo(n * round + i) : image],
             },
           ),
           preservedReviews: prior,
@@ -201,6 +237,7 @@ Future<void> runTrial(Directory dir, bool heavy, bool body) async {
         jsonEncode({
           'round': round,
           'distinctPhotos': heavy,
+          'prebuiltPhotos': fixtures != null,
           'chapters': n,
           'rows': prior.length,
           'reviewImages': media.reviewCount,
