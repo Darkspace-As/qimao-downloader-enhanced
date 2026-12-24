@@ -24,6 +24,7 @@ import '../../enhanced/download/paragraph_collection_plan.dart';
 import '../../enhanced/download/continuous_review_workspace.dart';
 import 'paragraph_management_screen.dart';
 import '../widgets/review_task_budget_dialog.dart';
+import '../widgets/publication_activity.dart';
 import '../widgets/paragraph_coverage_chart.dart';
 import 'long_review_archive_screen_stub.dart' if (dart.library.io) 'long_review_archive_screen.dart';
 
@@ -44,6 +45,10 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
   final _selected = <String>{};
   bool _selecting = false;
   bool _busy = false;
+  String? _localActivity;
+  void _activity(String? value) {
+    if (mounted && _localActivity != value) setState(() => _localActivity = value);
+  }
   bool _wasDownloading = false;
   String _filter = 'all';
   final _search = TextEditingController();
@@ -241,6 +246,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           await File(inputPath).length() > FanqieNovelBundle.maxBytes) {
         throw StateError('资料过大或不可读取');
       }
+      _activity('正在核验原书、评论和配图');
       final sourcePath = await DownloadHistory.verifiedPath(record['recordId'] as String);
       if (sourcePath == null || await File(sourcePath).length() > EpubReviewRecovery.maxFileBytes) {
         throw StateError('原书不可用或超限');
@@ -255,7 +261,9 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final book = bundle.book;
       final dir = await bookDownloadDirectory(epub:true);
       stage = StagedPublication(dir, fanqie:true);
-      final result = await stage.render(bundle.renderEpub(settings,1,book.catalog.length,baseline:old));
+      _activity('正在合并番茄评论并生成副本');
+      final result = await stage.render(bundle.renderEpub(settings,1,book.catalog.length,baseline:old),onStatus:_activity);
+      _activity(null);
       final added = result.bookReviewCount + result.paragraphReviewCount - old.rows.length;
       final imageDelta = (result.bookImageCount ?? 0) + (result.paragraphImageCount ?? 0) - old.media.reviewCount;
       if (!mounted || ref.read(downloadProvider).isDownloading) return;
@@ -265,6 +273,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       }
       if (!await _confirm('保存补评副本？', '保留原评论 ${old.rows.length} 条、配图 ${old.media.reviewCount} 张、正文插图 ${old.media.chapterCount} 张。新增评论 $added 条、配图 $imageDelta 张。仅核验本地资料，未确认来源全量。')) return;
       if (!mounted || ref.read(downloadProvider).isDownloading) return;
+      _activity('正在保存并核验补评副本');
       final path = await unusedBookPath(p.join(dir.path,'番茄-${safeBookFileName(book.title,book.bookId)}-补评.epub'));
       final history = <String,dynamic>{'source':'fanqie','bookId':book.bookId,'title':book.title,
         'author':book.author,'wordsNum':book.wordsNum,'format':'epub','path':path,
@@ -292,6 +301,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       _notify(pending ? '请在任务管理核验补评副本，原书已保留' :
           '未生成副本，请检查原书、同书资料、章节范围和图片。原书已保留');
     } finally {
+      _activity(null);
       await stage?.dispose();
       if (mounted) { setState(() => _busy = false); _refresh(); }
     }
@@ -307,12 +317,15 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       if (!await ref.read(reviewConsentProvider.future)) throw StateError('请先在设置开启评论访问授权');
       final path = await DownloadHistory.verifiedPath(id);
       if (path == null) throw StateError('原文件不存在或已变化');
+      _activity('正在核验原书与正文快照');
       final reader = await EpubSourceSnapshot.open(path);
       final defaults = await DownloadSettings.load();
       final records = await DownloadHistory.list();
       final sourceRecord = records.where((r) => r['recordId'] == id).firstOrNull;
       final sourceMetrics = sourceRecord?['metrics'];
+      _activity('正在核验原评论、配图与脚注');
       final recovered = await reader.readReviews();
+      _activity(null);
       final independent = !recovered.supportsLosslessMerge;
       if (mergeWhole && independent) {
         throw StateError('原 EPUB 包含无法无损恢复的评论或插图，不能生成全书合并副本');
@@ -387,7 +400,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         collectionRange: mergeWhole ? (first,last) : null,evaluationFields:recovered.evaluationFields);
       if (mounted) _refresh();
     } catch (e) { _notify('无法补评：$e'); }
-    finally { if (mounted) setState(() => _busy = false); }
+    finally { _activity(null); if (mounted) setState(() => _busy = false); }
   }
 
   Future<void> _scanParagraphs(String id) async {
@@ -787,11 +800,13 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final current = Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('当前任务', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
-        if (state.status.isNotEmpty) SelectableText(state.status),
+        if (!state.isDownloading && state.status.isNotEmpty) SelectableText(state.status),
         if (!state.isDownloading && (state.status.startsWith('错误:') || state.status.contains('失败') || state.status.contains('部分内容不可用') || state.status.contains('补评副本已保存'))) const DiagnosticExportButton(),
         if (state.isDownloading) ...[
-          const SizedBox(height: 8), LinearProgressIndicator(value: state.progress.clamp(0.0, 1.0).toDouble()),
-          Text('${(state.progress.clamp(0.0, 1.0) * 100).round()}%'),
+          // Native chapter acquisition uses 0..0.7. Packaging, recovery and
+          // incremental jobs have no overall fraction until the file is saved.
+          PublicationActivity(state.status, progress: state.progress > 0 && state.progress < 0.7 ? state.progress : null),
+          const SizedBox(height: 8),
           if (ref.read(qimaoCollectorProvider).isActive)
             OutlinedButton.icon(onPressed: ref.read(qimaoCollectorProvider).pauseRequested ? null : () {
               ref.read(qimaoCollectorProvider).pause();
@@ -870,7 +885,10 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           Expanded(flex: 6, child: ListView(primary: false, key: const ValueKey('tasks-history'),
             padding: const EdgeInsets.all(20), children: history)),
         ])));
-    })), bottomNavigationBar: _selecting ? SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: Wrap(
+    })), bottomNavigationBar: _localActivity != null ? SafeArea(top:false, child: Padding(
+      padding: const EdgeInsets.fromLTRB(16,4,16,12), child: Align(heightFactor:1,
+        child: ConstrainedBox(constraints:const BoxConstraints(maxWidth:680),child:PublicationActivity(_localActivity!)))))
+        : _selecting ? SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: Wrap(
       alignment: WrapAlignment.spaceEvenly, spacing: 8, children: [
         Text('已选 ${_selected.length} 项'),
         OutlinedButton(onPressed: _busy || _selected.isEmpty || state.isDownloading ? null : () => _remove(_selected.toList(), fileOnly: false), child: const Text('删除记录')),

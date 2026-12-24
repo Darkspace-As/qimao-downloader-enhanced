@@ -1,5 +1,7 @@
 // Online-only Fanqie UI; temporary data exists only during a confirmed download.
 import 'dart:io';
+import 'dart:isolate';
+import '../widgets/publication_activity.dart';
 import 'dart:typed_data';
 import '../../enhanced/download/staged_epub.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +17,9 @@ import '../../enhanced/download/download_history.dart';
 import '../../enhanced/txt_exporter.dart';
 import 'book_review_preview_screen.dart';
 import '../../enhanced/reviews/review.dart';
+
+Future<FanqieNovelBundle> _attachReviews(FanqieNovelBundle bundle, String input) =>
+    Isolate.run(() => bundle.withReviewFile(input), debugName:'maofan-import-reviews');
 
 class FanqieNovelScreen extends StatefulWidget {
   const FanqieNovelScreen({super.key});
@@ -216,7 +221,10 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       reviewLimit: epub && settings.bookReviews ? settings.bookReviewLimit : 0,
       onStatus: (status) { if (mounted) setState(() => _status = status); });
     if (!mounted) return;
-    if (reviewInput != null) bundle = bundle.withReviewFile(reviewInput);
+    if (reviewInput != null) {
+      if (mounted) setState(() => _status = '正在核对评论资料和配图');
+      bundle = await _attachReviews(bundle, reviewInput);
+    }
     await _export(bundle, epub, settings);
   }
 
@@ -240,11 +248,13 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     final id = await DownloadHistory.begin(record);
     final stage = StagedPublication(dir, fanqie: true, txt: !epub);
     try {
+      if (mounted) setState(() => _status = epub ? '正在生成 EPUB' : '正在生成 TXT');
       final result = epub ? await stage.render(bundle.renderEpub(settings, first, last),
           onStatus: (value) { if (mounted) setState(() => _status = value); }) : null;
       final txt = epub ? null : TxtExporter().merged(book, bundle.chapters);
       if (txt != null) stage.writeBytes(txt is Uint8List ? txt : Uint8List.fromList(txt));
       final warnings = result?.warnings ?? const <String>[];
+      if (mounted) setState(() => _status = '正在保存并核验文件');
       await stage.commit(path, onPrepared: (digest) async {
         // Persist commit intent first. After a crash only an exact final file
         // can complete this history record; a missing file stays unconfirmed.
@@ -299,9 +309,10 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       const SizedBox(height:12),
       Material(color:Colors.transparent,child:InkWell(borderRadius:BorderRadius.circular(20),onTap:_busy?null:()=>_run(_batchImport),child:InputDecorator(
         key:const ValueKey('fanqie-batch-box'),decoration:const InputDecoration(contentPadding:EdgeInsets.symmetric(horizontal:16,vertical:16),prefixIcon:Icon(Icons.playlist_add),suffixIcon:Icon(Icons.chevron_right),prefixIconConstraints:BoxConstraints(minWidth:48,minHeight:56),suffixIconConstraints:BoxConstraints(minWidth:48,minHeight:56)),child:Text('批量导入',style:Theme.of(context).textTheme.bodyLarge)))),
-      if (_busy || _status.isNotEmpty) const SizedBox(height: 12),
-      if (_busy) const LinearProgressIndicator(),
-      if (_status.isNotEmpty) Semantics(liveRegion: true, child: Text(_status)),
+      if (!_busy && _status.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        Semantics(liveRegion: true, child: Text(_status)),
+      ],
     ]);
     final hasDetail = _onlineBook != null || _onlineResults.isNotEmpty;
     const empty=Card(child:Padding(padding:EdgeInsets.all(24),child:Center(child:Text('请输入小说ID以获取信息'))));
@@ -327,14 +338,22 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
           onTap: _busy ? null : () => _run(() => _openOnline(item.id))),
       ],
     ])));
-    return LayoutBuilder(builder: (context, constraints) {
-      if (constraints.maxWidth >= 720 && MediaQuery.textScalerOf(context).scale(14) <= 21) {
+    final content = LayoutBuilder(builder: (context, constraints) {
+      final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+      if (constraints.maxWidth >= 840 && constraints.maxWidth >= 790 * scale && constraints.maxHeight >= 420) {
         return Padding(padding: const EdgeInsets.all(24), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: SingleChildScrollView(child: header)), const SizedBox(width: 20),
           Expanded(flex: 2, child: hasDetail ? SingleChildScrollView(child: detail) : empty),
         ]));
       }
-      return ListView(padding: const EdgeInsets.all(20), children: [header,const SizedBox(height:20),hasDetail?detail:empty]);
+      final inset=((constraints.maxWidth-680)/2).clamp(16.0,double.infinity);
+      return ListView(padding: EdgeInsets.symmetric(horizontal:inset,vertical:20),
+        children: [header,const SizedBox(height:20),hasDetail?detail:empty]);
     });
+    return Column(children:[
+      Expanded(child: content),
+      if (_busy) SafeArea(top:false, child: Padding(padding:const EdgeInsets.fromLTRB(16,4,16,12),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth:680), child: PublicationActivity(_status)))),
+    ]);
   }
 }
