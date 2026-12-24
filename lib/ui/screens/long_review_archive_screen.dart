@@ -19,6 +19,18 @@ import '../../enhanced/reviews/incremental_recovery.dart';
 import '../../enhanced/download/epub_source_snapshot.dart';
 import '../../enhanced/download/download_paths.dart';
 
+final reviewWorkspaceBooksProvider = Provider<Future<List<String>> Function()>((ref)=>() async {
+  final store=await openLongReviewStore();
+  final books=await store.books();
+  if(!ref.read(downloadProvider).isDownloading){
+    final docs=await getApplicationDocumentsDirectory();
+    await IncrementalReviewEpub.purgeStaging(Directory(p.join(docs.path,'评论资料库')));
+    await IncrementalReviewEpub.purgeStaging(await bookDownloadDirectory(epub:true));
+    await IncrementalReviewEpub.purgeStaging(await getApplicationSupportDirectory());
+  }
+  return books;
+});
+
 class LongReviewArchiveScreen extends ConsumerStatefulWidget {
   const LongReviewArchiveScreen({super.key,this.initialBookId,this.initialSourcePath});
   final String? initialBookId,initialSourcePath;
@@ -36,12 +48,18 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
   String _message='临时处理区：导出成功后清理对应数据；不会长期收藏评论。';
   @override
   void initState(){super.initState();_book.text=widget.initialBookId??'';_sourcePath=widget.initialSourcePath;
-    _run((s) async { _books=await s.books();
-      if(!mounted||ref.read(downloadProvider).isDownloading)return;
-      await IncrementalReviewEpub.purgeStaging(await _output());
-      await IncrementalReviewEpub.purgeStaging(await bookDownloadDirectory(epub:true));
-      await IncrementalReviewEpub.purgeStaging(await getApplicationSupportDirectory());
-    });
+    _loadBooks();
+  }
+
+  Future<void> _loadBooks() async {
+    _busy=true;
+    try {
+      _books=await ref.read(reviewWorkspaceBooksProvider)();
+    } catch (_) {
+      _message='未能读取临时书目。请检查可用空间后重新打开处理区。';
+    } finally {
+      if(mounted)setState(()=>_busy=false);
+    }
   }
   @override
   void dispose(){_cancelMerge=true;_book.dispose();_chapter.dispose();super.dispose();}
@@ -342,39 +360,107 @@ class _LongReviewArchiveScreenState extends ConsumerState<LongReviewArchiveScree
     if(!await _confirm('清理本书临时评论？','删除此工作区本书尚未导出的评论，不删除已导出的文件或其他书籍。'))return;
     await _finishBook(s,book,'本书处理已结束');
   }
-  @override
-  Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('评论临时处理区')),
-    body:Column(children:[
-      Flexible(flex: 2,child:SingleChildScrollView(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        TextField(controller:_book,enabled:!_busy,decoration:const InputDecoration(labelText:'书籍 ID'),onChanged:(_){_sourcePath=null;_baselinePath=null;}),
-        if(_sourcePath!=null) ListTile(contentPadding:EdgeInsets.zero,title:Text('当前增量源：${p.basename(_sourcePath!)}'),
-          trailing:TextButton(onPressed:_busy?null:()=>setState((){_sourcePath=null;_baselinePath=null;}),child:const Text('重新选择'))),
-        const SizedBox(height:8),
-        TextField(controller:_chapter,enabled:!_busy,decoration:const InputDecoration(labelText:'章节 ID（留空查看全书）')),
-        if(_books.isNotEmpty) SizedBox(height:44,child:ListView(scrollDirection:Axis.horizontal,children:[
-          for(final book in _books) Padding(padding:const EdgeInsets.only(right:6),child:ActionChip(label:Text(book),onPressed:_busy?null:(){_book.text=book;_sourcePath=null;_baselinePath=null;_run((s)=>_load(s));})),
-        ])),
-        Wrap(spacing:8,runSpacing:6,children:[
-          FilledButton(onPressed:_busy?null:()=>_run((s)=>_load(s)),child:const Text('查询')),
-          OutlinedButton(onPressed:_busy || _next==null?null:()=>_run((s)=>_load(s,more:true)),child:const Text('下一页')),
+  void _switchBook() {
+    _sourcePath=null;
+    _baselinePath=null;
+    _loadedBook=null;
+    _rows=[];
+    _count=0;
+    _next=null;
+    _chapter.clear();
+  }
+
+  void _cancel() {
+    setState(() {
+      _cancelMerge=true;
+      _message='正在停止合并，保留原书和已保存批次';
+    });
+    ref.read(qimaoCollectorProvider).pause();
+  }
+
+  Widget _controls(BuildContext context) {
+    final theme=Theme.of(context);
+    final fanqie=_book.text.trim().startsWith('fanqie:');
+    return Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      TextField(controller:_book,enabled:!_busy,decoration:const InputDecoration(
+        labelText:'书籍 ID',prefixIcon:Icon(Icons.menu_book_outlined)),
+        onChanged:(_)=>setState(_switchBook)),
+      if(_sourcePath!=null) Wrap(crossAxisAlignment:WrapCrossAlignment.center,children:[
+        Text('当前副本 · ${p.basename(_sourcePath!)}',maxLines:2,overflow:TextOverflow.ellipsis),
+        TextButton(onPressed:_busy?null:()=>setState((){_sourcePath=null;_baselinePath=null;}),child:const Text('重新选择')),
+      ]),
+      if(_books.isNotEmpty) SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+        for(final book in _books) Padding(padding:const EdgeInsets.only(right:6),child:ActionChip(label:Text(book),onPressed:_busy?null:(){
+          _book.text=book;_switchBook();_run((s)=>_load(s));
+        })),
+      ])),
+      const SizedBox(height:12),
+      FilledButton.icon(onPressed:_busy?null:()=>_run(_incremental),icon:const Icon(Icons.library_add_outlined),
+        label:const Text('大容量 EPUB 增量合并')),
+      if(fanqie) const Text('番茄使用同书授权资料，在本机合并。')
+      else OutlinedButton.icon(onPressed:_busy?null:()=>_run(_onlineIncremental),
+        icon:const Icon(Icons.cloud_download_outlined),label:const Text('七猫在线大容量补评')),
+      TextButton.icon(onPressed:_busy?null:()=>_run(_recoverRounds),icon:const Icon(Icons.restore),
+        label:const Text('恢复中断评论')),
+      if(_busy) const LinearProgressIndicator(semanticsLabel:'正在处理评论'),
+      Semantics(liveRegion:!_busy,child:Card.filled(
+        child:Padding(padding:const EdgeInsets.all(14),child:Text(_message,style:theme.textTheme.bodyMedium)))),
+      ExpansionTile(key:const PageStorageKey('review-file-actions'),tilePadding:EdgeInsets.zero,
+        title:const Text('导入、导出与清理'),leading:const Icon(Icons.folder_outlined),
+        children:[Wrap(spacing:8,runSpacing:6,children:[
           OutlinedButton(onPressed:_busy?null:()=>_run(_import),child:const Text('导入 JSONL')),
           OutlinedButton(onPressed:_busy?null:()=>_run(_jsonl),child:const Text('导出 JSONL')),
           OutlinedButton(onPressed:_busy?null:()=>_run(_backup),child:const Text('导出 SQLite')),
           OutlinedButton(onPressed:_busy?null:()=>_run(_epub),child:const Text('完整评论分卷 EPUB')),
-          OutlinedButton(onPressed:_busy?null:()=>_run(_incremental),child:const Text('大容量 EPUB 增量合并')),
-          OutlinedButton(onPressed:_busy?null:()=>_run(_recoverRounds),child:const Text('恢复中断评论')),
-          OutlinedButton(onPressed:_busy?null:()=>_run(_onlineIncremental),child:const Text('在线大容量补评')),
-          if(_merging) TextButton(onPressed:_cancelMerge?null:(){setState(()=>_cancelMerge=true);ref.read(qimaoCollectorProvider).pause();},child:const Text('取消合并')),
           TextButton(onPressed:_busy?null:()=>_run(_delete),child:const Text('清理本书临时数据')),
-        ]),
-        if(_busy)const LinearProgressIndicator(),
-        Text(_message,maxLines:4,overflow:TextOverflow.ellipsis),
-      ])))),
-      Expanded(flex: 3,child:ListView.builder(itemCount:_rows.length,itemBuilder:(context,i){
-        final row=_rows[i];
-        return ListTile(title:Text(row.nickname??'匿名'),subtitle:Text(
-          [if(row.chapterId!=null)'章节 ${row.chapterId!}',if(row.rating!=null)row.evaluationLabel,
-            row.isRatingOnly?'仅评分（无文字正文）':row.body??''].join('\n'),maxLines:6,overflow:TextOverflow.ellipsis));
-      })),
+        ])]),
+      const SizedBox(height:12),
+      TextField(controller:_chapter,enabled:!_busy,decoration:const InputDecoration(
+        labelText:'章节 ID',helperText:'留空查看全书',prefixIcon:Icon(Icons.filter_list)),
+        onChanged:(_)=>setState((){_rows=[];_count=0;_next=null;_loadedBook=null;}),
+        onSubmitted:(_)=>_run((s)=>_load(s))),
+      Wrap(spacing:8,runSpacing:6,children:[
+        FilledButton.tonalIcon(onPressed:_busy?null:()=>_run((s)=>_load(s)),
+          icon:const Icon(Icons.search),label:const Text('查询')),
+        OutlinedButton(onPressed:_busy || _next==null?null:()=>_run((s)=>_load(s,more:true)),child:const Text('下一页')),
+      ]),
     ]));
+  }
+
+  Widget _row(BuildContext context,int i){
+    final row=_rows[i];
+    return ListTile(title:Text(row.nickname??'匿名'),subtitle:Text(
+      [if(row.chapterId!=null)'章节 ${row.chapterId!}',if(row.rating!=null)row.evaluationLabel,
+        row.isRatingOnly?'仅评分（无文字正文）':row.body??''].join('\n'),maxLines:6,overflow:TextOverflow.ellipsis));
+  }
+
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('评论临时处理区'),actions:[
+      if(_merging) IconButton(tooltip:_cancelMerge?'正在停止':'取消合并',
+        onPressed:_cancelMerge?null:_cancel,icon:const Icon(Icons.stop_circle_outlined)),
+    ]),
+    body:SafeArea(top:false,child:LayoutBuilder(builder:(context,box){
+      final wide=box.maxWidth>=840&&box.maxHeight>=360;
+      final empty=Padding(padding:const EdgeInsets.all(20),child:Text(
+        _loadedBook==null?'输入书籍 ID 查询临时评论，或从文件导入。':'当前范围没有已保存的评论，请检查书籍和章节。',
+        textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodyLarge));
+      final controls=_controls(context);
+      if(wide){
+        return Row(key:const ValueKey('review-split-view'),children:[
+          SizedBox(width:(box.maxWidth*.46).clamp(380.0,510.0).toDouble(),
+            child:SingleChildScrollView(primary:false,keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,
+              child:controls)),
+          const VerticalDivider(width:1),
+          Expanded(child:_rows.isEmpty?Center(child:SingleChildScrollView(child:empty)):
+            ListView.builder(key:ValueKey((_loadedBook,_loadedChapter,_next)),itemCount:_rows.length,itemBuilder:_row)),
+        ]);
+      }
+      return CustomScrollView(key:const ValueKey('review-compact-view'),
+        keyboardDismissBehavior:ScrollViewKeyboardDismissBehavior.onDrag,slivers:[
+          SliverToBoxAdapter(child:controls),
+          if(_rows.isEmpty) SliverToBoxAdapter(child:empty)
+          else SliverList.builder(itemCount:_rows.length,itemBuilder:_row),
+        ]);
+    })));
 }

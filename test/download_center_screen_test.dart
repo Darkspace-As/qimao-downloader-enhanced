@@ -23,6 +23,28 @@ Future<void> pumpCenter(WidgetTester tester, Size size,
 }
 
 void main() {
+  testWidgets('incremental history offers recovery and separates rating and image counts', (tester) async {
+    await pumpCenter(tester,const Size(320,640),()async=>[
+      for(final pending in [true,false]) {
+        'recordId':'inc-$pending','source':'local','format':'epub',
+        'title':'本地合并','rc17Incremental':true,'outputCommitVersion':3,
+        'status':pending?'待确认文件':'部分完成',
+        if(!pending)'existingPath':'/example.epub',
+        'metrics':{'rc17OriginalRows':2,'rc17AddedRows':3,'rc17BookTexts':1,
+          'rc17Ratings':1,'rc17ParagraphRows':3,'rc17BookImages':1,
+          'rc17ParagraphImages':3,'rc17Legacy':0,'rc17Unlocated':0,'rc17Conflicts':0},
+      }
+    ]);
+    expect(find.text('核验已保存文件'),findsOneWidget);
+    await tester.ensureVisible(find.text('收录与文件详情'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收录与文件详情'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('仅评分 1 · 段评 3'),findsOneWidget);
+    expect(find.textContaining('书评图 1 · 段评图 3'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   for (final size in const [Size(320, 650), Size(844, 390), Size(1024, 768)]) {
     testWidgets('history separates pending and written totals at $size', (tester) async {
       await pumpCenter(tester, size, () async => [

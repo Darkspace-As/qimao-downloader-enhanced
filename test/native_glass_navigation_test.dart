@@ -44,6 +44,25 @@ void main() {
     }
   }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
 
+  testWidgets('native surface uses its pane constraints inside a large iPad window', (tester) async {
+    const channel=MethodChannel('maofan/glass');
+    final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel,(call)async=>true);
+    addTearDown(()=>messenger.setMockMethodCallHandler(channel,null));
+    var selected=0;
+    for(final size in [const Size(290,100),const Size(500,68)]) {
+      await tester.pumpWidget(MaterialApp(home:MediaQuery(
+        data:const MediaQueryData(size:Size(1024,768)),
+        child:Center(child:SizedBox.fromSize(size:size,child:NativeGlassNavigation(
+          selectedIndex:0,onSelected:(_){},fallback:TextButton(
+            onPressed:()=>selected++,child:const Text('分屏导航'))))))));
+      await tester.pumpAndSettle();
+      expect(find.byType(UiKitView),findsNothing);
+      await tester.tap(find.text('分屏导航'));
+    }
+    expect(selected,2);
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+
   testWidgets('missing or unsupported native capability retains working Flutter navigation', (tester) async {
     const channel = MethodChannel('maofan/glass');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

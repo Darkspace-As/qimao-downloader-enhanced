@@ -21,6 +21,7 @@ class _NativeGlassNavigationState extends State<NativeGlassNavigation> {
   bool _supported = false;
   bool _failed = false;
   bool _useNative = false;
+  bool _eligible = false;
 
   @override
   void initState() {
@@ -92,9 +93,10 @@ class _NativeGlassNavigationState extends State<NativeGlassNavigation> {
     // the longest label, 书籍设置, even with moderate text enlargement.
     final labelSize = MediaQuery.textScalerOf(context).scale(12);
     final buttonWidth = (safeWidth - 40) / 4;
-    _useNative = labelSize <= 18 && buttonWidth >= labelSize * 4 + 4 &&
+    _eligible = labelSize <= 18 && buttonWidth >= labelSize * 4 + 4 &&
         !MediaQuery.highContrastOf(context) && !MediaQuery.boldTextOf(context) && safeWidth >= 320;
-    if (!_useNative) {
+    if (!_eligible) {
+      _useNative = false;
       _viewChannel?.setMethodCallHandler(null);
       _viewChannel = null;
     } else {
@@ -109,7 +111,18 @@ class _NativeGlassNavigationState extends State<NativeGlassNavigation> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+    // A nested pane can be narrower than its MediaQuery, especially when
+    // resizing an iPad window or restoring a secondary navigation pane.
+    final padding = MediaQuery.paddingOf(context);
+    final label = MediaQuery.textScalerOf(context).scale(12);
+    final usable = box.maxWidth - padding.horizontal;
+    _useNative = _eligible && usable >= 320 && (usable - 40) / 4 >= label * 4 + 4 &&
+        box.maxHeight >= 78 + padding.bottom;
+    if (!_useNative) {
+      _viewChannel?.setMethodCallHandler(null);
+      _viewChannel = null;
+    }
     // Large accessibility text uses the existing Flutter adaptive bar rather
     // than compressing four labels into a fixed-height native surface.
     if (!_supported || _failed || !_useNative) {
@@ -126,5 +139,5 @@ class _NativeGlassNavigationState extends State<NativeGlassNavigation> {
         )),
       ),
     );
-  }
+  });
 }
