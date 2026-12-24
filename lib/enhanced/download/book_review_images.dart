@@ -9,9 +9,15 @@ class BookReviewImages {
 
   static bool supportedBytes(List<int> bytes) {
     const png = [137, 80, 78, 71, 13, 10, 26, 10];
-    return (bytes.length >= 8 && List.generate(8, (i) => bytes[i] == png[i]).every((v) => v)) ||
-      (bytes.length >= 4 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255 &&
-        bytes[bytes.length - 2] == 255 && bytes.last == 217);
+    if (bytes.length >= 4 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255 &&
+        bytes[bytes.length - 2] == 255 && bytes.last == 217) {
+      return true;
+    }
+    if(bytes.length < png.length)return false;
+    for(var i=0;i<png.length;i++){
+      if(bytes[i]!=png[i])return false;
+    }
+    return true;
   }
 
   /// Existing records bind to book reviews. An explicit chapterId instead

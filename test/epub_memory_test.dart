@@ -229,6 +229,38 @@ void main() {
     },
   );
 
+  test(
+    'ordinary text keeps the XML encoder rules for C1, markup and line breaks',
+    () {
+      final document = EpubBook(
+        identifier: 'escaped',
+        title: '书',
+        author: '作者',
+        description: '',
+        chapters: [
+          EpubChapter(
+            id: '1',
+            title: '一',
+            content: '短句\r\n&<]]>\n\u0081\n\n尾声',
+          ),
+        ],
+      );
+      final archive = Epub3Exporter().buildArchive(
+        document,
+        modified: DateTime.utc(2026),
+      );
+      final chapter = utf8.decode(
+        archive.findFile('EPUB/text/chapter-1.xhtml')!.content,
+      );
+      expect(
+        chapter,
+        contains(
+          '<p>短句</p><p>&amp;&lt;]]&gt;</p><p>&#x81;</p><p></p><p>尾声</p>',
+        ),
+      );
+    },
+  );
+
   test('raw DEFLATE accepts incompressible input across window boundaries', () {
     final rng = Random(734);
     for (final n in [

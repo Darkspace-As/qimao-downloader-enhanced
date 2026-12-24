@@ -86,7 +86,7 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
     ReaderSite site,
     Book book,
     ReaderAction action, {
-    String? resume,
+    Map<String, dynamic>? resume,
   }) async {
     final key = '${site.name}/${book.bookId}/${action.name}';
     if (_reserved.contains(key)) return;
@@ -94,8 +94,31 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
     _reserved.add(key);
     try {
       final entry = ReaderJob(site, book, action, '').record('等待中');
-      final id = resume ?? await DownloadHistory.begin(entry);
-      if (resume != null) await DownloadHistory.update(id, entry);
+      final String id;
+      if (resume == null) {
+        id = await DownloadHistory.begin(entry);
+      } else {
+        id = resume['recordId'] as String;
+        // A completed receipt can appear while a slow catalog was loading.
+        // Never overwrite a prepared commit or a different attempt.
+        final latest = await DownloadHistory.readRecord(id);
+        if ([
+              'bookId',
+              'author',
+              'title',
+              'source',
+              'taskKind',
+              'status',
+              'startedAt',
+            ].any((key) => latest[key] != resume[key]) ||
+            latest['outputSha256'] != null ||
+            latest['rc19Continuous'] == true ||
+            !['进行中', '等待中', '失败', '已暂停', '已取消'].contains(latest['status']) ||
+            await DownloadHistory.existingPath(id) != null) {
+          throw StateError('任务记录已变化，请刷新后重试');
+        }
+        await DownloadHistory.update(id, entry);
+      }
       state = [...state, ReaderJob(site, book, action, id)];
       ref.read(readerHistoryRevision.notifier).state++;
       if (!_running) unawaited(_drain());
@@ -106,7 +129,7 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
   }
 
   Future<void> retry(Map<String, dynamic> record) async {
-    if (!['进行中', '等待中', '失败', '已暂停'].contains(record['status']) ||
+    if (!['进行中', '等待中', '失败', '已暂停', '已取消'].contains(record['status']) ||
         record['rc19Continuous'] == true) {
       throw StateError('该任务不能按普通任务重试');
     }
@@ -129,7 +152,30 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
         book.author != record['author']) {
       throw StateError('来源书籍身份发生变化');
     }
-    await enqueue(site, book, action, resume: record['recordId'] as String);
+    await enqueue(site, book, action, resume: record);
+  }
+
+  Future<void> cancelWaiting(String id) async {
+    final job = state.skip(1).where((job) => job.id == id).firstOrNull;
+    if (job == null) throw StateError('任务已开始执行');
+    state = [
+      for (final current in state)
+        if (current != job) current,
+    ];
+    try {
+      final record = await DownloadHistory.readRecord(id);
+      if (record['status'] != '等待中') throw StateError('任务记录已变化');
+      await DownloadHistory.update(id, {
+        ...record,
+        'status': '已取消',
+        'message': '已取消排队，可重新开始',
+      });
+    } finally {
+      _reserved.remove(
+        '${job.site.name}/${job.book.bookId}/${job.action.name}',
+      );
+      ref.read(readerHistoryRevision.notifier).state++;
+    }
   }
 
   Future<void> _drain() async {
@@ -151,10 +197,8 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
               : '来源或文件核验未完成，请检查网络、访问权限和存储空间后重试';
           // Never overwrite a prepared or completed file receipt.
           try {
-            final current = (await DownloadHistory.list())
-                .where((r) => r['recordId'] == job.id)
-                .firstOrNull;
-            if (current != null && ['进行中', '等待中'].contains(current['status'])) {
+            final current = await DownloadHistory.readRecord(job.id);
+            if (['进行中', '等待中'].contains(current['status'])) {
               await DownloadHistory.update(
                 job.id,
                 {
@@ -267,11 +311,7 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
               },
             );
             if (warning != null) warnings.add(warning);
-            rows.addAll(
-              data.sourceRows.isNotEmpty
-                  ? data.sourceRows
-                  : [...data.reviews, ...data.ratingOnlyReviews],
-            );
+            rows.addAll(data.inSourceOrder);
             metrics.addAll({
               'bookReceived': data.received,
               'bookCollected': rows.length,
@@ -281,7 +321,12 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
             final report = await client!.previewBookReviews(
               book.bookId,
               options.bookReviewLimit,
+              cancelled: () =>
+                  ref.read(reviewConsentProvider).asData?.value != true,
             );
+            if (!await ref.read(reviewConsentProvider.future)) {
+              throw const _Unavailable('评论授权已关闭');
+            }
             warnings.addAll(report.warnings);
             rows.addAll(
               report.rows.map((row) => Review.fromJson({...row, 'bookId': id})),
@@ -347,7 +392,11 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
                 });
               }
             },
-            cancelled: () => job.pause,
+            cancelled: () =>
+                job.pause ||
+                (consent &&
+                    options.wantsReviews &&
+                    ref.read(reviewConsentProvider).asData?.value != true),
             onStatus: status,
           );
           if (job.pause) throw const FanqiePaused();

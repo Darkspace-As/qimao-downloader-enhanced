@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/book.dart';
+import '../../enhanced/download/download_settings.dart';
 import '../../providers/book_provider.dart';
 import '../../providers/reader_tasks.dart';
 import '../../enhanced/download/fanqie_service_client.dart';
@@ -11,6 +12,10 @@ import '../screens/book_review_preview_screen.dart';
 import '../screens/download_center_screen.dart';
 import '../screens/qimao_evaluation_screen.dart';
 import '../screens/account_screen.dart';
+
+final previewLimitProvider = FutureProvider<int>(
+  (ref) async => (await DownloadSettings.load()).bookReviewLimit,
+);
 
 class ReaderBookDetail extends ConsumerStatefulWidget {
   const ReaderBookDetail({super.key, required this.book, required this.site});
@@ -30,7 +35,20 @@ class _ReaderBookDetailState extends ConsumerState<ReaderBookDetail> {
   void initState() {
     super.initState();
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) _probe();
-    if (!q) _load();
+    if (!q) {
+      ref.listenManual(reviewConsentProvider, (before, after) {
+        if (after.asData?.value == true) {
+          if (before?.asData?.value != true) _load();
+        } else if (before?.asData?.value == true) {
+          setState(() {
+            _generation++;
+            _preview = null;
+            _loading = false;
+            _failed = false;
+          });
+        }
+      }, fireImmediately: true);
+    }
   }
 
   Future<void> _probe() async {
@@ -58,7 +76,17 @@ class _ReaderBookDetailState extends ConsumerState<ReaderBookDetail> {
         _failed = false;
         _loading = true;
       });
-      final result = await client.previewBookReviews(book.bookId, 100);
+      final limit = await ref.refresh(previewLimitProvider.future);
+      bool cancelled() =>
+          !mounted ||
+          generation != _generation ||
+          ref.read(reviewConsentProvider).asData?.value != true;
+      if (cancelled()) return;
+      final result = await client.previewBookReviews(
+        book.bookId,
+        limit,
+        cancelled: cancelled,
+      );
       if (mounted &&
           generation == _generation &&
           ref.read(reviewConsentProvider).asData?.value == true) {
@@ -100,18 +128,6 @@ class _ReaderBookDetailState extends ConsumerState<ReaderBookDetail> {
     final id = book.bookId;
     final theme = Theme.of(context), colors = theme.colorScheme;
     final consent = ref.watch(reviewConsentProvider).asData?.value == true;
-    ref.listen(reviewConsentProvider, (before, after) {
-      if (!q && before?.asData?.value != null) {
-        if (after.asData?.value == false) {
-          setState(() {
-            _generation++;
-            _preview = null;
-            _loading = false;
-          });
-        }
-        if (after.asData?.value == true) _load();
-      }
-    });
     final session = q ? ref.watch(qimaoReviewSessionsProvider)[id] : null;
     final observed = session?.bookReviews;
     final task = q
@@ -559,7 +575,9 @@ class _BarState extends State<_Bar> {
         channel?.setMethodCallHandler(null);
         channel = MethodChannel('maofan/book-bar/$id')
           ..setMethodCallHandler((call) async {
-            if (mounted && call.method == 'action' && call.arguments is String) {
+            if (mounted &&
+                call.method == 'action' &&
+                call.arguments is String) {
               widget.action(call.arguments);
             }
           });

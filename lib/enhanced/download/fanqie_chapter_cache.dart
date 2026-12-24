@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import '../../models/book.dart';
+import 'file_digest.dart';
 
 /// Private, per-task chapter journal. A changed book or catalog cannot reuse
 /// a prefix. Only validated, authorized body text goes here, never a session.
@@ -40,10 +41,12 @@ class FanqieChapterCache {
 
   String _key(BookChapter c) => _hash('$scope/${c.id}');
   static List<int> _digest(String key, Uint8List bytes) {
-    final data = BytesBuilder(copy: false)
+    final sink = DigestSink();
+    sha256.startChunkedConversion(sink)
       ..add(ascii.encode(key))
-      ..add(bytes);
-    return sha256.convert(data.takeBytes()).bytes;
+      ..add(bytes)
+      ..close();
+    return sink.value.bytes;
   }
 
   Future<void> save(BookChapter c, String body) async {

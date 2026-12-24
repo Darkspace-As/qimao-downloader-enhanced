@@ -46,6 +46,7 @@ void main() {
           final calls = <String>[];
           final client = FanqieServiceClient((path, q) async {
             calls.add(path);
+            expect(q['count'], '2');
             return {
               'book_id': '123',
               'scope': 'book_reviews',
@@ -60,6 +61,7 @@ void main() {
           final container = ProviderContainer(
             overrides: [
               reviewConsentProvider.overrideWith((ref) async => true),
+              previewLimitProvider.overrideWith((ref) async => 2),
               fanqieContentProvider.overrideWithValue(client),
             ],
           );

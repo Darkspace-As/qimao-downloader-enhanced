@@ -299,15 +299,16 @@ class FanqieServiceClient {
     throw const FormatException('目录超过安全分页范围');
   }
 
-  /// Explicit book-review test: no chapter body calls and no persistent cache.
+  /// A preview never requests body chapters. Stop between pages on revocation.
   Future<FanqieBookReviewResult> previewBookReviews(String bookId, int limit, {
-    Duration interval = const Duration(milliseconds: 500),
+    Duration interval = const Duration(milliseconds: 500), bool Function()? cancelled,
   }) async {
     _id(bookId);
-    if (limit < 1 || limit > 100 || interval.isNegative) throw const FormatException('书评测试参数无效');
+    if (limit < 1 || limit > 100 || interval.isNegative) throw const FormatException('书评参数无效');
     var calls = 0;
     return _collectBookReviews(bookId, limit, (path, query) async {
       if (calls++ > 0) await Future<void>.delayed(interval);
+      if(cancelled?.call()==true)throw const FanqiePaused();
       return read(path, query);
     }, preview: true);
   }

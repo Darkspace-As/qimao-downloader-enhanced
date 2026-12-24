@@ -176,7 +176,7 @@ class EpubMediaReader {
       throw StateError('原书图片资源缺失、清单不匹配或容量超限');
     }
     _used.add(href);
-    return _cache
+    final image = _cache
         .putIfAbsent(href, () {
           final bytes = file.content;
           if (!BookReviewImages.supportedBytes(bytes) ||
@@ -201,6 +201,10 @@ class EpubMediaReader {
           );
         })
         .withMetadata(alt, width, height);
+    // At this point the backing file offset or independent illustration has
+    // been retained. Do not pin every review photo until the chapter ends.
+    checks?.releaseVerified(file,png:png);
+    return image;
   }
 
   void article(XmlElement article, Review row, Map<String, String> manifest, ReviewDocumentChecks checks) {

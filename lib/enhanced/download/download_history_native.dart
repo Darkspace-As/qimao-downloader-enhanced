@@ -89,6 +89,10 @@ class DownloadHistory {
     return dir;
   }
 
+  /// Look up one bounded private receipt, never the entire library.
+  static Future<Map<String, dynamic>> readRecord(String id, {Directory? supportDirectory}) =>
+      _read(id,supportDirectory);
+
   static Future<Map<String, dynamic>> _read(String id, Directory? supportDirectory) async {
     final dir = await _recordDir(id, supportDirectory);
     return _readFile(File(p.join(dir.path, 'record.json')));

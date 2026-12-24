@@ -6,6 +6,7 @@ on:
       - '.github/workflows/ios-development.yml'
       - 'ios/**'
       - 'lib/ui/widgets/native_glass_navigation.dart'
+      - 'lib/ui/widgets/reader_book_detail.dart'
   workflow_dispatch:
 permissions:
   contents: read

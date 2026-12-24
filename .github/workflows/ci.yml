@@ -65,7 +65,8 @@ jobs:
         run: |
           dart run tool/export_download_sample.dart build/epub-samples
           flutter test test/rc17_incremental_epub_test.dart --dart-define=RC18_SAMPLE_DIR=build/epub-samples
-          RC18_REQUIRE_INCREMENTAL=1 sh tool/validate_epub_samples.sh build/epub-samples
+          flutter test test/unified_tasks_test.dart --dart-define=MAOFAN_SAMPLE_DIR=build/epub-samples
+          MAOFAN_REQUIRE_RESUME=1 RC18_REQUIRE_INCREMENTAL=1 sh tool/validate_epub_samples.sh build/epub-samples
       - name: Upload EPUB validation reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

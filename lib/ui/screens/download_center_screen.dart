@@ -247,7 +247,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       }
       final settings = await DownloadSettings.load();
       final rawId=(record['bookId'] as String).replaceFirst(RegExp('^fanqie:'),'');
-      final report=settings.bookReviews?await client.previewBookReviews(rawId,settings.bookReviewLimit):null;
+      final report=settings.bookReviews?await client.previewBookReviews(rawId,settings.bookReviewLimit,
+        cancelled:()=>!mounted||ref.read(reviewConsentProvider).asData?.value!=true):null;
       final input=jsonEncode({'version':1,'reviews':report?.rows??[]});
       final (original, old) = await _readSupplement(sourcePath,record,input);
       if(!mounted||!await ref.read(reviewConsentProvider.future))return;
@@ -707,7 +708,12 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         if (pendingCommit && id is String && !_selecting)
           FilledButton.tonalIcon(onPressed: manageable ? () => _recoverPrepared(id) : null,
             icon: const Icon(Icons.fact_check_outlined), label: const Text('核验已保存文件')),
-        if(kind!=null && !queued && ['等待中','进行中','失败','已暂停'].contains(record['status']) &&
+        if(queued && id is String && ref.read(readerTasksProvider).first.id!=id)
+          TextButton.icon(icon:const Icon(Icons.remove_circle_outline),label:const Text('取消排队'),onPressed:()async{
+            try{await ref.read(readerTasksProvider.notifier).cancelWaiting(id);}
+            catch(_){if(mounted)_notify('任务状态已变化，请刷新记录');}
+          }),
+        if(kind!=null && !queued && ['等待中','进行中','失败','已暂停','已取消'].contains(record['status']) &&
            record['rc19Continuous']!=true && !exists && !pendingCommit && !_selecting)...[
           if(record['message'] is String)Text(record['message'] as String),
           TextButton.icon(icon:const Icon(Icons.play_arrow_rounded),label:Text(record['status']=='失败'?'重试下载':'继续下载'),

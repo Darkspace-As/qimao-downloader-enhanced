@@ -402,15 +402,26 @@ a { text-decoration: none; }
         // Preserve empty paragraphs and consume CRLF as a single separator.
         final text = chapter.content;
         var start = 0;
+        var escape = false;
         void paragraph(int end) {
+          final line = text.substring(start, end);
           page
             ..write('<p>')
-            ..write(defaultEntityMapping.encodeText(text.substring(start, end)))
+            ..write(escape ? defaultEntityMapping.encodeText(line) : line)
             ..write('</p>');
+          escape = false;
         }
         for (var j = 0; j < text.length; j++) {
           final c = text.codeUnitAt(j);
-          if (c != 10 && c != 13) continue;
+          if (c != 10 && c != 13) {
+            // Feed markup delimiters (including ]]>), C0 and C1 controls to
+            // the same XML encoder. Ordinary prose needs no second scan.
+            if (c == 38 || c == 60 || c == 62 || c < 32 ||
+                (c >= 127 && c <= 159)) {
+              escape = true;
+            }
+            continue;
+          }
           paragraph(j);
           if (c == 13 && j + 1 < text.length && text.codeUnitAt(j + 1) == 10) {
             j++;

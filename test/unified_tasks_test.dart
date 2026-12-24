@@ -147,6 +147,13 @@ void main() {
         '121',
       );
       expect(recovered.rows.map((row) => row.id), containsAll(['a', 'b', 'p']));
+      const samples = String.fromEnvironment('MAOFAN_SAMPLE_DIR');
+      if (samples.isNotEmpty) {
+        final dir = await Directory(samples).create(recursive: true);
+        await File(
+          '${dir.path}/sample-resume-121.epub',
+        ).writeAsBytes(out.bytes, flush: true);
+      }
       await FanqieChapterCache.remove(root, 't');
       expect(cache.dir.existsSync(), false);
     },
@@ -188,6 +195,7 @@ void main() {
       await queue.enqueue(ReaderSite.fanqie, book, ReaderAction.bookReviews);
       await done(c);
       expect(seen.length, 121);
+      await expectLater(queue.retry(record), throwsStateError);
       final records = await DownloadHistory.list();
       expect(records.length, 2);
       for (final row in records) {
@@ -203,4 +211,30 @@ void main() {
       }
     },
   );
+
+  test('cancel waiting item without interrupting active publication', () async {
+    final provider = ProviderContainer(
+      overrides: [fanqieContentProvider.overrideWithValue(client)],
+    );
+    addTearDown(provider.dispose);
+    final queue = provider.read(readerTasksProvider.notifier);
+    final book = await client.detail('123');
+    await queue.enqueue(ReaderSite.fanqie, book, ReaderAction.epub);
+    await queue.enqueue(ReaderSite.fanqie, book, ReaderAction.txt);
+    final jobs = provider.read(readerTasksProvider);
+    expect(jobs.length, 2);
+    await queue.cancelWaiting(jobs.last.id);
+    expect((await DownloadHistory.readRecord(jobs.last.id))['status'], '已取消');
+    for (
+      var n = 0;
+      n < 1000 && provider.read(readerTasksProvider).isNotEmpty;
+      n++
+    ) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(provider.read(readerTasksProvider), isEmpty);
+    expect(await DownloadHistory.verifiedPath(jobs.first.id), isNotNull);
+    expect(await DownloadHistory.existingPath(jobs.last.id), isNull);
+    expect(seen.length, 121);
+  });
 }

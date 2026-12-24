@@ -27,7 +27,12 @@ class PhotoBuffer {
   Uint8List _bytes = Uint8List(0);
 
   Uint8List take(int length) {
-    if (_bytes.length < length) _bytes = Uint8List(length);
+    if (_bytes.length < length) {
+      // A sequence of slightly larger photos otherwise reallocates this
+      // buffer for every image. Keep at most 64 KiB of unused capacity.
+      final size = length < 16384 ? length : (length + 65535) & ~65535;
+      _bytes = Uint8List(size);
+    }
     return Uint8List.sublistView(_bytes, 0, length);
   }
 }

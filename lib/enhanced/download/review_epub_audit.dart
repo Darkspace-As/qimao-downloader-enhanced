@@ -12,7 +12,18 @@ import 'review_photo_binding.dart';
 /// This cache lives for one document only. Nothing is reused across files
 /// or rounds. Both consumers check the same decoded record and actual bytes.
 class ReviewDocumentChecks {
+  ReviewDocumentChecks({bool releaseContents=false}):_release=releaseContents;
+  final bool _release;
   final _rows = Map<XmlElement, Review?>.identity();
+  final _released = Map<ArchiveFile, bool>.identity();
+
+  // Called after the media reader has verified the type, computed the digest
+  // and retained a safe reference. Keep proof, never a second decoded copy.
+  void releaseVerified(ArchiveFile file, {required bool png}) {
+    if(!_release || !_digests.containsKey(file))return;
+    _released[file]=png;
+    file.clear();
+  }
   final _digests = Map<ArchiveFile, String>.identity();
 
   Review? record(XmlElement article) =>
@@ -184,6 +195,12 @@ class ReviewEpubAudit {
         if (asset == null || asset.size > BookReviewImages.maxImageBytes || manifest[src] != mime) {
           return '';
         }
+        final current=checks;
+        if (current!=null && current._released.containsKey(asset)) {
+          if (current._released[asset] != (ext=='png')) return '';
+          final digest=current._digests[asset]!;
+          return incremental == null || digest == incremental.group(1) ? digest : '';
+        }
         final bytes = asset.content;
         try {
           if (!BookReviewImages.supportedBytes(bytes)) return '';
@@ -239,7 +256,7 @@ class ReviewEpubAudit {
       final doc = XmlDocument.parse(xml);
       onDocument?.call(file, doc, manifest);
       if (onRecovery != null) {
-        checks = ReviewDocumentChecks();
+        checks = ReviewDocumentChecks(releaseContents:releaseContents);
         onRecovery(file, doc, manifest, checks);
       }
       if (releaseContents) file.clear();

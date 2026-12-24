@@ -36,4 +36,13 @@ if [ "${RC18_REQUIRE_INCREMENTAL:-0}" = 1 ]; then
     status=1
   fi
 fi
+if [ "${MAOFAN_REQUIRE_RESUME:-0}" = 1 ]; then
+  sample="$dir/sample-resume-121.epub"
+  test -f "$sample"
+  python3 tool/check_epub.py "$sample" || status=1
+  if ! java -jar "$jar" "$sample" --failonwarnings --json "$dir/reports/resume-121.json"; then
+    cat "$dir/reports/resume-121.json" || true
+    status=1
+  fi
+fi
 exit "$status"

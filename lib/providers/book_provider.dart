@@ -58,7 +58,7 @@ class BookNotifier extends StateNotifier<BookState> {
       // Review lookup is independent of successful book search.
       try { await onBookLoaded?.call(fullBook); } catch (_) { /* provider reports review failure */ }
     } catch (e) {
-      if (mounted && generation == _generation) state = BookState(error: e.toString());
+      if (mounted && generation == _generation) state = BookState(error: '未取到完整资料，请检查网络与来源状态');
     }
   }
 
@@ -348,7 +348,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
           historyId=await DownloadHistory.begin(record);
         }
       } catch (error) {
-        state = DownloadState(status: '无法保存下载历史：$error');
+        state = DownloadState(status: '无法写入下载历史，请检查存储空间');
         return;
       }
     }
@@ -428,7 +428,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       state = state.copyWith(status:e.reason);
     } catch (e) {
       ReviewDiagnostics.record('task.failed',{'revision':'rc22','entry':'download','kind':e.runtimeType.toString()});
-      state = state.copyWith(status: '错误: ${e.toString()}');
+      state = state.copyWith(status: '错误: 下载未完成，请检查网络、访问权限和存储空间');
     } finally {
       if (historyId != null) {
         await checkpoints;
@@ -463,7 +463,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
             state = state.copyWith(status: '${state.status}；部分中间进度未保存');
           }
         } catch (error) {
-          state = state.copyWith(status: '${state.status}；历史保存失败：$error');
+          state = state.copyWith(status: '${state.status}，历史记录未能保存，请刷新后核对文件');
         }
       }
       await IosBookTransfer.end();

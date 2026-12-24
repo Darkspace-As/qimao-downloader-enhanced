@@ -8,7 +8,8 @@ final class MaoFanImportTests: XCTestCase {
         let fm = FileManager.default
         let samples = try fm.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: nil)
             .filter { $0.pathExtension.lowercased() == "epub" }
-        XCTAssertGreaterThanOrEqual(samples.count, 2)
+        XCTAssertGreaterThanOrEqual(samples.count, 12)
+        XCTAssertTrue(samples.contains { $0.lastPathComponent == "sample-resume-121.epub" })
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? fm.removeItem(at: root) }
         let store = ProjectStore(root: root)
