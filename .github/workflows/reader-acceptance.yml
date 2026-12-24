@@ -1,66 +1,45 @@
-name: Pinned BookCraft and iOS simulator checks (Intel)
+name: Pinned BookCraft import and edit on Linux
 on:
   push:
     branches: ['dev/maofan-v3-codex-unified-simulator']
-  workflow_dispatch:
+    paths: ['.github/workflows/reader-acceptance.yml']
 permissions:
+  actions: read
   contents: read
-concurrency:
-  group: maofan-reader-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   reader:
-    if: github.ref == 'refs/heads/dev/maofan-v3-codex-unified-simulator'
-    runs-on: macos-15-intel
-    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: dfdf015081df163cfe36a7874a835b15ff622b3a
+          ref: 6c836aecfb1e28ab9afdfbf52dd37925ce48ca28
           persist-credentials: false
-      - name: Verify the exact device candidate source
-        run: |
-          git rev-parse HEAD
-          test "$(git rev-parse HEAD)" = dfdf015081df163cfe36a7874a835b15ff622b3a
-      - name: Select Xcode 26
+      - name: Check exact delivery source and validation run
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          selected=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
-          test -n "$selected"
-          sudo xcode-select -s "$selected/Contents/Developer"
-          xcodebuild -version
-          xcrun simctl list runtimes
-      - uses: subosito/flutter-action@v2
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = 6c836aecfb1e28ab9afdfbf52dd37925ce48ca28
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51650604449" --jq .head_sha)" = "$(git rev-parse HEAD)"
+          swift --version
+      - uses: actions/download-artifact@v4
         with:
-          channel: stable
-          flutter-version: '3.38.3'
-      - run: flutter pub get --enforce-lockfile
-      - name: Generate original and incremental EPUB samples
-        run: |
-          dart run tool/export_download_sample.dart build/epub-samples
-          flutter test --no-pub test/rc17_incremental_epub_test.dart --dart-define=RC18_SAMPLE_DIR=build/epub-samples
-          flutter test --no-pub test/unified_tasks_test.dart --dart-define=MAOFAN_SAMPLE_DIR=build/epub-samples
+          run-id: 51650604449
+          github-token: ${{ github.token }}
+          name: epub-first-original-samples
+          path: build/epub-samples
       - uses: actions/checkout@v4
         with:
           repository: Darkspace-As/bookcraft
           ref: 08cf7f2d7a0120b838021cd82b428fcf63b557c2
           path: build/bookcraft-check
           persist-credentials: false
-      - name: Import, edit, reopen and prepare EPUB in BookCraft
+      - name: Import, commit edits, reload and export the EPUBCheck files
         run: |
+          set -euo pipefail
+          sha256sum build/epub-samples/*.epub
           cp tool/BookCraftImportTests.swift build/bookcraft-check/Tests/BookCoreTests/
           export MAOFAN_SAMPLES="$PWD/build/epub-samples"
           swift test --package-path build/bookcraft-check --filter MaoFanImportTests
-      - name: Build simulator entry point
-        if: always() && !cancelled()
-        run: flutter build ios --simulator --debug -t tool/simulator_smoke.dart
-      - name: iPhone and iPad screenshots with native bridge
-        if: always() && !cancelled()
-        run: python3 tool/run_simulator_smoke.py
-      - uses: actions/upload-artifact@v4
-        if: always() && !cancelled()
-        with:
-          name: maofan-simulator-${{ github.run_id }}
-          path: build/simulator-evidence/
-          if-no-files-found: warn
-          retention-days: 14
