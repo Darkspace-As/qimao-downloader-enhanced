@@ -1,7 +1,7 @@
-name: BookCraft and iOS simulator checks
+name: Pinned BookCraft and iOS simulator checks (Intel)
 on:
   push:
-    branches: ['dev/maofan-v3-codex-unified']
+    branches: ['dev/maofan-v3-codex-unified-simulator']
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,11 +10,18 @@ concurrency:
   cancel-in-progress: true
 jobs:
   reader:
-    if: github.ref == 'refs/heads/dev/maofan-v3-codex-unified' || github.ref == 'refs/heads/dev/maofan-v3'
-    runs-on: macos-15
+    if: github.ref == 'refs/heads/dev/maofan-v3-codex-unified-simulator'
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: dfdf015081df163cfe36a7874a835b15ff622b3a
+          persist-credentials: false
+      - name: Verify the exact device candidate source
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = dfdf015081df163cfe36a7874a835b15ff622b3a
       - name: Select Xcode 26
         run: |
           set -euo pipefail
