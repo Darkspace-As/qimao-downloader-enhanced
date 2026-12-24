@@ -256,9 +256,16 @@ class FanqieNovelBundle {
     return (supplied == null ? bundle.withReviewFile(input) : bundle,baseline);
   }
 
+  FanqieNovelBundle _withImages(ReviewPhotos images) =>
+      FanqieNovelBundle._(book,chapters,reviews,reviewImages:images,bookReviewsComplete:bookReviewsComplete,
+        websiteVisible:websiteVisible,reviewMetrics:reviewMetrics,sourceWarnings:sourceWarnings);
+
   EpubRender renderEpub(DownloadEpubOptions defaults, int first, int last,
-      {EpubReviewRecovery? baseline}) => (writer) =>
-          exportEpub(defaults, first, last, baseline: baseline, writer: writer);
+      {EpubReviewRecovery? baseline}) {
+    final input = _withImages(const {});
+    return EpubRender(reviewImages, (writer,images) =>
+        input._withImages(images).exportEpub(defaults, first, last, baseline: baseline, writer: writer));
+  }
 
   DownloadEpubResult exportEpub(DownloadEpubOptions defaults, int first, int last,
       {EpubReviewRecovery? baseline, EpubWriter writer = memoryEpub}) {

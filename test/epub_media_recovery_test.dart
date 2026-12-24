@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:swiftcat_downloader/enhanced/download/staged_photos.dart';
+import 'package:swiftcat_downloader/enhanced/download/fanqie_novel_bundle.dart';
 import 'dart:isolate';
 import 'package:swiftcat_downloader/enhanced/download/publication_cleanup.dart';
 import 'dart:typed_data';
@@ -109,7 +111,7 @@ List<int> change(List<int> bytes, String path, String before, String after) {
   return ZipEncoder().encode(result);
 }
 
-DownloadEpubResult _background(EpubWriter writer) {
+DownloadEpubResult _background(EpubWriter writer, ReviewPhotos photos) {
   if (Isolate.current.debugName != 'maofan-epub-render') {
     throw StateError('render ran on the caller');
   }
@@ -124,12 +126,122 @@ DownloadEpubResult _background(EpubWriter writer) {
   );
 }
 
-DownloadEpubResult _interrupted(EpubWriter writer) {
-  _background(writer);
+DownloadEpubResult _interrupted(EpubWriter writer, ReviewPhotos photos) {
+  _background(writer, photos);
   throw StateError('interrupted after ZIP');
 }
 
 void main() {
+  test(
+    'new photos stage once, verify every slice and never overwrite an existing file',
+    () async {
+      final root = await Directory.systemTemp.createTemp('photo-stage-');
+      addTearDown(() => root.delete(recursive: true));
+      final file = File('${root.path}/incoming.tmp');
+      final first = picture(101), second = picture(102);
+      final note = row('qimao-response', 'one');
+      final job = downloadRender(
+        book,
+        text,
+        options: const DownloadEpubOptions(paragraphReviews: false),
+        reviews: DownloadReviewData(
+          bookComplete: true,
+          reviews: [note],
+          images: {
+            note: [first, second, first],
+          },
+        ),
+      );
+      var created = 0;
+      final prepared = await stagePhotos(job, file, () => created++);
+      expect(created, 1);
+      expect(await file.length(), first.byteLength + second.byteLength);
+      final group = prepared.images[note]!;
+      expect(group[0].storage, isA<FilePhoto>());
+      expect(group.first, same(group.last));
+      final memory = prepared(memoryEpub);
+      final recovered = EpubReviewRecovery.read(memory.bytes, book);
+      expect(
+        recovered.media.reviews.values.single.map(
+          (e) => sha256.convert(e.bytes).toString(),
+        ),
+        [first, second, first].map((e) => sha256.convert(e.bytes).toString()),
+      );
+      await expectLater(
+        stagePhotos(job, file, () => created++),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(created, 1);
+      final bytes = await file.readAsBytes();
+      bytes.last ^= 1;
+      await file.writeAsBytes(bytes);
+      expect(group.first.bytes, first.bytes);
+      expect(() => prepared(memoryEpub), throwsA(isA<EpubPhotoChanged>()));
+    },
+  );
+
+  test(
+    'Fanqie background export rebinds new photos and drops the temporary input before commit',
+    () async {
+      final root = await Directory.systemTemp.createTemp('fanqie-stage-');
+      addTearDown(() => root.delete(recursive: true));
+      final photo = picture(16);
+      FanqieNovelBundle input(int grade) => FanqieNovelBundle.parse(
+        jsonEncode({
+          'version': 1,
+          'source': 'fanqie',
+          'bookId': '123',
+          'title': '离线',
+          'author': '测试',
+          'chapters': [
+            {'id': '1', 'title': '第一章', 'content': '原创正文'},
+          ],
+          'reviews': [
+            {
+              'type': 'book',
+              'id': 'story',
+              'bookId': '123',
+              'source': 'fanqie',
+              'body': '文字书评',
+            },
+            {
+              'type': 'book',
+              'id': 'vote',
+              'bookId': '123',
+              'source': 'fanqie',
+              'rating': grade,
+            },
+          ],
+          'reviewImages': [
+            {
+              'reviewId': 'story',
+              'images': [base64Encode(photo.bytes)],
+            },
+          ],
+        }),
+      );
+      expect(() => input(4), throwsFormatException);
+      final bundle = input(3);
+      final stage = StagedPublication(root, fanqie: true);
+      try {
+        final output = await stage.render(
+          bundle.renderEpub(const DownloadEpubOptions(), 1, 1),
+        );
+        expect(output.bookRatingOnlyCount, 1);
+        expect(output.bookReviewCount, 2);
+        expect(output.bookImageCount, 1);
+        expect(
+          await root.list(recursive: true).any((f) => f.path.endsWith('.tmp')),
+          isFalse,
+        );
+        final old = EpubReviewRecovery.read(output.bytes, bundle.book);
+        expect(old.media.reviews.values.single.single.bytes, photo.bytes);
+      } finally {
+        await stage.dispose();
+      }
+    },
+  );
+
   test(
     'background rendering isolates progress listeners, rejects concurrent writes and cleans up an interrupted ZIP',
     () async {
@@ -140,7 +252,7 @@ void main() {
       final messages = <String>[];
       final stage = StagedPublication(root);
       final result = stage.render(
-        _background,
+        const EpubRender({}, _background),
         onStatus: (status) {
           // A ReceivePort cannot be sent to a worker.
           port.sendPort.send(status);
@@ -148,7 +260,10 @@ void main() {
         },
       );
       expect(() => stage.writeBytes(Uint8List(1)), throwsStateError);
-      await expectLater(stage.render(_background), throwsStateError);
+      await expectLater(
+        stage.render(const EpubRender({}, _background)),
+        throwsStateError,
+      );
       final rendered = await result;
       expect(messages, contains('正在写入 EPUB，已压缩 1 章'));
       expect(messages.last, contains('核验'));
@@ -159,7 +274,11 @@ void main() {
       for (final isFanqie in [true, false]) {
         final failed = StagedPublication(root, fanqie: isFanqie);
         await expectLater(
-          failed.render(_interrupted),
+          failed.render(
+            EpubRender({
+              row('fanqie', 'retry'): [picture(9)],
+            }, _interrupted),
+          ),
           throwsA(
             isA<StateError>().having(
               (e) => e.message,
@@ -188,6 +307,7 @@ void main() {
       addTearDown(() => root.delete(recursive: true));
       final tmp = await root.createTemp('.epub-write-');
       await File('${tmp.path}/book.epub').writeAsString('pending');
+      await File('${tmp.path}/review-photos.tmp').writeAsString('aborted');
       final mixed = await root.createTemp('.epub-write-');
       final user = await File('${mixed.path}/book.epub').writeAsString('user');
       await File('${mixed.path}/keep').writeAsString('');

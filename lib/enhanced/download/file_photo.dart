@@ -60,6 +60,20 @@ class FilePhoto implements EpubImageRef {
     );
   }
 
+  factory FilePhoto.slice(
+    String path,
+    int size,
+    int offset,
+    int length,
+    bool png,
+    String digest,
+  ) {
+    if (offset < 0 || length <= 0 || offset + length > size) {
+      throw ArgumentError('图片范围无效');
+    }
+    return FilePhoto._(path, size, offset, length, png, digest);
+  }
+
   factory FilePhoto.workspace(
     String path,
     int length,

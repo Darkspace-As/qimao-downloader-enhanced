@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'file_digest.dart';
 import 'publication_cleanup.dart';
 import 'file_photo.dart';
+import 'staged_photos.dart';
 import 'package:path/path.dart' as p;
 import '../epub_zip.dart';
 import 'review_diagnostics.dart';
@@ -59,7 +60,7 @@ class StagedPublication {
   final Directory parent;
   final bool fanqie, txt;
   Directory? _temp;
-  File? _pending;
+  File? _pending, _photos;
   FileEpub? _output;
   String? _digest;
   bool get saved => _saved;
@@ -98,7 +99,10 @@ class StagedPublication {
         ReviewDiagnostics.record('epub.cleanupFailed', {});
       }
       final path = _reserve().path;
-      final (output, digest) = await _worker(this, job, events?.sendPort);
+      final photos = File(p.join(_temp!.path, 'review-photos.tmp'));
+      if (job.images.isNotEmpty) onStatus?.call('正在整理本轮评论配图');
+      final prepared = await stagePhotos(job, photos, () => _photos = photos);
+      final (output, digest) = await _worker(this, prepared, events?.sendPort);
       final data = output.data;
       if (data is! FileEpub || data._file.path != path) {
         throw StateError('后台生成的 EPUB 文件不匹配');
@@ -106,8 +110,11 @@ class StagedPublication {
       _output = data;
       _digest = digest;
       return output;
+    } on FileSystemException {
+      throw const EpubWriteFailure();
     } finally {
       events?.close();
+      await _removePhotos();
       _rendering = false;
     }
   }
@@ -200,8 +207,25 @@ class StagedPublication {
     return digest;
   }
 
+  Future<void> _removePhotos() async {
+    final file = _photos;
+    if (file == null) return;
+    try {
+      if (await FileSystemEntity.type(file.parent.path, followLinks: false) ==
+              FileSystemEntityType.directory &&
+          await FileSystemEntity.type(file.path, followLinks: false) ==
+              FileSystemEntityType.file) {
+        await file.delete();
+      }
+      _photos = null;
+    } on FileSystemException {
+      ReviewDiagnostics.record('epub.cleanupFailed', {});
+    }
+  }
+
   Future<void> dispose() async {
     if (_rendering) throw StateError('EPUB 仍在生成');
+    await _removePhotos();
     final pending = _pending;
     final temp = _temp;
     if (temp == null) return;

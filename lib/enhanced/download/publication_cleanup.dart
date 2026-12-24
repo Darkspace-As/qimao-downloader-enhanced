@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 /// unknown contents. A crash can leave a pending file in Documents.
 Future<int> purgeFanqieExportStaging(Directory parent, {DateTime? now}) =>
     _purge(parent, RegExp(r'^\.fanqie-export-[A-Za-z0-9_-]+$'), const {
+      'review-photos.tmp',
       'output.epub',
       'output.txt',
     }, now);
@@ -12,7 +13,7 @@ Future<int> purgeFanqieExportStaging(Directory parent, {DateTime? now}) =>
 Future<int> purgeEpubStaging(Directory parent, {DateTime? now}) => _purge(
   parent,
   RegExp(r'^\.epub-write-[A-Za-z0-9_-]+$'),
-  const {'book.epub'},
+  const {'book.epub','review-photos.tmp'},
   now,
 );
 

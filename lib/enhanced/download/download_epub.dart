@@ -177,6 +177,9 @@ class DownloadReviewData {
     this.paragraphSourceCounts = const {},
     this.paragraphComplete = false, this.images = const {}, this.evaluationFields = const {}, this.sourceWarnings = const [],
   });
+  DownloadReviewData withImages(ReviewPhotos photos) => DownloadReviewData(
+    reviews:reviews,images:photos,bookComplete:bookComplete,paragraphComplete:paragraphComplete,
+    paragraphSourceCounts:paragraphSourceCounts,evaluationFields:evaluationFields,sourceWarnings:sourceWarnings);
   final List<Review> reviews;
   /// Verified source count by chapter, original anchor index and text hash.
   final Map<(String, int, String), int> paragraphSourceCounts;
@@ -249,7 +252,15 @@ List<String?> downloadVolumeLabels(Book book, Map<String, String> chapters, Down
 
 /// A render closure contains only the publication inputs. Never capture a
 /// source, progress listener, widget or database in an isolate request.
-typedef EpubRender = DownloadEpubResult Function(EpubWriter writer);
+typedef ReviewPhotos = Map<Review,List<EpubIllustration>>;
+
+class EpubRender {
+  const EpubRender(this.images, this._build);
+  final ReviewPhotos images;
+  final DownloadEpubResult Function(EpubWriter,ReviewPhotos) _build;
+  DownloadEpubResult call(EpubWriter writer) => _build(writer,images);
+  EpubRender withImages(ReviewPhotos photos) => EpubRender(photos,_build);
+}
 
 EpubRender downloadRender(Book book, Map<String, String> chapters, {
   required DownloadEpubOptions options, DownloadReviewData reviews = const DownloadReviewData(),
@@ -258,10 +269,13 @@ EpubRender downloadRender(Book book, Map<String, String> chapters, {
   List<Review> preservedReviews = const [],
   PreservedEpubMedia preservedMedia = PreservedEpubMedia.empty,
   bool verifyRecovery = false,
-}) => (writer) => buildDownloadEpub(book, chapters, options: options, reviews: reviews,
-  cover: cover, modified: modified, chapterImages: chapterImages,
-  preservedReviews: preservedReviews, preservedMedia: preservedMedia,
-  writer: writer, verifyRecovery: verifyRecovery);
+}) {
+  final rows = reviews.withImages(const {});
+  return EpubRender(reviews.images, (writer, images) => buildDownloadEpub(book, chapters,
+    options: options, reviews: rows.withImages(images), cover: cover, modified: modified,
+    chapterImages: chapterImages, preservedReviews: preservedReviews, preservedMedia: preservedMedia,
+    writer: writer, verifyRecovery: verifyRecovery));
+}
 
 /// Pure bridge from acquired, authorized chapter text to the same EPUB3 engine
 /// used for local export. Missing or blank chapters must never count as success.
