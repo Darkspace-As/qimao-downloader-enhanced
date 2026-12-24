@@ -12,6 +12,14 @@ export '../epub3_exporter.dart';
 /// groupedFootnotes 将可靠定位的段评分组为章末可见脚注。
 enum ReviewEpubMode { disabled, appendix, linked, groupedFootnotes }
 
+class _StoredPhoto extends ArchiveFile {
+  _StoredPhoto(String path, this.ref) : super(path, ref.length, const []);
+  final EpubImageRef ref;
+
+  @override
+  Uint8List get content => ref.read();
+}
+
 class ReviewEpubResult {
   final EpubData data;
   Uint8List get bytes => data.bytes;
@@ -83,9 +91,10 @@ class ReviewEpubExporter {
       }
       final assets = <String, ArchiveFile>{};
       var imageBytes = 0;
-      void addAsset(String name, String media, List<int> bytes) {
+      void addAsset(String name, String media, List<int> bytes, {EpubImageRef? ref}) {
         if (assets.containsKey(name)) return;
-        assets[name] = ArchiveFile.bytes('EPUB/images/$name', bytes);
+        assets[name] = ref == null ? ArchiveFile.bytes('EPUB/images/$name', bytes) :
+            _StoredPhoto('EPUB/images/$name', ref);
         _first(read('EPUB/package.opf'), 'manifest').children.add(_el('item', {
           'id': 'review-asset-${assets.length}', 'href': 'images/$name', 'media-type': media,
         }));
@@ -102,16 +111,17 @@ class ReviewEpubExporter {
         (batches[chapter] ??= []).add(number);
         var imageNumber = 0;
         for (final image in reviewImages[review] ?? const <EpubIllustration>[]) {
-          final bytes = image.bytes;
-          final extension = _imageExtension(bytes);
-          if (extension == null || bytes.length > 5 * 1024 * 1024 ||
-              imageBytes + bytes.length > 50 * 1024 * 1024 || imageNumber >= 20) {
+          final ref = image.storage;
+          final bytes = ref == null ? image.bytes : const <int>[];
+          final extension = ref == null ? _imageExtension(bytes) : ref.png ? 'png' : 'jpg';
+          if (extension == null || image.byteLength > 5 * 1024 * 1024 ||
+              imageBytes + image.byteLength > 50 * 1024 * 1024 || imageNumber >= 20) {
             warnings.add('评论[$number]图片无效或超出大小限制，已跳过。');
             continue;
           }
-          imageBytes += bytes.length;
+          imageBytes += image.byteLength;
           final name = 'review-$number-${++imageNumber}.$extension';
-          addAsset(name, extension == 'png' ? 'image/png' : 'image/jpeg', bytes);
+          addAsset(name, extension == 'png' ? 'image/png' : 'image/jpeg', bytes, ref: ref);
           (photos[number] ??= []).add((name, image.alt.isEmpty ? '评论图片' : image.alt));
         }
       }
@@ -384,6 +394,8 @@ class ReviewEpubExporter {
         return file;
       }));
       return ReviewEpubResult.output(data, warnings);
+    } on EpubPhotoChanged {
+      rethrow;
     } on EpubWriteFailure {
       rethrow;
     } catch (_) {

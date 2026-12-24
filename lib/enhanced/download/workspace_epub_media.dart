@@ -1,5 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'file_photo.dart';
+import 'book_review_images.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
@@ -13,23 +16,25 @@ class WorkspaceEpubMedia {
   static final _hash = RegExp(r'^[a-f0-9]{64}$');
   static String _digest(List<int> bytes) => sha256.convert(bytes).toString();
 
-  static Future<String> save(Directory task, PreservedEpubMedia media) async {
+  static Future<String> save(Directory task, PreservedEpubMedia media) =>
+      Isolate.run(() => _save(task, media), debugName: 'maofan-save-photos');
+
+  static Future<String> _save(Directory task, PreservedEpubMedia media) async {
     final root = Directory(p.join(task.path, 'original-media'));
     await root.create();
     final written = <String>{};
     final records = <Map<String, Object?>>[];
     Future<void> add(String scope, String key, EpubIllustration image) async {
-      final digest = _digest(image.bytes);
+      final bytes = image.bytes;
+      final digest = _digest(bytes);
       if (written.add(digest)) {
-        await File(
-          p.join(root.path, digest),
-        ).writeAsBytes(image.bytes, flush: true);
+        await File(p.join(root.path, digest)).writeAsBytes(bytes, flush: true);
       }
       records.add({
         'scope': scope,
         'key': key,
         'sha': digest,
-        'bytes': image.bytes.length,
+        'bytes': bytes.length,
         'alt': image.alt,
         'width': image.width,
         'height': image.height,
@@ -55,7 +60,10 @@ class WorkspaceEpubMedia {
     return _digest(bytes);
   }
 
-  static Future<PreservedEpubMedia> load(
+  static Future<PreservedEpubMedia> load(Directory task, Object? expected) =>
+      Isolate.run(() => _load(task, expected), debugName: 'maofan-read-photos');
+
+  static Future<PreservedEpubMedia> _load(
     Directory task,
     Object? expected,
   ) async {
@@ -111,19 +119,37 @@ class WorkspaceEpubMedia {
       }
       final label = record['alt'] as String;
       final width = record['width'] as int?, height = record['height'] as int?;
-      final pixels = cache[digest] ??= EpubIllustration(
-        bytes: await checked(
+      var pixels = cache[digest];
+      if (pixels == null) {
+        final bytes = await checked(
           digest,
           digest,
           PreservedEpubMedia.maxAssetBytes,
           size: size,
-        ),
-        alt: label,
-        width: width,
-        height: height,
-      );
+        );
+        if (!BookReviewImages.supportedBytes(bytes)) throw StateError('原图格式无效');
+        pixels = cache[digest] =
+            size >= FilePhoto.threshold && record['scope'] == 'review'
+            ? EpubIllustration.stored(
+                FilePhoto.workspace(
+                  p.join(root.path, digest),
+                  size,
+                  bytes.first == 137,
+                  digest,
+                ),
+                alt: label,
+                width: width,
+                height: height,
+              )
+            : EpubIllustration(
+                bytes: bytes,
+                alt: label,
+                width: width,
+                height: height,
+              );
+      }
       final image = pixels.withMetadata(label, width, height);
-      if (image.bytes.length != size) throw StateError('图片长度不一致');
+      if (image.byteLength != size) throw StateError('图片长度不一致');
       switch (record['scope']) {
         case 'cover' when key.isEmpty && cover == null:
           cover = image;

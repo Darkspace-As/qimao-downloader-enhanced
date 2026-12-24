@@ -27,19 +27,24 @@ Uint8List? _imageCopy(List<int>? bytes) {
 /// Local encoded PNG/JPEG bytes, never URLs, paths or base64 strings.
 /// Dimensions are optional positive pixel dimensions supplied as a pair.
 class EpubIllustration {
-  final List<int> bytes;
+  final List<int>? _bytes;
+  final EpubImageRef? storage;
+  List<int> get bytes => _bytes ?? storage!.read();
+  int get byteLength => _bytes?.length ?? storage!.length;
   final String alt;
   final int? width, height;
   EpubIllustration({required List<int> bytes, this.alt = '',
-    this.width, this.height}) : bytes = _imageCopy(bytes) ?? const [];
+    this.width, this.height}) : _bytes = _imageCopy(bytes) ?? const [], storage = null;
 
-  EpubIllustration._shared(this.bytes, this.alt, this.width, this.height);
+  EpubIllustration.stored(EpubImageRef ref, {this.alt = '', this.width, this.height})
+      : _bytes = null, storage = ref;
+  EpubIllustration._shared(this._bytes, this.storage, this.alt, this.width, this.height);
 
   /// Repeated references can share immutable pixels but have different labels.
   EpubIllustration withMetadata(String label, int? w, int? h) =>
       alt == label && width == w && height == h
           ? this
-          : EpubIllustration._shared(bytes, label, w, h);
+          : EpubIllustration._shared(_bytes, storage, label, w, h);
 }
 
 

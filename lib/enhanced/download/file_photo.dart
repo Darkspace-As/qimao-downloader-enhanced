@@ -1,0 +1,98 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
+import '../epub_zip.dart';
+
+/// Only plain STORE entries from the app's own canonical image paths are
+/// eligible. Older compressed entries retain the in-memory recovery path.
+class FilePhoto implements EpubImageRef {
+  FilePhoto._(
+    this.path,
+    this._size,
+    this.offset,
+    this.length,
+    this.png,
+    this.digest,
+  );
+  final String path;
+  final int _size, offset;
+  @override
+  final int length;
+  @override
+  final bool png;
+  @override
+  final String digest;
+  static const threshold = 16 * 1024;
+
+  static FilePhoto? fromZip(
+    String path,
+    int size,
+    ArchiveFile file,
+    Uint8List bytes,
+  ) {
+    final raw = file.rawContent;
+    if (bytes.length < threshold ||
+        raw is! ZipFile ||
+        raw.header == null ||
+        raw.compressionMethod != CompressionType.none ||
+        raw.flags & 1 != 0 ||
+        raw.compressedSize != bytes.length ||
+        file.size != bytes.length ||
+        !RegExp(
+          r'^EPUB/images/(?:review-\d+-\d+|rc18-[0-9a-f]{64})\.(png|jpg)$',
+        ).hasMatch(file.name)) {
+      return null;
+    }
+    final offset =
+        raw.header!.localHeaderOffset +
+        30 +
+        file.name.length +
+        (raw.extraField?.length ?? 0);
+    if (offset < 30 || offset + bytes.length > size) return null;
+    return FilePhoto._(
+      path,
+      size,
+      offset,
+      bytes.length,
+      bytes.first == 137,
+      sha256.convert(bytes).toString(),
+    );
+  }
+
+  factory FilePhoto.workspace(
+    String path,
+    int length,
+    bool png,
+    String digest,
+  ) => FilePhoto._(path, length, 0, length, png, digest);
+
+  @override
+  Uint8List read() {
+    try {
+      return _checked();
+    } on FileSystemException {
+      throw EpubPhotoChanged();
+    }
+  }
+
+  Uint8List _checked() {
+    if (FileSystemEntity.typeSync(path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      throw EpubPhotoChanged();
+    }
+    final handle = File(path).openSync();
+    try {
+      if (handle.lengthSync() != _size) throw EpubPhotoChanged();
+      handle.setPositionSync(offset);
+      final bytes = handle.readSync(length);
+      if (bytes.length != length ||
+          sha256.convert(bytes).toString() != digest) {
+        throw EpubPhotoChanged();
+      }
+      return bytes.asUnmodifiableView();
+    } finally {
+      handle.closeSync();
+    }
+  }
+}

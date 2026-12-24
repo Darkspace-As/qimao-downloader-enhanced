@@ -1,5 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import '../tool/benchmark_illustrated_supplement.dart' show picture;
+import 'package:swiftcat_downloader/enhanced/download/file_photo.dart';
+import 'package:swiftcat_downloader/enhanced/download/file_digest.dart';
+import 'package:swiftcat_downloader/enhanced/download/workspace_epub_media.dart';
 import 'package:swiftcat_downloader/enhanced/download/staged_epub.dart';
 import 'package:swiftcat_downloader/enhanced/epub_zip.dart';
 import 'package:crypto/crypto.dart';
@@ -103,6 +108,91 @@ List<int> change(List<int> bytes, String path, String before, String after) {
 }
 
 void main() {
+  test(
+    'bounded file hash handles empty, partial and repeated buffers',
+    () async {
+      final root = await Directory.systemTemp.createTemp('hash-check-');
+      addTearDown(() => root.delete(recursive: true));
+      final file = File('${root.path}/hash');
+      for (final size in [0, 1, 65535, 65536, 65537, 327817]) {
+        final bytes = Uint8List.fromList(
+          List.generate(size, (i) => (i * 37 + i ~/ 65536) % 251),
+        );
+        await file.writeAsBytes(bytes);
+        expect(await fileDigest(file.path), sha256.convert(bytes).toString());
+      }
+    },
+  );
+  for (final source in ['qimao-response', 'fanqie']) {
+    test(
+      '$source lazy ZIP and workspace photos reject equal-length substitution',
+      () async {
+        final root = await Directory.systemTemp.createTemp('lazy-photos-');
+        addTearDown(() => root.delete(recursive: true));
+        final story = row(source, 'one'),
+            note = row(source, 'two', chapter: 'one');
+        final images = [picture(1), picture(2), picture(3)];
+        final result = buildDownloadEpub(
+          book,
+          text,
+          options: const DownloadEpubOptions(),
+          reviews: DownloadReviewData(
+            reviews: [story, note],
+            images: {
+              story: images.take(2).toList(),
+              note: [images.last],
+            },
+            paragraphComplete: true,
+            bookComplete: true,
+          ),
+        );
+        final file = await File(
+          '${root.path}/source.epub',
+        ).writeAsBytes(result.bytes);
+        final old = await FileEpub.verified(
+          file,
+          await fileDigest(file.path),
+          (data) => EpubReviewRecovery.readData(data, book),
+        );
+        final assets = old.media.reviews.values
+            .expand((group) => group)
+            .toList();
+        expect(assets, hasLength(3));
+        expect(assets.every((image) => image.storage is FilePhoto), isTrue);
+        final ref = assets.first.storage! as FilePhoto;
+        expect(sha256.convert(assets.first.bytes).toString(), ref.digest);
+        final manifest = await WorkspaceEpubMedia.save(root, old.media);
+        final reloaded = await WorkspaceEpubMedia.load(root, manifest);
+        final stored = reloaded.reviews.values.first.first;
+        expect(stored.storage, isA<FilePhoto>());
+        final damaged = Uint8List.fromList(result.bytes);
+        damaged[ref.offset + 20] ^= 1;
+        await file.writeAsBytes(damaged);
+        expect(() => assets.first.bytes, throwsStateError);
+        expect(
+          () => buildDownloadEpub(
+            book,
+            text,
+            options: const DownloadEpubOptions(allowWithoutReviews: true),
+            preservedReviews: old.rows,
+            preservedMedia: old.media,
+          ),
+          throwsStateError,
+        );
+        expect(stored.bytes, isNotEmpty);
+        final blob = File((stored.storage! as FilePhoto).path);
+        final changed = await blob.readAsBytes();
+        changed.last ^= 1;
+        await blob.writeAsBytes(changed);
+        expect(() => stored.bytes, throwsStateError);
+        await expectLater(
+          WorkspaceEpubMedia.load(root, manifest),
+          throwsStateError,
+        );
+      },
+    );
+  }
+
   for (final source in ['qimao-response', 'fanqie']) {
     test(
       '$source streams three rounds with pictures, footnotes and a rating',

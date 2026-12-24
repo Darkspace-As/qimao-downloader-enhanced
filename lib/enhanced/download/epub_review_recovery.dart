@@ -48,10 +48,10 @@ class EpubReviewRecovery {
     Map<String, List<EpubIllustration>> expectedPhotos = const {},
   }) {
     if (data.length > maxFileBytes) throw StateError('原 EPUB 超过补评读取上限');
-    return data.inspect((archive) => _recover(archive, book, onChapter, reuse, expectedPhotos));
+    return data.inspect((archive) => _recover(data, archive, book, onChapter, reuse, expectedPhotos));
   }
 
-  static EpubReviewRecovery _recover(Archive archive, Book book,
+  static EpubReviewRecovery _recover(EpubData data, Archive archive, Book book,
       void Function(String, String)? onChapter, PreservedEpubMedia reuse, Map<String,List<EpubIllustration>> expectedPhotos) {
     var expandedBytes = 0;
     final files = <String, ArchiveFile>{};
@@ -63,7 +63,7 @@ class EpubReviewRecovery {
       if (file.name.endsWith('.xhtml') && file.size > maxMetadataBytes) throw StateError('评论章节过大');
       files[file.name] = file;
     }
-    final images = EpubMediaReader(files, reuse: reuse, expectedPhotos: expectedPhotos);
+    final images = EpubMediaReader(files, data: data, reuse: reuse, expectedPhotos: expectedPhotos);
     var manifest = <String,String>{};
     final hasBodyIllustrations = archive.files.any((f) => f.name.startsWith('EPUB/images/illustration-'));
     final rows = <Review>[];

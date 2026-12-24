@@ -1,7 +1,7 @@
 // SSLA v1.0 or later; non-commercial.
 import 'dart:convert';
 import 'dart:io';
-import 'package:crypto/crypto.dart';
+import 'file_digest.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -149,7 +149,7 @@ class DownloadHistory {
     if (record['outputCommitVersion'] != null && !_hasValidCommit(record)) return null;
     if (digest != null) {
       if (digest is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(digest)) return null;
-      if ((await sha256.bind(file.openRead()).first).toString() != digest) return null;
+      if (await fileDigest(file.path) != digest) return null;
       // Detect changes during the streamed read too.
       final latest = await _read(id, supportDirectory);
       if (jsonEncode(latest) != jsonEncode(record) || await _output(latest) == null) return null;
@@ -200,7 +200,7 @@ class DownloadHistory {
     if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.file) return false;
     final file = File(path);
     final before = await file.stat();
-    if (before.size != size || (await sha256.bind(file.openRead()).first).toString() != digest) return false;
+    if (before.size != size || await fileDigest(file.path) != digest) return false;
     if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.file) return false;
     final after = await file.stat();
     if (after.size != size || after.modified != before.modified) return false;

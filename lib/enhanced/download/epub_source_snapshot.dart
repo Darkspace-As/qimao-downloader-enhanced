@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
+import 'file_digest.dart';
 import 'package:path/path.dart' as p;
 import '../../models/book.dart';
 import 'download_epub.dart';
@@ -221,7 +222,7 @@ class EpubSourceSnapshot {
         await source.length()>2*1024*1024*1024) {
       throw StateError('原 EPUB 不可用或超出 2 GiB 安全限制');
     }
-    final digest=(await sha256.bind(source.openRead()).first).toString();
+    final digest=await fileDigest(source.path);
     return openDigest(digest, sourcePath: epubPath);
   }
   /// Internal task snapshot identity, separate from exported EPUB identity.
@@ -252,7 +253,7 @@ class EpubSourceSnapshot {
   static Future<void> discardForFile(String epubPath) async {
     final source=File(epubPath);
     if(await FileSystemEntity.type(epubPath,followLinks:false)!=FileSystemEntityType.file) throw StateError('原文件不可用');
-    final digest=(await sha256.bind(source.openRead()).first).toString();
+    final digest=await fileDigest(source.path);
     final root=await _root();
     if(root==null)return;
     final parts=Directory(p.join(root.path,'$digest.parts'));

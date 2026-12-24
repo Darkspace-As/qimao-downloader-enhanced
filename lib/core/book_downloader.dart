@@ -9,7 +9,7 @@ import '../enhanced/download/review_diagnostics.dart';
 import 'package:archive/archive_io.dart';
 import '../enhanced/download/staged_epub.dart';
 import 'package:dio/dio.dart';
-import 'package:crypto/crypto.dart';
+import '../enhanced/download/file_digest.dart';
 import 'package:path/path.dart' as p;
 
 
@@ -402,7 +402,7 @@ class BookDownloader {
     final existing=File(path);
     if(await FileSystemEntity.type(path,followLinks:false)!=FileSystemEntityType.notFound){
       if(workspace.outputDigest==null||await FileSystemEntity.type(path,followLinks:false)!=FileSystemEntityType.file||
-        (await sha256.bind(existing.openRead()).first).toString()!=workspace.outputDigest){throw StateError('目标文件已存在且无法确认归属，未覆盖');}
+        await fileDigest(existing.path)!=workspace.outputDigest){throw StateError('目标文件已存在且无法确认归属，未覆盖');}
       onMetrics?.call(workspace.outputMetrics);
       warnings?.call(workspace.outputWarnings);
       return;
@@ -469,7 +469,7 @@ class BookDownloader {
     final workspace=await ContinuousReviewWorkspace.open(id);
     final snapshot=await workspace.reader();
     if(workspace.outputDigest==null||await FileSystemEntity.type(path,followLinks:false)!=FileSystemEntityType.file||
-      (await sha256.bind(File(path).openRead()).first).toString()!=workspace.outputDigest){
+      await fileDigest(path)!=workspace.outputDigest){
       throw StateError('最终 EPUB 尚未保存或已变化，保留任务资料');
     }
     if(workspace.outputWarnings.isEmpty){

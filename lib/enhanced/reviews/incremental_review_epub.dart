@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
+import '../download/file_digest.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:xml/xml.dart';
 import '../download/epub_review_recovery.dart';
@@ -47,7 +48,7 @@ class IncrementalReviewEpub {
     XmlElement(XmlName.fromString(name),[for(final e in attrs.entries)XmlAttribute(XmlName.fromString(e.key),e.value)],nodes);
   static bool _css(XmlElement e,String value)=>(e.getAttribute('class')??'').split(' ').contains(value);
   static XmlElement _first(XmlNode node,String name)=>node.descendants.whereType<XmlElement>().firstWhere((e)=>e.name.local==name);
-  static Future<String> _digest(File f) async=>(await sha256.bind(f.openRead()).first).toString();
+  static Future<String> _digest(File f)=>fileDigest(f.path);
   static bool _validXml(String s)=>s.runes.every((c)=>c==9||c==10||c==13||
     (c>=32&&c<=0xd7ff)||(c>=0xe000&&c<=0xfffd)||(c>=0x10000&&c<=0x10ffff));
   static String imageIdentity(Review r)=>_identity(r);

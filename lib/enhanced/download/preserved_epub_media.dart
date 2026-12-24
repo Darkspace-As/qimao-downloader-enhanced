@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:xml/xml.dart';
 
 import '../epub3_exporter.dart';
+import '../epub_zip.dart';
 import '../reviews/review.dart';
 import 'book_review_images.dart';
 
@@ -33,12 +34,12 @@ class PreservedEpubMedia {
   ) {
     var bytes = 0, count = 0;
     void check(EpubIllustration image, {bool review = false}) {
-      bytes += image.bytes.length;
+      bytes += image.byteLength;
       if (++count > maxReferences ||
           bytes > maxBytes ||
-          image.bytes.length >
+          image.byteLength >
               (review ? BookReviewImages.maxImageBytes : maxAssetBytes) ||
-          !BookReviewImages.supportedBytes(image.bytes) ||
+          (image.storage == null && !BookReviewImages.supportedBytes(image.bytes)) ||
           (image.width == null) != (image.height == null) ||
           (image.width ?? 1) <= 0 ||
           (image.height ?? 1) <= 0 ||
@@ -112,8 +113,9 @@ class PreservedEpubMedia {
         a.alt == b.alt &&
             a.width == b.width &&
             a.height == b.height &&
-            a.bytes.length == b.bytes.length &&
-            sha256.convert(a.bytes) == sha256.convert(b.bytes);
+            a.byteLength == b.byteLength &&
+            (a.storage?.digest ?? sha256.convert(a.bytes).toString()) ==
+                (b.storage?.digest ?? sha256.convert(b.bytes).toString());
     void verify(
       Map<String, List<EpubIllustration>> expected,
       Map<String, List<EpubIllustration>> actual,
@@ -141,9 +143,10 @@ class PreservedEpubMedia {
 /// Accept only paths emitted by the ordinary and incremental exporters.
 /// Do not follow file URLs or guess ownership from a filename alone.
 class EpubMediaReader {
-  EpubMediaReader(this.files, {this.reuse = PreservedEpubMedia.empty, this.expectedPhotos = const {}});
+  EpubMediaReader(this.files, {required this.data, this.reuse = PreservedEpubMedia.empty, this.expectedPhotos = const {}});
   // Hints never replace reading the serialized bytes and comparing digests.
   final Map<String, List<EpubIllustration>> expectedPhotos;
+  final EpubData data;
   final PreservedEpubMedia reuse;
   final Map<String, ArchiveFile> files;
   final _reviews = <String, List<EpubIllustration>>{};
@@ -178,11 +181,15 @@ class EpubMediaReader {
               png != (bytes.first == 137)) {
             throw StateError('原书图片类型与内容不一致');
           }
-          if (prior != null &&
-              prior.bytes.length == bytes.length &&
-              sha256.convert(prior.bytes) == sha256.convert(bytes)) {
+          if (prior != null) {
+            final digest = prior.storage?.digest ?? sha256.convert(prior.bytes).toString();
+            if (prior.byteLength != bytes.length || digest != sha256.convert(bytes).toString()) {
+              throw StateError('成品图片与预期内容不一致');
+            }
             return prior;
           }
+          final ref = data.retainPhoto(file, bytes);
+          if (ref != null) return EpubIllustration.stored(ref, alt: alt, width: width, height: height);
           return EpubIllustration(
             bytes: bytes,
             alt: alt,

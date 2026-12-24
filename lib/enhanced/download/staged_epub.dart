@@ -2,13 +2,19 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
+import 'file_digest.dart';
+import 'file_photo.dart';
 import 'package:path/path.dart' as p;
 import '../epub_zip.dart';
 import 'review_diagnostics.dart';
 
 /// File-backed ordinary EPUB. The byte getter is only for legacy consumers.
 class FileEpub extends EpubData {
-  FileEpub(this._file, this.length);
+  FileEpub(this._file, this.length, {this.deferPhotos = false});
+  final bool deferPhotos;
+  @override
+  EpubImageRef? retainPhoto(ArchiveFile file, Uint8List bytes) =>
+      deferPhotos ? FilePhoto.fromZip(_file.path, length, file, bytes) : null;
   File _file;
   @override
   final int length;
@@ -22,7 +28,7 @@ class FileEpub extends EpubData {
     String expected,
     T Function(FileEpub) read,
   ) async {
-    final source = FileEpub(file, await file.length());
+    final source = FileEpub(file, await file.length(), deferPhotos: true);
     await source._check(expected);
     final result = read(source);
     // The path may be changed by another app while the reader is open.
@@ -34,18 +40,10 @@ class FileEpub extends EpubData {
     if (await FileSystemEntity.type(_file.path, followLinks: false) !=
             FileSystemEntityType.file ||
         await _file.length() != length ||
-        (await sha256.bind(_file.openRead()).first).toString() != expected) {
+        await fileDigest(_file.path) != expected) {
       throw StateError('EPUB 文件已变化或校验失败');
     }
   }
-}
-
-class _DigestSink implements Sink<Digest> {
-  late final Digest value;
-  @override
-  void add(Digest data) => value = data;
-  @override
-  void close() {}
 }
 
 /// A private sibling directory keeps rename on one filesystem. Only the file
@@ -75,7 +73,7 @@ class StagedPublication {
       final name = fanqie ? (txt ? 'output.txt' : 'output.epub') : 'book.epub';
       final file = _pending ??= File(p.join(temp.path, name));
       final handle = file.openSync(mode: FileMode.write);
-      final sink = _DigestSink();
+      final sink = DigestSink();
       final hash = sha256.startChunkedConversion(sink);
       var length = 0;
       try {

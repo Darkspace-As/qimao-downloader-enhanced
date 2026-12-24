@@ -12,11 +12,22 @@ Uint8List encodeEpubZip(Archive archive) {
 
 typedef EpubWriter = EpubData Function(Iterable<ArchiveFile> entries);
 
+/// A validated local image. The storage adapter rechecks its digest before
+/// returning any bytes. It must not retain the original archive or a handle.
+abstract class EpubImageRef {
+  int get length;
+  bool get png;
+  String get digest;
+  Uint8List read();
+}
+
 /// Native exports can be inspected and committed without materializing bytes.
 abstract class EpubData {
   int get length;
   Uint8List get bytes;
   InputStream open();
+
+  EpubImageRef? retainPhoto(ArchiveFile file, Uint8List bytes) => null;
 
   T inspect<T>(T Function(Archive archive) visit) {
     final input = open();
@@ -144,6 +155,10 @@ void writeEpubZip(Iterable<ArchiveFile> files, void Function(Uint8List) write) {
 }
 
 /// I/O errors must never be treated as permission to drop annotations.
+class EpubPhotoChanged extends StateError {
+  EpubPhotoChanged() : super('原评论图片文件已变化或校验失败，请检查原书或恢复资料');
+}
+
 class EpubWriteFailure implements Exception {
   const EpubWriteFailure();
   @override
