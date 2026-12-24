@@ -200,6 +200,19 @@ void main() {
     expect(parsed.evaluation.fields['评价人数'], '1.3万人评价');
     expect(parsed.nextId, '10@cursor');
   });
+  test('only explicit timezone-bearing creation dates and valid IDs are accepted', () {
+    final parsed = QimaoReviewImport.book('123', {'data': {'list': [
+      {'comment_id': 123, 'content': '原创书评', 'comment_time': '2026-12-01T08:00:00+08:00'},
+      {'comment_id': 'other', 'content': '原创书评', 'comment_time': '12-01',
+        'last_reply_time': '2026-12-01T00:00:00Z'},
+      {'comment_id': {'invalid': true}, 'content': '错误身份'},
+    ]}});
+    expect(parsed.reviews.map((r) => r.id), ['123', 'other']);
+    expect(parsed.reviews.first.time, DateTime.utc(2026, 12, 1));
+    expect(parsed.reviews.last.time, isNull);
+    expect(parsed.skippedRows, 1);
+  });
+
   test('subsequent pages can omit evaluation statistics', () {
     final parsed = QimaoReviewImport.book('123', {'data': {'list': [], 'next_id': ''}});
     expect(parsed.evaluation.fields, isEmpty);

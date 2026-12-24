@@ -11,7 +11,8 @@ class ReviewDiagnostics {
   static bool _loaded = false;
   static int _dirty=0;
   static const _critical={'http.failure','http.businessError','collect.networkStop','collect.end','continuous.batchEnd',
-    'continuous.end','continuous.export','continuous.workspaceFailed','download.failed','task.failed'};
+    'continuous.end','continuous.export','continuous.workspaceFailed','download.failed','task.failed',
+    'book.previewEnd','fanqie.book.end','fanqie.book.failure'};
   static Future<void> _writeBuffered() async {
     if(_dirty==0)return;
     try{await storage.writeLog(_lines.join('\n'));_dirty=0;}catch(_){}

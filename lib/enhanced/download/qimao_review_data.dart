@@ -3,6 +3,7 @@ import '../../models/book.dart';
 import '../reviews/review.dart';
 import 'download_epub.dart';
 import 'review_diagnostics.dart';
+import 'review_source_fields.dart';
 
 /// Parses live API responses and previously supported imported response files.
 class BookEvaluation {
@@ -54,8 +55,9 @@ class FoldedReviewParameterException implements Exception {
 }
 
 class QimaoBookReviews {
-  const QimaoBookReviews(this.evaluation, this.reviews, {this.nextId, this.cursorInvalid = false, this.skippedRows = 0, this.ratingOnlyRows = 0, this.sourceExhausted = false, this.ratingOnlyReviews = const []});
+  const QimaoBookReviews(this.evaluation, this.reviews, {this.nextId, this.cursorInvalid = false, this.skippedRows = 0, this.ratingOnlyRows = 0, this.sourceExhausted = false, this.ratingOnlyReviews = const [], this.pagesRead});
   final List<Review> ratingOnlyReviews;
+  final int? pagesRead;
   final bool sourceExhausted;
   final int ratingOnlyRows;
   final bool cursorInvalid;
@@ -171,16 +173,21 @@ class QimaoReviewImport {
       final user = row['user_info'];
       final nickname = _text(row['nickname'], max: 200) ??
         (user is Map<String, dynamic> ? _text(user['nickname'], max: 200) : null);
-      final id = _text(row['comment_id']?.toString(), max: 200);
-      if (ratingOnly && id == null) { onInvalidRow?.call(); continue; }
+      final id = ReviewSourceFields.stableId(row['comment_id']);
+      if (id == null && (ratingOnly || row['comment_id'] != null)) {
+        if (onInvalidRow == null) throw const FormatException('评论身份无效');
+        onInvalidRow();
+        continue;
+      }
       if (id != null ? !ids.add(id) : !legacyKeys.add((nickname, body!))) continue;
       final review = Review(type: chapterId == null ? ReviewType.book : ReviewType.paragraph,
         source: 'qimao-response', id: id, bookId: bookId, chapterId: chapterId,
         nickname: nickname, body: body, anchor: anchor,
         likes: BookEvaluation._count(row['like_count']),
+        time: ReviewSourceFields.explicitCreationTime(row['comment_time']),
         rating: rating != null && rating >= 1 && rating <= 3 ? rating.toDouble() : null);
       if (ratingOnly) { onRatingOnly(review); } else { result.add(review); }
-      // comment_time is a display string. last_reply_time is not creation time.
+      // Only a full timezone-bearing comment_time is usable; last_reply_time is not creation time.
     }
     return List.unmodifiable(result);
   }
@@ -307,7 +314,7 @@ class QimaoReviewImport {
       {Duration interval = const Duration(milliseconds: 500)}) async {
     if (limit < 1 || limit > 100) throw ArgumentError('书评数量无效');
     var rows = <Review>[];
-    var ratingOnly = 0, skipped = 0;
+    var ratingOnly = 0, skipped = 0, pagesRead = 0;
     var cursorInvalid = false;
     var ratingCandidates = <Review>[];
     var sourceExhausted = false, issue = false;
@@ -318,6 +325,7 @@ class QimaoReviewImport {
       if (page > 0) await Future<void>.delayed(interval);
       QimaoBookReviews parsed;
       try {
+        pagesRead++;
         parsed = book(bookId, await readPage(next));
       } on FoldedReviewParameterException {
         if (page == 0) rethrow;
@@ -380,9 +388,13 @@ class QimaoReviewImport {
       warning ??= '部分书评记录或分页格式异常，已保留有效评价';
       sourceExhausted = false;
     }
-    ReviewDiagnostics.record('book.previewEnd', {'bookId': bookId, 'rows': rows.length, 'target': limit, 'reportedTotal': evaluation.commentCount, 'complete': warning == null, 'stopReason': warning == null ? (sourceExhausted ? 'source_exhausted' : 'target_or_source_total') : next == null ? 'no_verified_continuation' : 'partial'});
+    ReviewDiagnostics.record('book.previewEnd', {'source': 'qimao', 'bookId': bookId, 'rows': rows.length, 'target': limit,
+      'pages': pagesRead, 'rejected': skipped, 'textRows': rows.where((r) => !r.isRatingOnly).length,
+      'ratingRows': rows.where((r) => r.isRatingOnly).length,
+      'knownLikes': rows.where((r) => r.likes != null).length, 'knownTimes': rows.where((r) => r.time != null).length, 'reportedTotal': evaluation.commentCount, 'complete': warning == null, 'stopReason': warning == null ? (sourceExhausted ? 'source_exhausted' : 'target_or_source_total') : next == null ? 'no_verified_continuation' : 'partial'});
     return (QimaoBookReviews(evaluation, rows, nextId: next, ratingOnlyRows: ratingOnly,
-      skippedRows: skipped, cursorInvalid: cursorInvalid, sourceExhausted: sourceExhausted), warning);
+      skippedRows: skipped, cursorInvalid: cursorInvalid, sourceExhausted: sourceExhausted,
+      pagesRead: pagesRead), warning);
   }
 
   /// One explicit bundle; all entries must validate before replacing a session.

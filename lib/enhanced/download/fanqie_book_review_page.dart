@@ -1,5 +1,7 @@
 // Original, offline-testable response mapping for explicitly authorized services.
 // No source scripts, source hosts, account tokens or access-control logic.
+import 'review_source_fields.dart';
+
 class FanqieBookReviewPage {
   FanqieBookReviewPage._(this.rows, this.rejected, this.hasMore, this.cursor);
   final List<Map<String, dynamic>> rows;
@@ -9,7 +11,6 @@ class FanqieBookReviewPage {
 
   static Map<String, dynamic> _map(Object? value) =>
       value is Map<String, dynamic> ? value : const {};
-  static String? _text(Object? value) => value is String ? value : null;
 
   /// The service must attest book identity and scope in its own envelope.
   /// The nested preview layout was observed in a user-supplied reader rule;
@@ -35,28 +36,45 @@ class FanqieBookReviewPage {
       final userBase = _map(user['base_info'] ?? user);
       // The normalized service supplies a stable ID. Never hash a truncated
       // preview, nickname or array offset to pretend it is an upstream ID.
-      final id = _text(row['comment_id'] ?? wrapper['comment_id'] ?? common['comment_id']);
-      final body = _text(row['text'] ?? content['text']);
-      final nickname = _text(row['user_name'] ?? userBase['user_name'] ?? userBase['name']);
+      for (final item in [wrapper, row, common]) {
+        if (item['book_id'] != null &&
+            ReviewSourceFields.stableId(item['book_id']) != bookId) {
+          throw const FormatException('书评记录不属于所选书籍');
+        }
+        if (item['scope'] != null && item['scope'] != 'book_reviews') {
+          throw const FormatException('书评记录范围不一致');
+        }
+      }
+      final id = ReviewSourceFields.stableId(
+        row['comment_id'] ?? wrapper['comment_id'] ?? common['comment_id']);
+      final rawBody = row['text'] ?? content['text'];
+      final body = ReviewSourceFields.text(rawBody, allowEmpty: true);
+      final nickname = ReviewSourceFields.text(
+        row['user_name'] ?? userBase['user_name'] ?? userBase['name'], max: 500);
+      // An authorized service can explicitly attest incomplete preview text.
+      // Absence of this optional flag does not prove upstream completeness.
+      final truncated = [wrapper, row, common, content].any((item) =>
+        item['is_truncated'] == true || item['content_complete'] == false);
       final score = row['score'];
       final rating = score is num && score.isFinite ? score.toDouble() : null;
-      final likes = row['like_count'];
-      if (id == null || id.trim().isEmpty || id.length > 200 ||
-          (body?.length ?? 0) > 20000 || (nickname?.length ?? 0) > 500 ||
+      final likes = ReviewSourceFields.nonnegativeCount(row['like_count'] ?? common['like_count']);
+      final time = ReviewSourceFields.explicitCreationTime(row['created_at'] ?? common['created_at']);
+      if (id == null || truncated || (rawBody != null && body == null) ||
           (body?.trim().isNotEmpty != true && !const [1.0, 2.0, 3.0].contains(rating))) {
         rejected++;
         continue;
       }
       rows.add({
         'type': 'book', 'source': 'fanqie', 'bookId': bookId, 'id': id,
-        'body': body, 'nickname': nickname, 'rating': rating,
-        'likes': likes is int && likes >= 0 ? likes : null,
+        'body': body?.trim().isNotEmpty == true ? body : null,
+        'nickname': nickname, 'rating': rating, 'likes': likes,
+        'time': time?.toIso8601String(),
       });
     }
     final more = data['has_more'];
     final next = data['cursor'];
     return FanqieBookReviewPage._(List.unmodifiable(rows), rejected,
       more is bool ? more : null,
-      next is String && next.isNotEmpty && next.length <= 2048 ? next : null);
+      next is String && next.trim().isNotEmpty && next.length <= 2048 ? next : null);
   }
 }

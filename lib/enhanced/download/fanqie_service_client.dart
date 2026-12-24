@@ -2,16 +2,21 @@
 // No bundled credentials, signing implementation, or access-control bypass.
 import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import '../../models/book.dart';
 import 'fanqie_novel_bundle.dart';
 import 'fanqie_book_review_page.dart';
+import 'review_diagnostics.dart';
 
 typedef FanqieRead = Future<Map<String, dynamic>> Function(String path, Map<String, String> query);
 
 class FanqieBookReviewResult {
-  const FanqieBookReviewResult(this.rows, this.requested, this.pages, this.rejected, this.stopReason);
+  const FanqieBookReviewResult(this.rows, this.requested, this.pages, this.rejected, this.stopReason,
+    {this.duplicates = 0});
   final List<Map<String, dynamic>> rows;
-  final int requested, pages, rejected;
+  final int requested, pages, rejected, duplicates;
+  int get knownLikes => rows.where((row) => row['likes'] != null).length;
+  int get knownTimes => rows.where((row) => row['time'] != null).length;
   final String stopReason;
   bool get complete => stopReason == 'target' || stopReason == 'source_end' || stopReason == 'disabled';
   int get textCount => rows.where((row) => (row['body'] as String?)?.trim().isNotEmpty == true).length;
@@ -280,9 +285,9 @@ class FanqieServiceClient {
     void Function(String)? onStatus, bool retainPartialOnFailure = false,
   }) async {
     final texts = <Map<String, dynamic>>[], ratings = <Map<String, dynamic>>[];
-    final seen = <String, Map<String, dynamic>>{}, cursors = <String>{};
+    final seen = <String, String>{}, cursors = <String>{};
     String? cursor;
-    var pages = 0, rejected = 0;
+    var pages = 0, rejected = 0, duplicates = 0;
     var stopReason = limit == 0 ? 'disabled' : 'page_limit';
     for (var page = 0; texts.length < limit && page < 10; page++) {
       onStatus?.call('正在获取书评 ${texts.length}/$limit');
@@ -294,12 +299,16 @@ class FanqieServiceClient {
         rejected += response.rejected;
         for (final row in response.rows) {
           final id = row['id'] as String;
+          // Mutable likes, nickname and optional timestamp are not identity.
+          // Keep the first observation. Compact digests bound replay memory.
+          final signature = sha256.convert(utf8.encode(jsonEncode([row['body'], row['rating']]))).toString();
           final previous = seen[id];
           if (previous != null) {
-            if (jsonEncode(previous) != jsonEncode(row)) throw const FormatException('同一书评 ID 内容冲突');
+            if (previous != signature) throw const FormatException('同一书评 ID 内容冲突');
+            duplicates++;
             continue;
           }
-          seen[id] = row;
+          seen[id] = signature;
           if ((row['body'] as String?)?.trim().isNotEmpty == true) {
             texts.add(row);
             if (texts.length >= limit) {
@@ -329,7 +338,12 @@ class FanqieServiceClient {
         cursors.add(next);
         cursor = next;
       } catch (_) {
-        if (!retainPartialOnFailure || page == 0) rethrow;
+        if (!retainPartialOnFailure || page == 0) {
+          ReviewDiagnostics.record('fanqie.book.failure', {'source': 'fanqie', 'pages': pages,
+            'target': limit, 'mode': retainPartialOnFailure ? 'preview' : 'download',
+            'stopReason': 'source_error'});
+          rethrow;
+        }
         stopReason = 'source_error';
         break;
       }
@@ -340,7 +354,16 @@ class FanqieServiceClient {
       stopReason = 'target';
     }
     if (rejected > 0 && stopReason == 'target') stopReason = 'invalid_rows';
-    return FanqieBookReviewResult(List.unmodifiable(rows), limit, pages, rejected, stopReason);
+    final report = FanqieBookReviewResult(List.unmodifiable(rows), limit, pages, rejected, stopReason,
+      duplicates: duplicates);
+    if (limit > 0) ReviewDiagnostics.record('fanqie.book.end', {
+      'source': 'fanqie', 'bookId': bookId, 'mode': retainPartialOnFailure ? 'preview' : 'download',
+      'target': limit, 'pages': pages, 'rows': rows.length, 'rejected': rejected,
+      'duplicates': duplicates, 'textRows': report.textCount, 'ratingRows': report.ratingCount,
+      'knownLikes': report.knownLikes, 'knownTimes': report.knownTimes,
+      'complete': report.complete, 'stopReason': stopReason,
+    });
+    return report;
   }
 
   /// One explicitly initiated range. No automatic retry, extra tasks, or

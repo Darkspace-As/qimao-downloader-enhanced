@@ -48,6 +48,43 @@ void main() {
       'comments': []}, '123'), throwsFormatException);
   });
 
+  test('nested metadata accepts only explicit dates and stable scoped records', () {
+    final page = FanqieBookReviewPage.parse({'book_id': '123', 'scope': 'book_reviews',
+      'comments': [
+        {'comment_id': 42, 'text': '原创书评', 'like_count': '0',
+          'created_at': '2026-12-01T08:30:00+08:00'},
+        {'comment_id': 'unknown-time', 'text': '原创书评', 'created_at': '12-01',
+          'last_reply_time': '2026-12-01T08:30:00Z'},
+        {'comment_id': 'preview', 'text': '截断内容', 'content_complete': false},
+        {'comment_id': {'invalid': true}, 'text': '无有效身份'},
+        {'comment_id': 'control', 'text': '坏\u0000内容'},
+      ]}, '123');
+    expect(page.rows.length, 2);
+    expect(page.rows.first['id'], '42');
+    expect(page.rows.first['likes'], 0);
+    expect(page.rows.first['time'], '2026-12-01T00:30:00.000Z');
+    expect(page.rows.last['time'], isNull);
+    expect(page.rejected, 3);
+    expect(() => FanqieBookReviewPage.parse({'book_id': '123', 'scope': 'book_reviews',
+      'comments': [{'book_id': 'other', 'comment_id': 'x', 'text': '错误书籍'}]}, '123'),
+      throwsFormatException);
+  });
+
+  test('replayed review with changed likes is counted once and first snapshot is retained', () async {
+    var calls = 0;
+    final service = FanqieServiceClient((_, _) async {
+      calls++;
+      return {'book_id': '123', 'scope': 'book_reviews', 'has_more': calls == 1,
+        if (calls == 1) 'cursor': 'next',
+        'comments': [{'comment_id': 'same', 'text': '原创书评', 'like_count': calls}]};
+    });
+    final report = await service.previewBookReviews('123', 2, interval: Duration.zero);
+    expect(report.rows.length, 1);
+    expect(report.duplicates, 1);
+    expect(report.rows.single['likes'], 1);
+    expect(report.stopReason, 'source_end');
+  });
+
   test('documented read-only service contract exports genuine book reviews', () async {
     final service = FanqieServiceClient((path, query) async {
       switch (path) {
