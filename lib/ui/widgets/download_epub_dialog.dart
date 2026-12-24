@@ -54,6 +54,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     final initialTitle = initial.titlePage;
     var titleLayout = initialTitle.layout;
     var titleEnabled = initialTitle.enabled;
+    var fixedTitle = initialTitle.fixedLayout;
     var titleStyle = initialTitle.style;
     var titlePlatform = initialTitle.showPlatform;
     var titleCover = initialTitle.showCover;
@@ -75,7 +76,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
       marginTop: margin, marginBottom: margin, marginLeft: margin, marginRight: margin);
     EpubConfiguration effectiveConfig() => DownloadEpubOptions(layout: layout, customTypography: customConfig()).typography;
     EpubTitlePageOptions titleOptions() => EpubTitlePageOptions(
-      enabled: titleEnabled, style: titleStyle, layout: titleLayout, showPlatform: titlePlatform,
+      enabled: titleEnabled, fixedLayout:fixedTitle, style: titleStyle, layout: titleLayout, showPlatform: titlePlatform,
       showCover: titleCover, showMetadata: titleMetadata, showInContents: titleContents,
       showMessage: titleMessage, showFooter: titleFooter, platform: platform,
       message: message, signature: signature, footer1: footer1, footer2: footer2,
@@ -121,7 +122,10 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
             subtitle: const Text('独立书籍展示页，位于正式封面之前'),
             value: titleEnabled, onChanged: (v) => update(() => titleEnabled = v)),
           if (titleEnabled) ...[
-            const Text('整页预览 · 长文会缩短显示，完整书名及资料保留在书籍信息页。'),
+            SwitchListTile.adaptive(contentPadding: EdgeInsets.zero,title:const Text('可重排扉页'),
+              subtitle:Text(fixedTitle?'当前使用固定版式，BookCraft 无法编辑整本 EPUB。':'适合 BookCraft 编辑。字号和分页随阅读器调整。'),
+              value:!fixedTitle,onChanged:(v)=>update(()=>fixedTitle=!v)),
+            if(fixedTitle)const Text('整页预览 · 长文会缩短显示，完整书名及资料保留在书籍信息页。'),
             const SizedBox(height: 12),
             _TitlePreview(options: titleOptions(), book: book),
             TextButton.icon(onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => Scaffold(
@@ -455,9 +459,9 @@ class _TitleLayoutScreenState extends State<_TitleLayoutScreen> {
                 onSelected: (_) => setState(() => layout = layout.withFontPreset(item.$2))),
           ]),
           const SizedBox(height: 8),
-          const Text('正数向下，负数向上。调整只影响扉页，不影响正文。长文可能缩短以保持单页。'),
+          Text(options.fixedLayout?'正数向下，负数向上。调整只影响扉页，不影响正文。长文可能缩短以保持单页。':'可重排扉页使用相对字号，保留完整文案。'),
           ExpansionTile(title: const Text('高级字号'), children: [for (final key in TitlePageLayout.fontKeys) control(key)]),
-          ExpansionTile(title: const Text('区域位置与间距'), children: [
+          if(options.fixedLayout)ExpansionTile(title: const Text('区域位置与间距'), children: [
             for (final key in TitlePageLayout.positionKeys) control(key),
           ]),
           ExpansionTile(title: const Text('字体加重与底部对齐'), children: [
@@ -507,6 +511,36 @@ class _TitlePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = options.layout;
+    if(!options.fixedLayout){
+      Widget rule(String edge)=>FractionallySizedBox(widthFactor:l['${edge}LineLength']/100,child:_line(edge));
+      Widget line(String text,String region,String size,{TextAlign align=TextAlign.center})=>
+        Padding(padding:const EdgeInsets.symmetric(vertical:4),child:Text(text,textAlign:align,style:TextStyle(
+          fontSize:l[size].toDouble(),fontWeight:l.bold(region)?FontWeight.w600:FontWeight.normal,color:const Color(0xff292929))));
+      final page=ColoredBox(color:Colors.white,child:Padding(padding:const EdgeInsets.symmetric(vertical:18,horizontal:16),
+        child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          if(options.showPlatform)line(_render(options.platform),'platform-label','platformSize'),
+          if(options.showCover)Padding(padding:const EdgeInsets.symmetric(vertical:12),
+            child:book?.imgUrl.startsWith('https://')==true?Image.network(book!.imgUrl,height:144,cacheWidth:320,fit:BoxFit.contain,
+              errorBuilder:(_,_,_)=>const Icon(Icons.menu_book_outlined,size:52,color:Color(0xff527c78))):
+              const Icon(Icons.menu_book_outlined,size:52,color:Color(0xff527c78))),
+          line(book?.title??'星光下的旅行','title','titleSize'),
+          line(book?.author??'示例作者','author','authorSize'),
+          if(options.showMetadata)Wrap(alignment:WrapAlignment.center,spacing:18,children:[
+            for(final entry in _metadata)Column(mainAxisSize:MainAxisSize.min,children:[
+              line(entry.$1,'meta-value','valueSize'),line(entry.$2,'meta-label','labelSize')])
+          ]),
+          if(options.showMessage)...[
+            const SizedBox(height:12),rule('top'),
+            if(options.message.trim().isNotEmpty)line(_render(options.message),'message-text','messageSize',align:TextAlign.left),
+            if(options.signature.trim().isNotEmpty)line(_render(options.signature),'signature','signatureSize',align:TextAlign.right),
+            rule('bottom'),const SizedBox(height:12)
+          ],
+          if(options.showFooter)for(final text in [options.footer1,options.footer2])
+            if(text.trim().isNotEmpty)line(_render(text),'footer-line','footerSize',align:switch(l.footerAlignment){
+              'left'=>TextAlign.left,'right'=>TextAlign.right,_=>TextAlign.center}),
+        ])));
+      return fullScreen?SingleChildScrollView(child:page):page;
+    }
     final page = FittedBox(fit: BoxFit.contain, child: Container(width: 600, height: 1300,
       color: Colors.white, child: Stack(children: [
         if (options.showPlatform && options.platform.trim().isNotEmpty) Positioned(top: l.platformTop.toDouble(), left: 60, width: 480,

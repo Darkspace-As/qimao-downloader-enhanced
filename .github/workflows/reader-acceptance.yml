@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: maofan-reader-${{ github.ref }}
+  group: maofan-reader-reflow-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   reader:

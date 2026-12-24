@@ -34,7 +34,7 @@
 
 ## 关于猫番
 
-猫番基于 [swiftcat-downloader-flutter](https://github.com/shing-yu/swiftcat-downloader-flutter) 开发，重点是将有权保存的小说正文、资料、书评与段评整理成可独立阅读的 EPUB。主要面向 iPhone / iPad；保留其他 Flutter 平台工程。番茄来源需要自行配置获授权的服务。
+猫番基于 [swiftcat-downloader-flutter](https://github.com/shing-yu/swiftcat-downloader-flutter) 开发，重点是将有权保存的小说正文、资料、书评与段评整理成可独立阅读的 EPUB。主要面向 iPhone / iPad；保留其他 Flutter 平台工程。番茄公开来源支持搜索与目录，正文与评论仍需获准的服务接入。
 
 ## 下载与安装
 
@@ -71,6 +71,10 @@ iOS 桌面图标仅可切换随包提供的图标；任意照片用于应用内�
 4. 在「书籍设置 → 任务管理」查看正文、评论写入、覆盖率和任务结果。
 5. 需要补评时，对历史 EPUB 主动继续采集；原文件保留，输出为新副本。
 6. 在「文件」App 或 EPUB 阅读器打开；确认结果后再清理不需要的快照。
+
+### 在 BookCraft 继续编辑
+
+新安装默认启用可重排扉页。旧设置会保留固定版式，请在「书籍设置 → 扉页与书籍资料」打开「可重排扉页」并保存，再生成新书。也可以关闭扉页。已保存的 EPUB 保持原样。BookCraft 08cf7f2 的专业编辑器遇到固定版式页会拒绝编辑整本书。
 
 ## EPUB 排版结构
 

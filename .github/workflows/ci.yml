@@ -84,3 +84,16 @@ jobs:
             build/epub-samples/reports/
           if-no-files-found: error
           retention-days: 14
+      - uses: actions/checkout@v4
+        with:
+          repository: Darkspace-As/bookcraft
+          ref: 08cf7f2d7a0120b838021cd82b428fcf63b557c2
+          path: build/bookcraft-check
+          persist-credentials: false
+      - name: Import, commit edits, reload and export reflowable EPUBs
+        run: |
+          set -euo pipefail
+          sha256sum build/epub-samples/*.epub
+          cp tool/BookCraftImportTests.swift build/bookcraft-check/Tests/BookCoreTests/
+          export MAOFAN_SAMPLES="$PWD/build/epub-samples"
+          swift test --package-path build/bookcraft-check --filter MaoFanImportTests

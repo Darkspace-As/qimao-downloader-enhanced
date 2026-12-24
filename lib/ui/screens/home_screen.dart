@@ -353,7 +353,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
       const Text('书籍设置 → 任务管理，查看文件是否存在、打开、另存副本或分别删除历史和文件。'),
       const SizedBox(height: 20),
       const Text('4. 评论与兼容性', style: TextStyle(fontWeight: FontWeight.bold)),
-      const Text('在账号管理中确认有权访问评论后，可自动读取评价并在下载时收录；评论不完整仍保留正文。扉页固定版式需阅读器支持，正文仍可调整字号。'),
+      const Text('在账号管理中确认有权访问评论后，可自动读取评价并在下载时收录；评论不完整仍保留正文。使用 BookCraft 编辑时请启用可重排扉页。'),
     ]),
   )));
 

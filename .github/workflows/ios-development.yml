@@ -7,6 +7,9 @@ on:
       - 'ios/**'
       - 'lib/ui/widgets/native_glass_navigation.dart'
       - 'lib/ui/widgets/reader_book_detail.dart'
+      - 'lib/enhanced/epub3_exporter.dart'
+      - 'lib/enhanced/epub_title_page.dart'
+      - 'lib/ui/widgets/download_epub_dialog.dart'
   workflow_dispatch:
 permissions:
   contents: read

@@ -123,7 +123,7 @@ class TitlePageLayout {
 
 class EpubTitlePageOptions {
   const EpubTitlePageOptions({
-    this.enabled = true, this.style = TitlePageStyle.classic,
+    this.enabled = true, this.fixedLayout = false, this.style = TitlePageStyle.classic,
     this.showPlatform = true, this.showCover = true, this.showMetadata = true,
     this.showInContents = true, this.showMessage = true, this.showFooter = true,
     this.platform = '七猫小说', this.message = '感谢阅读，请支持正版作品。',
@@ -133,6 +133,7 @@ class EpubTitlePageOptions {
     this.tagBookId, this.selectedTags = const [],
     this.layout = const TitlePageLayout(),
   });
+  final bool fixedLayout;
   final bool enabled, showPlatform, showCover, showMetadata, showInContents, showMessage, showFooter;
   final TitlePageStyle style;
   final TitlePageLayout layout;
@@ -164,7 +165,7 @@ class EpubTitlePageOptions {
   }
 
   Map<String, dynamic> toJson() => {
-    'enabled': enabled, 'style': style.name, 'showPlatform': showPlatform,
+    'enabled': enabled, 'fixedLayout':fixedLayout, 'style': style.name, 'showPlatform': showPlatform,
     'showCover': showCover, 'showMetadata': showMetadata, 'showInContents': showInContents,
     'showMessage': showMessage, 'showFooter': showFooter,
     'platform': platform, 'message': message, 'signature': signature,
@@ -176,6 +177,8 @@ class EpubTitlePageOptions {
     final defaults = const EpubTitlePageOptions().toJson();
     T read<T>(String key) => (json.containsKey(key) ? json[key] : defaults[key]) as T;
     final result = EpubTitlePageOptions(enabled: read<bool>('enabled'),
+      // Existing saved layouts used an explicitly positioned 600x1300 canvas.
+      fixedLayout: json.containsKey('fixedLayout') ? read<bool>('fixedLayout') : true,
       style: TitlePageStyle.values.byName(read<String>('style')),
       showPlatform: read<bool>('showPlatform'), showCover: read<bool>('showCover'),
       showMetadata: read<bool>('showMetadata'), showInContents: read<bool>('showInContents'),

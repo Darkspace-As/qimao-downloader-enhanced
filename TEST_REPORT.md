@@ -29,3 +29,7 @@
 ## 已验证的设备代码基线
 
 dfdf015 的应用代码通过 Flutter validation 51637340048、iPhoneOS Release 51637340160。全量 431 项通过、1 项默认跳过后单独以 LONG_REVIEW_SCALE=10000 运行通过。12 个 EPUB 样本均通过 EPUBCheck 5.4.0。首次模拟器作业未取得 ARM 执行器，Intel 替代作业已编译模拟器应用，但设备引导超时。BookCraft 已接受导入，拒绝直接改写 EPUB 草稿的标题。验证程序现改用专业编辑事务并核对导出后的标题、文档数和图片字节。最终结果需对应新提交。
+
+## BookCraft 兼容性
+
+BookCraft 08cf7f2 会拒绝编辑含固定版式扉页的整本 EPUB。可重排扉页的先行验证 51658127113 在 Ubuntu 使用真实 BookCore 专业编辑事务，12 份样书均通过导入、改名、保存、重新读取与导出。逐一比对文档数量、图片字节和资源缺失清单。切换旧设置、保留字号、固定版式与默认可重排导出等 43 项本地回归通过。现将相同编辑验证接入 Flutter validation 的 EPUBCheck 样本流程。BookCraft 界面交互、真机导入与 Apple Books 仍需设备验证。
