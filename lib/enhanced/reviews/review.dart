@@ -14,6 +14,9 @@ class Review {
   final ReviewAnchor? anchor;
 
   /// A source evaluation without written text, not a fabricated comment.
+  /// Shared by ordinary and incremental publication, before applying quotas.
+  bool get hasExportableContent => body?.trim().isNotEmpty == true || isRatingOnly;
+
   bool get isRatingOnly => type == ReviewType.book &&
     (body == null || body!.trim().isEmpty) && rating != null &&
     const [1.0, 2.0, 3.0].contains(rating);

@@ -8,13 +8,19 @@ import '../download/epub_review_recovery.dart';
 import '../download/epub_source_snapshot.dart';
 import 'bounded_epub_zip.dart';
 import 'long_review_store.dart';
+import 'incremental_review_audit.dart';
 import 'review.dart';
 import 'streaming_epub_zip.dart';
 
 class IncrementalEpubReport {
-  const IncrementalEpubReport(this.original,this.added,this.duplicates,this.unlocated,this.outside,this.bytes,{this.conflicts=0});
+  const IncrementalEpubReport(this.original,this.added,this.duplicates,this.unlocated,this.outside,this.bytes,{this.conflicts=0,this.verified=const {}});
   final int original,added,duplicates,unlocated,outside,bytes;
   final int conflicts;
+  final Map<String,int> verified;
+  Map<String,int> get metrics => {
+    ...verified, 'rc17OriginalRows': original, 'rc17AddedRows': added, 'rc17Duplicates': duplicates,
+    'rc17Unlocated': unlocated, 'rc17Outside': outside, 'rc17Conflicts': conflicts,
+  };
   bool get allCovered=>unlocated==0&&outside==0&&conflicts==0;
 }
 
@@ -71,7 +77,10 @@ class IncrementalReviewEpub {
 
   static Future<BoundedEpubZip> validateSource(EpubSnapshotReader baseline,File source) async {
     final zip=await BoundedEpubZip.open(source);
-    final digest=await _digest(source);
+    return _validate(baseline,zip,await _digest(source));
+  }
+
+  static Future<BoundedEpubZip> _validate(EpubSnapshotReader baseline,BoundedEpubZip zip,String digest) async {
     if(digest!=baseline.epubDigest){
       final lineage=jsonDecode(utf8.decode(await zip.bytes(zip.require(_lineage),limit:4096))) as Map;
       if(lineage['version']!=1||lineage['baseline']!=baseline.epubDigest||lineage['book']!=baseline.book.bookId){
@@ -112,13 +121,16 @@ class IncrementalReviewEpub {
   /// Keep the original snapshot for all subsequent copies, without duplicating body files.
   static Future<IncrementalEpubReport> merge(LongReviewStore store,EpubSnapshotReader baseline,
       File source,File target,{void Function(String)? onProgress,bool Function()? cancelled,
+        Future<void> Function(IncrementalEpubReport report, String digest)? beforeCommit,
         Map<String,List<List<int>>> imageAttachments=const {}}) async {
     void check(){if(cancelled?.call()==true)throw StateError('合并已取消，原文件与临时评论保留');}
     if(await FileSystemEntity.type(target.path,followLinks:false)!=FileSystemEntityType.notFound){
       throw StateError('输出文件已存在');
     }
+    check();
+    final zip=await BoundedEpubZip.open(source);
     final digest=await _digest(source);
-    final zip=await validateSource(baseline,source);
+    await _validate(baseline,zip,digest);
     final names=zip.entries.map((e)=>e.name).toSet();
     final book=baseline.book;
     final opf=XmlDocument.parse(utf8.decode(await zip.bytes(zip.require('EPUB/package.opf'),limit:4*1024*1024)));
@@ -149,11 +161,15 @@ class IncrementalReviewEpub {
     final expectedXmlHashes=<String,String>{};
     final reusedImages=<String>{};
     var inputImageBytes=0;
+    final checkedDigests=<String>{};
     for(final images in imageAttachments.values){
+      check();
+      if(images.isEmpty||images.length>20)throw StateError('每条评论需提供 1 到 20 张图片');
       for(final bytes in images){
         inputImageBytes+=bytes.length;
         if(inputImageBytes>maxAddedImageBytes||bytes.length>5*1024*1024)throw StateError('图片输入超限');
         final hash=sha256.convert(bytes).toString();
+        if(!checkedDigests.add(hash))continue;
         for(final ext in ['png','jpg']){
           final path='EPUB/images/rc18-$hash.$ext';
           if(!names.contains(path))continue;
@@ -203,6 +219,7 @@ class IncrementalReviewEpub {
           }
           Future<bool> append(XmlDocument doc,String chapterId,{List<XmlElement>? paragraphs}) async {
             final old=<String,String>{},ids=<String>{};
+            final priorImages=<String,List<String>>{};
             var legacy=false,oldCount=0;
             for(final e in doc.descendants.whereType<XmlElement>()){
               final id=e.getAttribute('id');
@@ -218,7 +235,18 @@ class IncrementalReviewEpub {
                 old.containsKey(_identity(r))) {
                 throw StateError('原评论身份异常或重复');
               }
-              old[_identity(r)]=sha256.convert(utf8.encode(jsonEncode(r.toJson()))).toString();
+              final key=_identity(r);
+              old[key]=sha256.convert(utf8.encode(jsonEncode(r.toJson()))).toString();
+              if(imageAttachments.containsKey(key)){
+                final prefix=chapterId.isEmpty?'':'../';
+                final paths=<String>[];
+                for(final image in e.findAllElements('img')){
+                  final src=image.getAttribute('src')??'';
+                  if(!src.startsWith('${prefix}images/'))throw StateError('原评论图片路径无效');
+                  paths.add('EPUB/${src.substring(prefix.length)}');
+                }
+                priorImages[key]=paths;
+              }
             }
             if(oldCount>maxChapterRows)throw StateError('单章原评论数量超限');
             var serial=0;
@@ -240,12 +268,29 @@ class IncrementalReviewEpub {
             var modified=false;
             await for(final row in _rows(db,book.bookId,chapterId)){
               check();processed++;
-              if(legacy){unlocated++;continue;}
+              if(legacy || !row.hasExportableContent){unlocated++;continue;}
               if(![row.body,row.nickname,row.id,row.source,row.bookId,row.chapterId,row.parentId,row.anchor?.text,row.anchor?.previousText,row.anchor?.nextText].whereType<String>().every(_validXml)){unlocated++;continue;}
               final key=_identity(row);
               final payload=sha256.convert(utf8.encode(jsonEncode(row.toJson()))).toString();
               if(old.containsKey(key)){
-                if(old[key]==payload){duplicates++;}else{conflicts++;}
+                // A retried batch may include photos that were already committed.
+                // Match every image in order, keeping the original node untouched.
+                var matches=old[key]==payload;
+                final requested=imageAttachments[key];
+                if(requested!=null){
+                  final existing=priorImages[key];
+                  if(existing!=null){
+                    consumedImages.add(key);
+                    matches=matches && existing.length==requested.length;
+                    for(var i=0;matches&&i<existing.length;i++){
+                      check();
+                      final file=zip.require(existing[i]);
+                      matches=file.size==requested[i].length &&
+                          await sha256.bind(zip.read(file)).first==sha256.convert(requested[i]);
+                    }
+                  }
+                }
+                if(matches){duplicates++;}else{conflicts++;}
                 continue;
               }
               if(chapterId.isEmpty){
@@ -370,13 +415,15 @@ class IncrementalReviewEpub {
       });
       check();
       final verified=await BoundedEpubZip.open(output);
-      await verified.verify();
+      onProgress?.call('核验成品评论、配图和脚注');
+      final audit=IncrementalReviewAudit();
+      await audit.verify(verified,book.bookId,{
+        for(final entry in chapterPaths.entries)entry.key:book.catalog[entry.value].id,
+      },expectedXmlHashes,maxChapterXml,check);
+      if(audit.total!=original+added)throw StateError('成品实际评价数量不一致');
       final after={for(final e in verified.entries)e.name:e};
-      for(final e in addedAssets.entries){
-        if((await sha256.bind(verified.read(verified.require(e.key))).first).toString()!=sha256.convert(e.value).toString())throw StateError('新增图片校验失败');
-      }
-      for(final e in expectedXmlHashes.entries){
-        if((await sha256.bind(verified.read(verified.require(e.key))).first).toString()!=e.value)throw StateError('修改后 XHTML 校验失败');
+      if(!after.keys.toSet().containsAll({...addedAssets.keys,...expectedXmlHashes.keys})) {
+        throw StateError('增量成品缺少预期资源');
       }
       for(final entry in zip.entries){
         if(changed.contains(entry.name))continue;
@@ -387,8 +434,19 @@ class IncrementalReviewEpub {
       check();
       if(await FileSystemEntity.type(target.path,followLinks:false)!=FileSystemEntityType.notFound)throw StateError('输出文件已存在');
       final bytes=await output.length();
+      final report=IncrementalEpubReport(original,added,duplicates,unlocated,all-processed,bytes,
+          conflicts:conflicts,verified:Map.unmodifiable(audit.metrics));
+      if(beforeCommit!=null){
+        final digest=await _digest(output);
+        check();
+        await beforeCommit(report,digest);
+        check();
+        if(await FileSystemEntity.type(target.path,followLinks:false)!=FileSystemEntityType.notFound){
+          throw StateError('目标已存在，原文件保留');
+        }
+      }
       await output.rename(target.path);
-      return IncrementalEpubReport(original,added,duplicates,unlocated,all-processed,bytes,conflicts:conflicts);
+      return report;
     }finally{if(await pending.exists())await pending.delete(recursive:true);}
   }
 }

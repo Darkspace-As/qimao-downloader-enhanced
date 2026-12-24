@@ -259,6 +259,75 @@ void main() {
 
   for (final source in ['qimao-response', 'fanqie']) {
     test(
+      '$source rejects empty rows and resolves conflicts before sorting or spending quota',
+      () {
+        final first = row(source, 'p', chapter: 'one', body: '首条有效段评');
+        final collision = Review(
+          type: ReviewType.paragraph,
+          id: 'p',
+          source: source,
+          bookId: book.bookId,
+          chapterId: 'one',
+          anchor: first.anchor,
+          likes: 500,
+          body: '同身份冲突内容',
+        );
+        final vote = Review(
+          type: ReviewType.book,
+          id: 'v',
+          source: source,
+          bookId: book.bookId,
+          rating: 2,
+        );
+        final invalid = Review(
+          type: ReviewType.book,
+          id: 'bad',
+          source: source,
+          bookId: book.bookId,
+          rating: 5,
+        );
+        final result = buildDownloadEpub(
+          book,
+          text,
+          options: const DownloadEpubOptions(
+            bookReviewLimit: 2,
+            paragraphReviewLimit: 1,
+            allowWithoutReviews: true,
+          ),
+          reviews: DownloadReviewData(
+            bookComplete: true,
+            paragraphComplete: true,
+            reviews: [
+              invalid,
+              vote,
+              row(source, 'v', body: '冲突书评'),
+              row(source, 'good'),
+              first,
+              collision,
+            ],
+            images: {
+              first: [a],
+              collision: [b],
+            },
+          ),
+        );
+        expect(result.warnings.join(), contains('冲突'));
+        expect(result.warnings.join(), contains('无效'));
+        final actual = EpubReviewRecovery.read(result.bytes, book);
+        expect(
+          actual.rows.map((r) => r.id),
+          unorderedEquals(['v', 'good', 'p']),
+        );
+        expect(actual.audit.bookRatingRows, 1);
+        expect(actual.audit.bookTextRows, 1);
+        final kept = actual.rows.singleWhere(
+          (r) => r.type == ReviewType.paragraph,
+        );
+        expect(kept.body, first.body);
+        expect(actual.media.reviews.values.single.single.bytes, a.bytes);
+      },
+    );
+    test(
       '$source preserves bytes, per-scope order, body art and return links across three supplements',
       () async {
         final first = initial(source);
@@ -296,7 +365,11 @@ void main() {
           expect(result.bookImageCount, 2);
           expect(result.bookRatingOnlyCount, 1);
           expect(result.paragraphImageCount, [3, 3, 4][round - 1]);
-          final next = EpubReviewRecovery.read(result.bytes, book, reuse: old.media);
+          final next = EpubReviewRecovery.read(
+            result.bytes,
+            book,
+            reuse: old.media,
+          );
           expect(next.media.cover, same(old.media.cover));
           for (final key in old.media.reviews.keys) {
             final original = old.media.reviews[key]!;

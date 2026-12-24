@@ -85,8 +85,8 @@ class BoundedEpubZip {
     } finally {await f.close();}
   }
 
-  BoundedZipEntry require(String name)=>entries.firstWhere((e)=>e.name==name,
-    orElse:()=>throw FormatException('Missing EPUB entry: $name'));
+  late final _byName={for(final entry in entries) entry.name:entry};
+  BoundedZipEntry require(String name)=>_byName[name]??(throw const FormatException('Missing EPUB entry'));
 
   Stream<List<int>> read(BoundedZipEntry e) async* {
     final f=await file.open();
@@ -117,9 +117,13 @@ class BoundedEpubZip {
   }
   Future<Uint8List> bytes(BoundedZipEntry e,{int limit=maxEntryBytes}) async {
     if(e.size>limit) throw const FormatException('EPUB entry exceeds memory limit');
-    final result=BytesBuilder(copy:false);
-    await for(final chunk in read(e)){result.add(chunk);}
-    return result.takeBytes();
+    final result=Uint8List(e.size);
+    var offset=0;
+    await for(final chunk in read(e)){
+      result.setRange(offset,offset+chunk.length,chunk);
+      offset+=chunk.length;
+    }
+    return result;
   }
   Future<void> verify() async {
     for(final e in entries){await read(e).drain<void>();}

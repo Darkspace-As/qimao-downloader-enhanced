@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:archive/archive.dart' show Archive, ArchiveFile, ZipDecoder;
+import 'package:swiftcat_downloader/enhanced/epub_zip.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -45,6 +47,32 @@ void main(){
     final report=await IncrementalReviewEpub.merge(store,reader,source,output,
       imageAttachments:{IncrementalReviewEpub.imageIdentity(fresh):[png]});
     expect(report.original,1);expect(report.added,1);expect(report.duplicates,1);
+    expect(report.verified['rc17ParagraphRows'],2);
+    expect(report.verified['rc17ParagraphImages'],2);
+    // Corruption in an untouched group must fail as well. Repack to keep
+    // ZIP CRCs valid, then retry with an empty local collection.
+    await store.deleteBook(book.bookId);
+    for (final broken in ['link','picture','visible']) {
+      final modified=Archive();
+      for(final entry in ZipDecoder().decodeBytes(await output.readAsBytes()).files){
+        if(entry.name=='EPUB/text/chapter-1.xhtml' && broken!='picture'){
+          final current=utf8.decode(entry.content);
+          final updated=broken=='link'
+              ? current.replaceFirst('href="#review-group-1-ref"', 'href="#missing"')
+              : current.replaceFirst('新增文字评论','成品正文被替换');
+          expect(updated,isNot(current));
+          modified.add(ArchiveFile.string(entry.name,updated));
+        }else if(broken=='picture'&&entry.name.startsWith('EPUB/images/rc18-')){
+          modified.add(ArchiveFile.bytes(entry.name,[...png,1]));
+        }else{
+          modified.add(entry);
+        }
+      }
+      final damaged=await File('${dir.path}/$broken.epub').writeAsBytes(encodeEpubZip(modified));
+      final rejected=File('${dir.path}/rejected-$broken.epub');
+      await expectLater(IncrementalReviewEpub.merge(store,reader,damaged,rejected),throwsStateError);
+      expect(await rejected.exists(),isFalse);
+    }
     final a=await BoundedEpubZip.open(source),b=await BoundedEpubZip.open(output);
     for(final e in a.entries.where((e)=>e.name.startsWith('EPUB/images/'))){
       expect(await a.bytes(e),await b.bytes(b.require(e.name)));
@@ -100,6 +128,20 @@ void main(){
     expect(audit.bookTextRows, 1);
     expect(audit.bookImageRows, 1);
     expect(await source.readAsBytes(), initial.bytes);
+    final repeated = File('${dir.path}/repeated.epub');
+    final again = await IncrementalReviewEpub.merge(store, reader, target, repeated,
+      imageAttachments: {IncrementalReviewEpub.imageIdentity(row): [png]});
+    expect(again.added,0);
+    expect(again.duplicates,1);
+    expect(ReviewEpubAudit.inspect(await repeated.readAsBytes()).bookImageRows,1);
+    final mismatch=File('${dir.path}/mismatch.epub');
+    final conflict=await IncrementalReviewEpub.merge(store,reader,repeated,mismatch,
+      imageAttachments:{IncrementalReviewEpub.imageIdentity(row):[[...png,1]]});
+    expect(conflict.conflicts,1);
+    expect(conflict.allCovered,isFalse);
+    expect(conflict.added,0);
+    expect(conflict.verified['rc17BookImages'],1);
+    expect(EpubReviewRecovery.read(await mismatch.readAsBytes(),book).media.reviews.values.single.single.bytes,png);
   });
 
   const requested=int.fromEnvironment('RC17_ROWS',defaultValue:20);

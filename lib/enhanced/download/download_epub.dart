@@ -264,23 +264,35 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   final ids = book.catalog.map((c) => c.id).toSet();
   final selected = <Review>[...preservedReviews];
   final originals = {for (final row in preservedReviews) EpubReviewRecovery.identity(row): row};
-  final identities = originals.keys.toSet();
-  if (identities.length != preservedReviews.length || preservedReviews.any((r) => r.bookId != book.bookId)) {
+  if (originals.length != preservedReviews.length || preservedReviews.any((r) => r.bookId != book.bookId)) {
     throw StateError('原评论重复或与当前书籍不匹配');
   }
-  if (originals.isNotEmpty && reviews.reviews.any((row) {
-    final prior = originals[EpubReviewRecovery.identity(row)];
-    return prior != null && (prior.body != row.body || prior.rating != row.rating);
-  })) {
-    warnings.add('补评记录与原评论正文或评分冲突，保留原评论及配图');
+  // Both source adapters feed this boundary. Resolve identity in input order,
+  // before a popularity sort can promote a conflicting copy and its photos.
+  final fresh = <String, Review>{};
+  var invalid = false, conflict = false;
+  for (final row in reviews.reviews) {
+    if (row.bookId != book.bookId ||
+        !(row.type == ReviewType.book && options.bookReviews ||
+          row.type == ReviewType.paragraph && options.paragraphReviews)) {
+      continue;
+    }
+    if (!row.hasExportableContent) {
+      invalid = true;
+      continue;
+    }
+    final key = EpubReviewRecovery.identity(row);
+    final first = originals[key] ?? fresh[key];
+    if (first == null) {
+      fresh[key] = row;
+    } else if (first.body != row.body || first.rating != row.rating) {
+      conflict = true;
+    }
   }
-  bool isNew(Review row) => !identities.contains(EpubReviewRecovery.identity(row));
+  if (invalid) warnings.add('存在无效评价，未计入收录额度');
+  if (conflict) warnings.add('同一评价的正文或评分冲突，保留原有或首次有效记录及配图');
   if (options.bookReviews) {
-    // Book quotas follow acceptance order. Display sorting and grouping
-    // only apply to the selected prefix. Paragraph sorting is independent.
-    final bookSeen = {...identities};
-    final bookRows = reviews.reviews.where((r) => r.bookId == book.bookId &&
-        r.type == ReviewType.book && bookSeen.add(EpubReviewRecovery.identity(r)));
+    final bookRows = fresh.values.where((r) => r.type == ReviewType.book);
     final remaining = options.bookReviewLimit - preservedReviews.where((r) => r.type == ReviewType.book).length;
     if (remaining > 0) {
       final accepted = ReviewExporter.select(bookRows.take(remaining), sort: options.sort);
@@ -289,31 +301,43 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
     }
   }
   if (options.paragraphReviews) {
-    final seen = {...identities};
-    final rows = ReviewExporter.select(reviews.reviews.where((r) => r.type == ReviewType.paragraph),
-      bookId: book.bookId, sort: options.sort).where((row) => seen.add(EpubReviewRecovery.identity(row)));
-    final paragraphs = <String, ReviewAnchorIndex>{};
-    final counts = <(String, int), int>{};
-    for (final r in [...preservedReviews.where((r) => r.type == ReviewType.paragraph),
-        ...rows.where((r) => r.type == ReviewType.paragraph && isNew(r))]) {
-      final preserved = !isNew(r);
-      final id = r.chapterId;
+    final byChapter = <String, List<(Review, bool)>>{};
+    void group(Review row, bool preserved) {
+      final id = row.chapterId;
       if (id == null || !ids.contains(id)) {
         warnings.add('有段评缺少有效章节，未收录');
-        continue;
+        return;
       }
-      final text = paragraphs.putIfAbsent(id, () => ReviewAnchorIndex(chapters[id]!
-        .replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n')));
-      final match = r.anchor?.locate(text);
-      if (match == null || match.index == null) {
-        if (!preserved) selected.add(r); // exporter reports unresolved notes instead of guessing a position
-        continue;
-      }
-      final key = (id, match.index!);
-      final count = counts[key] ?? 0;
-      if (preserved || count < options.paragraphReviewLimit) {
-        if (!preserved) selected.add(r);
-        counts[key] = count + 1;
+      (byChapter[id] ??= []).add((row, preserved));
+    }
+    for (final row in preservedReviews) {
+      if (row.type == ReviewType.paragraph) group(row, true);
+    }
+    for (final row in ReviewExporter.select(fresh.values.where((r) => r.type == ReviewType.paragraph),
+        bookId: book.bookId, sort: options.sort)) {
+      group(row, false);
+    }
+    for (final entry in byChapter.entries) {
+      final counts = <int, int>{};
+      final index = ReviewAnchorIndex(chapters[entry.key]!
+          .replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n'));
+      for (final (row, preserved) in entry.value) {
+        final location = row.anchor?.locate(index).index;
+        if (location == null) {
+          if (!preserved) {
+            if (verifyRecovery || !preservedMedia.isEmpty || preservedReviews.isNotEmpty) {
+              warnings.add('新增段评未能定位，保留原书内容');
+            } else {
+              selected.add(row); // the independent appendix reports unlocated notes
+            }
+          }
+          continue;
+        }
+        final count = counts[location] ?? 0;
+        if (preserved || count < options.paragraphReviewLimit) {
+          if (!preserved) selected.add(row);
+          counts[location] = count + 1;
+        }
       }
     }
   }

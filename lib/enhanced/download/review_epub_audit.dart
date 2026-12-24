@@ -35,6 +35,25 @@ class ReviewEpubAudit {
   static String _lineEndings(String value) =>
       value.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 
+  static bool matches(XmlElement article, Review row) {
+    final plain = article.childElements.where((e) =>
+        e.name.local == 'p' && e.getAttribute('class') == null).map((e) => _lineEndings(e.innerText)).toList();
+    final expected = [
+      if (row.body != null) _lineEndings(row.body!),
+      if (!row.isRatingOnly && row.rating != null) '评分：${row.rating}',
+      if (row.time != null) _lineEndings('时间：${row.time}'),
+    ];
+    if (expected.length != plain.length) return false;
+    for (var i = 0; i < expected.length; i++) {
+      if (plain[i] != expected[i]) return false;
+    }
+    final labels = article.childElements.where((e) =>
+        e.name.local == 'p' && e.getAttribute('class') == 'no-indent');
+    return row.isRatingOnly
+        ? labels.length == 1 && labels.single.innerText == '仅评分 · ${row.evaluationLabel}（无文字正文）'
+        : row.body?.trim().isNotEmpty == true && labels.isEmpty;
+  }
+
   /// Reuse an already verified archive rather than decoding a second copy.
   static ReviewEpubAudit inspectArchive(Archive archive, {
     void Function(ArchiveFile, XmlDocument, Map<String,String>)? onDocument,
@@ -83,25 +102,6 @@ class ReviewEpubAudit {
     }
     bool css(XmlElement e, String name) => (e.getAttribute('class') ?? '').split(' ').contains(name);
     bool review(XmlElement e) => e.name.local == 'article' && css(e, 'review');
-    bool matches(XmlElement article, Review row) {
-      final plain = article.childElements.where((e) =>
-          e.name.local == 'p' && e.getAttribute('class') == null).map((e) => _lineEndings(e.innerText)).toList();
-      final expected = [
-        if (row.body != null) _lineEndings(row.body!),
-        if (!row.isRatingOnly && row.rating != null) '评分：${row.rating}',
-        if (row.time != null) _lineEndings('时间：${row.time}'),
-      ];
-      if (expected.length != plain.length) return false;
-      for (var i = 0; i < expected.length; i++) {
-        if (plain[i] != expected[i]) return false;
-      }
-      final labels = article.childElements.where((e) =>
-          e.name.local == 'p' && e.getAttribute('class') == 'no-indent');
-      return row.isRatingOnly
-          ? labels.length == 1 && labels.single.innerText == '仅评分 · ${row.evaluationLabel}（无文字正文）'
-          : row.body?.trim().isNotEmpty == true && labels.isEmpty;
-    }
-
     int images(XmlElement article, {required bool note}) {
       var count = 0;
       for (final image in article.descendants.whereType<XmlElement>().where((e) => e.name.local == 'img')) {
