@@ -1,6 +1,7 @@
 // Online-only Fanqie UI; temporary data exists only during a confirmed download.
 import 'dart:io';
-import 'package:crypto/crypto.dart';
+import 'dart:typed_data';
+import '../../enhanced/download/staged_epub.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
@@ -223,8 +224,6 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     const first = 1;
     final last = bundle.book.catalog.length;
     final book = bundle.selectBook(first, last);
-    final result = epub ? bundle.exportEpub(settings, first, last) : null;
-    final bytes = result?.bytes ?? TxtExporter().merged(book, bundle.chapters);
     final dir = await bookDownloadDirectory(epub: epub);
     // Best-effort reclaim on a subsequent export after a terminated process.
     // Current task staging is not created yet; final books are excluded.
@@ -239,34 +238,27 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       if (epub) 'wordsNum': book.wordsNum,
       'status': '进行中', 'progress': 0.0, 'startedAt': DateTime.now().toUtc().toIso8601String()};
     final id = await DownloadHistory.begin(record);
-    final digest = sha256.convert(bytes).toString();
-    final warnings = result?.warnings ?? const <String>[];
-    Directory? temp;
-    var saved = false;
+    final stage = StagedPublication(dir, fanqie: true, txt: !epub);
     try {
-      temp = await dir.createTemp('.fanqie-export-');
-      final pending = File(p.join(temp.path, 'output.$ext'));
-      await pending.writeAsBytes(bytes, flush: true);
-      if (await pending.length() != bytes.length ||
-          (await sha256.bind(pending.openRead()).first).toString() != digest) {
-        throw StateError('文件校验失败');
-      }
-      // Persist commit intent first. After a crash only an exact final file
-      // can complete this history record; a missing file stays unconfirmed.
-      await DownloadHistory.update(id, {...record, 'status': '待确认文件',
-        'outputCommitVersion': 1, 'preparedStatus': warnings.isEmpty ? '完成' : '部分完成',
-        'message': '番茄资料导出', 'progress': 0.95, 'completedChapters': book.catalog.length,
-        if (result != null) 'metrics': {...bundle.reviewMetrics, ...result.bookWriteMetrics,
-          'writtenParagraph': result.paragraphReviewCount,
-          'writtenParagraphChapters': result.paragraphChapterCount,
-          'bodyChapters': book.catalog.length, 'totalChapters': book.catalog.length,
-          'outputEpubSha256': digest},
-        'warnings': warnings, 'reviewFinalized': true,
-        'bytes': bytes.length, 'outputSha256': digest,
+      final result = epub ? bundle.exportEpub(settings, first, last, writer: stage.write) : null;
+      final txt = epub ? null : TxtExporter().merged(book, bundle.chapters);
+      if (txt != null) stage.writeBytes(txt is Uint8List ? txt : Uint8List.fromList(txt));
+      final warnings = result?.warnings ?? const <String>[];
+      await stage.commit(path, onPrepared: (digest) async {
+        // Persist commit intent first. After a crash only an exact final file
+        // can complete this history record; a missing file stays unconfirmed.
+        await DownloadHistory.update(id, {...record, 'status': '待确认文件',
+          'outputCommitVersion': 1, 'preparedStatus': warnings.isEmpty ? '完成' : '部分完成',
+          'message': '番茄资料导出', 'progress': 0.95, 'completedChapters': book.catalog.length,
+          if (result != null) 'metrics': {...bundle.reviewMetrics, ...result.bookWriteMetrics,
+            'writtenParagraph': result.paragraphReviewCount,
+            'writtenParagraphChapters': result.paragraphChapterCount,
+            'bodyChapters': book.catalog.length, 'totalChapters': book.catalog.length,
+            'outputEpubSha256': digest},
+          'warnings': warnings, 'reviewFinalized': true,
+          'bytes': result?.length ?? txt!.length, 'outputSha256': digest,
+        });
       });
-      if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.notFound) throw StateError('目标文件已存在');
-      await pending.rename(path);
-      saved = true;
       if (!await DownloadHistory.recoverPreparedOutput(id)) {
         throw StateError('已保存文件尚未确认');
       }
@@ -277,7 +269,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       if (mounted) setState(() => _status = '已核验并保存 ${p.basename(path)}，$description。$detail');
       return true;
     } catch (_) {
-      if (saved) {
+      if (stage.saved) {
         if (mounted) setState(() => _status = '文件已保存：${p.basename(path)}；历史尚未确认，请在任务管理核验已保存文件。');
         return false;
       } else {
@@ -285,17 +277,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
         rethrow;
       }
     } finally {
-      try {
-        if (temp != null && await FileSystemEntity.type(temp.path, followLinks: false) == FileSystemEntityType.directory) {
-          final staged = File(p.join(temp.path, 'output.$ext'));
-          if (await FileSystemEntity.type(staged.path, followLinks: false) == FileSystemEntityType.file) {
-            await staged.delete();
-          }
-          await temp.delete();
-        }
-      } catch (_) {
-        if (mounted) setState(() => _status = '$_status；临时文件清理失败，请检查存储。');
-      }
+      await stage.dispose();
     }
   }
 

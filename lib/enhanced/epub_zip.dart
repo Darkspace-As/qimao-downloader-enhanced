@@ -7,15 +7,70 @@ import 'epub_deflate.dart' if (dart.library.io) 'epub_deflate_io.dart';
 /// Write a deterministic ZIP32 container using its compression and CRC engine.
 /// EPUB resources are bounded to ZIP32; ZIP64 is intentionally rejected.
 Uint8List encodeEpubZip(Archive archive) {
-  final files = archive.files;
-  if (files.isEmpty || files.first.name != 'mimetype' || files.length >= 65535) {
-    throw StateError('Invalid EPUB entry order or count');
+  return memoryEpub(archive.files).bytes;
+}
+
+typedef EpubWriter = EpubData Function(Iterable<ArchiveFile> entries);
+
+/// Native exports can be inspected and committed without materializing bytes.
+abstract class EpubData {
+  int get length;
+  Uint8List get bytes;
+  InputStream open();
+
+  T inspect<T>(T Function(Archive archive) visit) {
+    final input = open();
+    try {
+      final names = <String>{};
+      final archive = ZipDecoder().decodeStream(
+        input,
+        verify: true,
+        callback: (file) {
+          if (!names.add(file.name)) throw StateError('原 EPUB 资源重名');
+        },
+      );
+      return visit(archive);
+    } finally {
+      input.closeSync();
+    }
   }
-  final local = BytesBuilder(copy: false);
+}
+
+class MemoryEpub extends EpubData {
+  MemoryEpub(this.bytes);
+  @override
+  final Uint8List bytes;
+  @override
+  int get length => bytes.length;
+  @override
+  InputStream open() => InputMemoryStream(bytes);
+}
+
+EpubData memoryEpub(Iterable<ArchiveFile> entries) {
+  final buffer = BytesBuilder(copy: false);
+  writeEpubZip(entries, buffer.add);
+  return MemoryEpub(buffer.takeBytes());
+}
+
+/// The sink consumes each chunk before requesting another chapter. Only
+/// central directory records survive between entries on disk.
+void writeEpubZip(Iterable<ArchiveFile> files, void Function(Uint8List) write) {
+  var length = 0;
+  void append(Uint8List bytes) {
+    length += bytes.length;
+    if (length >= 0xffffffff) throw StateError('EPUB exceeds ZIP32 limits');
+    write(bytes);
+  }
+
   final central = BytesBuilder(copy: false);
   final names = <String>{};
   for (final file in files) {
-    if (!file.isFile || !names.add(file.name) || file.name.startsWith('/') ||
+    if ((names.isEmpty && file.name != 'mimetype') || names.length >= 65534) {
+      throw StateError('Invalid EPUB entry order or count');
+    }
+    if (!file.isFile ||
+        !names.add(file.name) ||
+        file.name.startsWith('/') ||
         file.name.split('/').contains('..')) {
       throw StateError('Invalid EPUB resource path');
     }
@@ -27,15 +82,23 @@ Uint8List encodeEpubZip(Archive archive) {
     }
     // Already compressed images can be appended without a second full
     // compressed copy. Keep the CRC and both ZIP headers for every asset.
-    final stored = mime || file.name.endsWith('.png') || file.name.endsWith('.jpg') ||
+    final stored =
+        mime ||
+        file.name.endsWith('.png') ||
+        file.name.endsWith('.jpg') ||
         file.name.endsWith('.jpeg');
     final payload = stored ? bytes : deflateEpubEntry(bytes);
-    final offset = local.length;
-    if (name.length > 65535 || bytes.length >= 0xffffffff ||
-        payload.length >= 0xffffffff || offset >= 0xffffffff) {
+    final offset = length;
+    if (name.length > 65535 ||
+        bytes.length >= 0xffffffff ||
+        payload.length >= 0xffffffff ||
+        offset >= 0xffffffff) {
       throw StateError('EPUB exceeds ZIP32 limits');
     }
-    final time = DateTime.fromMillisecondsSinceEpoch(file.lastModTime * 1000, isUtc: true);
+    final time = DateTime.fromMillisecondsSinceEpoch(
+      file.lastModTime * 1000,
+      isUtc: true,
+    );
     final year = time.year.clamp(1980, 2107).toInt();
     final dosDate = ((year - 1980) << 9) | (time.month << 5) | time.day;
     final dosTime = (time.hour << 11) | (time.minute << 5) | (time.second ~/ 2);
@@ -52,25 +115,37 @@ Uint8List encodeEpubZip(Archive archive) {
       h.setUint16(i + 22, name.length, Endian.little);
       // extra length = 0, including mimetype's local and central headers.
     }
+
     final lh = ByteData(30)..setUint32(0, 0x04034b50, Endian.little);
     common(lh, 4);
-    local.add(lh.buffer.asUint8List());
-    local.add(name);
-    local.add(payload);
-    final ch = ByteData(46)..setUint32(0, 0x02014b50, Endian.little)
+    append(lh.buffer.asUint8List());
+    append(name);
+    append(payload is Uint8List ? payload : Uint8List.fromList(payload));
+    final ch = ByteData(46)
+      ..setUint32(0, 0x02014b50, Endian.little)
       ..setUint16(4, 20, Endian.little);
     common(ch, 6);
     ch.setUint32(42, offset, Endian.little);
     central.add(ch.buffer.asUint8List());
     central.add(name);
   }
-  if (local.length + central.length >= 0xffffffff) throw StateError('EPUB exceeds ZIP32 limits');
-  final end = ByteData(22)..setUint32(0, 0x06054b50, Endian.little)
-    ..setUint16(8, files.length, Endian.little)
-    ..setUint16(10, files.length, Endian.little)
+  if (names.isEmpty) throw StateError('Missing EPUB mimetype');
+  if (length + central.length >= 0xffffffff) {
+    throw StateError('EPUB exceeds ZIP32 limits');
+  }
+  final end = ByteData(22)
+    ..setUint32(0, 0x06054b50, Endian.little)
+    ..setUint16(8, names.length, Endian.little)
+    ..setUint16(10, names.length, Endian.little)
     ..setUint32(12, central.length, Endian.little)
-    ..setUint32(16, local.length, Endian.little);
-  local.add(central.takeBytes());
-  local.add(end.buffer.asUint8List());
-  return local.takeBytes();
+    ..setUint32(16, length, Endian.little);
+  append(central.takeBytes());
+  append(end.buffer.asUint8List());
+}
+
+/// I/O errors must never be treated as permission to drop annotations.
+class EpubWriteFailure implements Exception {
+  const EpubWriteFailure();
+  @override
+  String toString() => 'EPUB 临时文件写入失败，请检查可用存储空间';
 }

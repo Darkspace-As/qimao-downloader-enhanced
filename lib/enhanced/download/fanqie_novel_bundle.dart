@@ -1,5 +1,6 @@
 // SSLA v1.0 or later. Original offline interchange adapter.
 import 'dart:convert';
+import '../epub_zip.dart';
 import '../../models/book.dart';
 import '../reviews/review.dart';
 import '../epub3_exporter.dart' show EpubIllustration;
@@ -200,7 +201,7 @@ class FanqieNovelBundle {
   /// A verified history item supplies chapter identity. For older history
   /// require the authorized source bundle and compare every original paragraph.
   static (FanqieNovelBundle, EpubReviewRecovery) supplementInput({
-    required Map<String,dynamic> history, required List<int> bytes, required String input,
+    required Map<String,dynamic> history, List<int>? bytes, EpubData? source, required String input,
   }) {
     final bookId = history['bookId'], catalog = history['fanqieCatalog'];
     if (history['source'] != 'fanqie' || history['format'] != 'epub' ||
@@ -233,14 +234,18 @@ class FanqieNovelBundle {
     }
     final chapters = <String,String>{};
     var units = 0;
-    final baseline = EpubReviewRecovery.read(bytes,book,onChapter:(id,body){
+    if ((source == null) == (bytes == null)) throw ArgumentError('请选择一个 EPUB 来源');
+    void collect(String id, String body) {
       units += body.length;
       if (units > 6000000 || body.length > 2000000) throw StateError('原书超过番茄普通补评容量');
       if (supplied != null && supplied.chapters[id]?.replaceAll('\r\n','\n').replaceAll('\r','\n') != body) {
         throw const FormatException('所选资料与原书正文不一致');
       }
       chapters[id] = body;
-    });
+    }
+    final baseline = source == null
+        ? EpubReviewRecovery.read(bytes!,book,onChapter:collect)
+        : EpubReviewRecovery.readData(source,book,onChapter:collect);
     if (!baseline.supportsLosslessMerge || baseline.rows.any((r) => r.source != 'fanqie')) {
       throw StateError('原书缺少番茄评论恢复身份');
     }
@@ -252,7 +257,7 @@ class FanqieNovelBundle {
   }
 
   DownloadEpubResult exportEpub(DownloadEpubOptions defaults, int first, int last,
-      {EpubReviewRecovery? baseline}) {
+      {EpubReviewRecovery? baseline, EpubWriter writer = memoryEpub}) {
     final selected = selectBook(first, last);
     final settings = defaults.toJson();
     final title = Map<String, dynamic>.from(defaults.titlePage.toJson());
@@ -263,7 +268,7 @@ class FanqieNovelBundle {
     final ids = selected.catalog.map((chapter) => chapter.id).toSet();
     final selectedReviews = reviews.where((row) =>
       row.type == ReviewType.book || ids.contains(row.chapterId)).toList();
-    final result = buildDownloadEpub(selected, chapters,
+    final result = buildDownloadEpub(selected, chapters, writer: writer,
       options: DownloadEpubOptions.fromJson(settings, allowWithoutReviews: true),
       preservedReviews: baseline?.rows ?? const [],
       preservedMedia: baseline?.media ?? PreservedEpubMedia.empty, verifyRecovery: baseline != null,

@@ -6,7 +6,8 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show PlatformException, MissingPluginException;
 import '../enhanced/download/review_diagnostics.dart';
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
+import '../enhanced/download/staged_epub.dart';
 import 'package:dio/dio.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
@@ -198,45 +199,32 @@ class BookDownloader {
       stage='unzip';
       ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage});
       onStatusUpdate('正在解压文件...');
-      final extractDir = Directory(p.join(tempDir.path, 'extracted'));
-      await extractDir.create();
-
-      // --- 这里是关键的修改点 ---
-      // 不再使用 InputFileStream，避免文件句柄泄露
-      final zipBytes = await File(zipFilePath).readAsBytes();
-      final archive = ZipDecoder().decodeBytes(zipBytes);
-      // --- 修改结束 ---
-
-      for (var file in archive) {
-        final filename = p.normalize(p.join(extractDir.path, file.name));
-        if (p.isAbsolute(file.name) || !p.isWithin(extractDir.path, filename)) {
-          throw const FormatException('压缩包路径越界');
+      final input = InputFileStream(zipFilePath, bufferSize: 64 * 1024);
+      final decryptedChapters = <String, String>{};
+      try {
+        final archive = ZipDecoder().decodeStream(input, verify: true);
+        onProgressUpdate(0.5);
+        stage='decode';
+        ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage});
+        onMetrics?.call({'bodyPhase': 'decode'});
+        onStatusUpdate('正在解密章节...');
+        final wanted = book.catalog.map((chapter) => chapter.id).toSet();
+        var processed = 0;
+        for (final file in archive) {
+          if (!file.isFile || p.basename(file.name) != file.name) continue;
+          final id = p.basenameWithoutExtension(file.name);
+          if (!wanted.contains(id)) continue;
+          if (decryptedChapters.containsKey(id)) throw const FormatException('缓存章节重复');
+          try {
+            decryptedChapters[id] = _apiClient.decryptChapterContent(utf8.decode(file.content));
+          } finally {
+            file.clear();
+          }
+          onProgressUpdate(0.5 + (++processed / wanted.length) * 0.2);
+          if (processed % 32 == 0) await Future<void>.delayed(Duration.zero);
         }
-        if (file.isFile) {
-          final outFile = File(filename);
-          await outFile.create(recursive: true);
-          await outFile.writeAsBytes(file.content as List<int>);
-        }
-      }
-      onProgressUpdate(0.5); // 解压完成，进度50%
-
-      // 3. 解密章节
-      stage='decode';
-      ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage});
-      onMetrics?.call({'bodyPhase': 'decode'});
-      onStatusUpdate('正在解密章节...');
-      final chapterFiles = await extractDir.list().toList();
-      final Map<String, String> decryptedChapters = {};
-      for (int i = 0; i < chapterFiles.length; i++) {
-        var fileEntity = chapterFiles[i];
-        if (fileEntity is File) {
-          final chapterId = p.basenameWithoutExtension(fileEntity.path);
-          final encryptedContent = await fileEntity.readAsString();
-          decryptedChapters[chapterId] = _apiClient.decryptChapterContent(
-            encryptedContent,
-          );
-        }
-        onProgressUpdate(0.5 + (i / chapterFiles.length) * 0.2); // 解密占20%进度
+      } finally {
+        input.closeSync();
       }
 
       // 4. 根据格式生成文件
@@ -364,27 +352,32 @@ class BookDownloader {
       await _runContinuous(workspace,path,status,onWarnings,exportOnly:false);
       return;
     }
-    final result = await prepareDownloadEpub(book, chapters, options: options,
-      source: reviewSource, contextSource: contextReviewSource, cover: cover, onStatus: status,
-      evaluationFields: evaluationSource?.call(book) ?? const {});
-    onWarnings?.call(result.warnings);
-    final metrics = <String, Object?>{
-      ...result.bookWriteMetrics, 'writtenParagraph': result.paragraphReviewCount,
-      'writtenParagraphChapters': result.paragraphChapterCount,
-    };
-    await writeVerifiedEpub(path, result.bytes, onPrepared: (digest) async {
-      if (result.warnings.isNotEmpty && options.wantsReviews) {
-        try {
-          await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(book, chapters, options, cover));
-        } catch (_) { onWarnings?.call(['补评快照不可用']); }
+    final stage = StagedPublication(File(path).parent);
+    try {
+      final result = await prepareDownloadEpub(book, chapters, options: options, writer: stage.write,
+        source: reviewSource, contextSource: contextReviewSource, cover: cover, onStatus: status,
+        evaluationFields: evaluationSource?.call(book) ?? const {});
+      onWarnings?.call(result.warnings);
+      final metrics = <String, Object?>{
+        ...result.bookWriteMetrics, 'writtenParagraph': result.paragraphReviewCount,
+        'writtenParagraphChapters': result.paragraphChapterCount,
+      };
+      await stage.commit(path, onPrepared: (digest) async {
+        if (result.warnings.isNotEmpty && options.wantsReviews) {
+          try {
+            await EpubSourceSnapshot.saveDigest(digest, EpubSourceSnapshot(book, chapters, options, cover));
+          } catch (_) { onWarnings?.call(['补评快照不可用']); }
+        }
+        metrics['outputEpubSha256'] = digest;
+        await onPrepared?.call(result.length, metrics);
+      });
+      onMetrics?.call(metrics);
+      if (result.warnings.isEmpty) {
+        final cleanup = await _finishReviewExport(book, options);
+        if (cleanup != null) onWarnings?.call([cleanup]);
       }
-      metrics['outputEpubSha256'] = digest;
-      await onPrepared?.call(result.bytes.length, metrics);
-    });
-    onMetrics?.call(metrics);
-    if (result.warnings.isEmpty) {
-      final cleanup = await _finishReviewExport(book, options);
-      if (cleanup != null) onWarnings?.call([cleanup]);
+    } finally {
+      await stage.dispose();
     }
   }
 
@@ -443,25 +436,32 @@ class BookDownloader {
     }
     status('正在统一生成最终 EPUB...');
     final options=DownloadEpubOptions.fromJson(snapshot.options.toJson(),allowWithoutReviews:exportOnly || autoPartial || workspace.allowPartial);
-    final result=buildDownloadEpub(snapshot.book,snapshot.chapters,options:options,reviews:data,
-      cover:snapshot.cover,preservedReviews:preserved,preservedMedia:media,verifyRecovery:true);
-    final digest=sha256.convert(result.bytes).toString();
-    final outputMetrics=<String,Object?>{...result.bookWriteMetrics,'writtenParagraph':result.paragraphReviewCount,
-      'writtenParagraphChapters':result.paragraphChapterCount,'outputEpubSha256':digest,
-      'preservedReviewImages':media.reviewCount, 'preservedChapterImages':media.chapterCount,
-      'rc19Used':workspace.used,'rc19Limit':workspace.limit,'rc19Exported':true};
-    final finalWarnings=List<String>.unmodifiable({...result.warnings,...data.sourceWarnings});
-    if(finalWarnings.isNotEmpty){
-      // A partial final copy remains eligible for later explicit supplementation.
-      await EpubSourceSnapshot.save(result.bytes,EpubSourceSnapshot(snapshot.book,snapshot.chapters,options,snapshot.cover));
+    final stage = StagedPublication(File(path).parent);
+    try {
+      final result=buildDownloadEpub(snapshot.book,snapshot.chapters,writer:stage.write,options:options,reviews:data,
+        cover:snapshot.cover,preservedReviews:preserved,preservedMedia:media,verifyRecovery:true);
+
+      final outputMetrics=<String,Object?>{...result.bookWriteMetrics,'writtenParagraph':result.paragraphReviewCount,
+        'writtenParagraphChapters':result.paragraphChapterCount,
+        'preservedReviewImages':media.reviewCount, 'preservedChapterImages':media.chapterCount,
+        'rc19Used':workspace.used,'rc19Limit':workspace.limit,'rc19Exported':true};
+      final finalWarnings=List<String>.unmodifiable({...result.warnings,...data.sourceWarnings});
+      await stage.commit(path, onPrepared: (digest) async {
+        outputMetrics['outputEpubSha256'] = digest;
+        if(finalWarnings.isNotEmpty){
+          // A partial final copy remains eligible for later explicit supplementation.
+          await EpubSourceSnapshot.saveDigest(digest,EpubSourceSnapshot(snapshot.book,snapshot.chapters,options,snapshot.cover));
+        }
+        await workspace.recordOutput(digest,outputMetrics,finalWarnings);
+      });
+      ReviewDiagnostics.record('continuous.export',{'revision':'rc25',
+        'used':workspace.used,'limit':workspace.limit,'writtenBook':result.bookReviewCount,
+        'writtenParagraph':result.paragraphReviewCount,'complete':complete});
+      onMetrics?.call(outputMetrics);
+      warnings?.call(finalWarnings);
+    } finally {
+      await stage.dispose();
     }
-    await workspace.recordOutput(digest,outputMetrics,finalWarnings);
-    await writeVerifiedEpub(path,result.bytes);
-    ReviewDiagnostics.record('continuous.export',{'revision':'rc25',
-      'used':workspace.used,'limit':workspace.limit,'writtenBook':result.bookReviewCount,
-      'writtenParagraph':result.paragraphReviewCount,'complete':complete});
-    onMetrics?.call(outputMetrics);
-    warnings?.call(finalWarnings);
     } finally {await workspace.closeSession();}
   }
 
@@ -489,83 +489,55 @@ class BookDownloader {
     }
     if (collectionRange != null && finalize) throw ArgumentError('Scoped collection cannot finalize a whole book');
     onMetrics?.call({'bodyPhase': 'verified', 'bodyChapters': snapshot.book.catalog.length, 'transferMode': 'local'});
-    final result = await prepareDownloadEpub(snapshot.book, snapshot.chapters, options: options,
-      source: reviewSource, contextSource: contextReviewSource, cover: snapshot.cover, onStatus: status,
-      evaluationFields: {...evaluationFields, ...?evaluationSource?.call(snapshot.book)}, preservedReviews: preservedReviews,
-      preservedMedia: preservedMedia, verifyRecovery: true, collectionRange: collectionRange);
-    final previous = preservedReviews.where((r) => r.type == ReviewType.paragraph).length;
-    final metrics = <String,Object?>{
-      ...result.bookWriteMetrics, 'writtenParagraph': result.paragraphReviewCount,
-      'writtenParagraphChapters': result.paragraphChapterCount,
-      'preservedReviewRows': preservedReviews.length,
-      'preservedReviewImages': preservedMedia.reviewCount, 'preservedChapterImages': preservedMedia.chapterCount,
-      'mergedReviewRows': result.bookReviewCount + result.paragraphReviewCount,
-      'preservedParagraphRows': previous,
-      'addedParagraphRows': result.paragraphReviewCount - previous,
-    };
-    var output = result;
-    await writeVerifiedEpub(path, result.bytes, onPrepared: (digest) async {
-      metrics['outputEpubSha256'] = digest;
-      if (!finalize || result.warnings.isNotEmpty) {
-        try {
-          await EpubSourceSnapshot.save(result.bytes, EpubSourceSnapshot(snapshot.book,
-            snapshot.chapters, options, preservedMedia.cover?.bytes ?? snapshot.cover));
-        } catch (_) {
-          output = result.withWarnings([...result.warnings, '补评副本后续快照不可用']);
+    final stage = StagedPublication(File(path).parent);
+    try {
+      final result = await prepareDownloadEpub(snapshot.book, snapshot.chapters, options: options, writer: stage.write,
+        source: reviewSource, contextSource: contextReviewSource, cover: snapshot.cover, onStatus: status,
+        evaluationFields: {...evaluationFields, ...?evaluationSource?.call(snapshot.book)}, preservedReviews: preservedReviews,
+        preservedMedia: preservedMedia, verifyRecovery: true, collectionRange: collectionRange);
+      final previous = preservedReviews.where((r) => r.type == ReviewType.paragraph).length;
+      final metrics = <String,Object?>{
+        ...result.bookWriteMetrics, 'writtenParagraph': result.paragraphReviewCount,
+        'writtenParagraphChapters': result.paragraphChapterCount,
+        'preservedReviewRows': preservedReviews.length,
+        'preservedReviewImages': preservedMedia.reviewCount, 'preservedChapterImages': preservedMedia.chapterCount,
+        'mergedReviewRows': result.bookReviewCount + result.paragraphReviewCount,
+        'preservedParagraphRows': previous,
+        'addedParagraphRows': result.paragraphReviewCount - previous,
+      };
+      var output = result;
+      await stage.commit(path, onPrepared: (digest) async {
+        metrics['outputEpubSha256'] = digest;
+        if (!finalize || result.warnings.isNotEmpty) {
+          try {
+            await EpubSourceSnapshot.saveDigest(digest, EpubSourceSnapshot(snapshot.book,
+              snapshot.chapters, options, preservedMedia.cover?.bytes ?? snapshot.cover));
+          } catch (_) {
+            output = result.withWarnings([...result.warnings, '补评副本后续快照不可用']);
+          }
         }
+        await onPrepared?.call(output, metrics);
+      });
+      onMetrics?.call(metrics);
+      if (output.warnings.isEmpty && finalize) {
+        final cleanup = await _finishReviewExport(snapshot.book, options);
+        if (cleanup != null) return output.withWarnings([cleanup]);
       }
-      await onPrepared?.call(output, metrics);
-    });
-    onMetrics?.call(metrics);
-    if (output.warnings.isEmpty && finalize) {
-      final cleanup = await _finishReviewExport(snapshot.book, options);
-      if (cleanup != null) return output.withWarnings([cleanup]);
+      return output;
+    } finally {
+      await stage.dispose();
     }
-    return output;
   }
 
   /// The history intent must be durable before the verified file becomes visible.
   static Future<String> writeVerifiedEpub(String path, Uint8List bytes,
       {Future<void> Function(String digest)? onPrepared}) async {
-    final target = File(path);
-    final temp = await target.parent.createTemp('.epub-write-');
-    final pending = File(p.join(temp.path, 'book.epub'));
-    final digest = sha256.convert(bytes).toString();
+    final stage = StagedPublication(File(path).parent);
     try {
-      await pending.writeAsBytes(bytes, flush: true);
-      if (await pending.length() != bytes.length ||
-          (await sha256.bind(pending.openRead()).first).toString() != digest) {
-        throw StateError('EPUB 文件写入校验失败');
-      }
-      // Supplement paths are allocated as unused paths. Reject an existing
-      // target rather than allowing rename to overwrite an older EPUB.
-      if (await FileSystemEntity.type(target.path,followLinks:false) != FileSystemEntityType.notFound) {
-        throw StateError('目标文件已存在，请使用新的文件名');
-      }
-      if (onPrepared != null) {
-        await onPrepared(digest);
-        if (await FileSystemEntity.type(target.path, followLinks: false) != FileSystemEntityType.notFound) {
-          throw StateError('目标文件已存在，请使用新的文件名');
-        }
-      }
-      await pending.rename(target.path);
-      if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.file ||
-          await target.length() != bytes.length ||
-          (await sha256.bind(target.openRead()).first).toString() != digest) {
-        throw StateError('最终 EPUB 校验失败，保留文件供检查');
-      }
-      return digest;
+      stage.writeBytes(bytes);
+      return await stage.commit(path, onPrepared: onPrepared);
     } finally {
-      // Never recursively remove unknown files or turn a verified save into
-      // a failed download just because the temporary directory is busy.
-      try {
-        if (await FileSystemEntity.type(pending.path, followLinks: false) == FileSystemEntityType.file) {
-          await pending.delete();
-        }
-        await temp.delete();
-      } on FileSystemException {
-        ReviewDiagnostics.record('epub.cleanupFailed', {});
-      }
+      await stage.dispose();
     }
   }
 

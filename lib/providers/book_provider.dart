@@ -200,7 +200,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
         evaluationFields: evaluationFields, collectionRange: collectionRange, onPrepared: (output, proof) async {
           final measured = <String,Object?>{...?readMetrics?.call(), ...proof};
           record.addAll({'source': 'qimao', 'outputCommitVersion': 2,
-            'outputSha256': proof['outputEpubSha256'], 'bytes': output.bytes.length});
+            'outputSha256': proof['outputEpubSha256'], 'bytes': output.length});
           await DownloadHistory.update(historyId, {
             ...record, 'metrics': measured, 'status': '待确认文件',
             'preparedStatus': output.warnings.isEmpty ? '完成' : '部分完成',

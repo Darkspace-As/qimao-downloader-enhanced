@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:swiftcat_downloader/enhanced/download/staged_epub.dart';
+import 'package:swiftcat_downloader/enhanced/epub_zip.dart';
 import 'package:crypto/crypto.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_history_native.dart';
 import 'package:swiftcat_downloader/enhanced/download/continuous_review_workspace_native.dart';
@@ -101,6 +103,121 @@ List<int> change(List<int> bytes, String path, String before, String after) {
 }
 
 void main() {
+  for (final source in ['qimao-response', 'fanqie']) {
+    test(
+      '$source streams three rounds with pictures, footnotes and a rating',
+      () async {
+        final root = await Directory.systemTemp.createTemp('ordinary-rounds-');
+        addTearDown(() => root.delete(recursive: true));
+        var prior = EpubReviewRecovery.read(initial(source).bytes, book);
+        for (var round = 1; round <= 3; round++) {
+          final stage = StagedPublication(root, fanqie: source == 'fanqie');
+          final file = File('${root.path}/$round.epub');
+          final extra = row(source, 'more-$round', chapter: 'one');
+          DownloadEpubResult render(EpubWriter writer) => buildDownloadEpub(
+            book,
+            text,
+            writer: writer,
+            modified: DateTime.utc(2026, 1, 2),
+            options: const DownloadEpubOptions(),
+            preservedReviews: prior.rows,
+            preservedMedia: prior.media,
+            reviews: DownloadReviewData(
+              reviews: [extra, extra, ...prior.rows],
+              images: {
+                extra: [a],
+              },
+              bookComplete: true,
+              paragraphComplete: true,
+            ),
+          );
+          try {
+            final result = render(stage.write);
+            expect(result.data, isA<FileEpub>());
+            expect(result.warnings, isEmpty);
+            expect(result.bookRatingOnlyCount, 1);
+            expect(result.paragraphImageCount, 2 + round);
+            final digest = await stage.commit(
+              file.path,
+              onPrepared: (_) async {
+                expect(await file.exists(), isFalse);
+                expect(result.length, render(memoryEpub).length);
+              },
+            );
+            expect(await file.readAsBytes(), render(memoryEpub).bytes);
+            final next = await FileEpub.verified(
+              file,
+              digest,
+              (data) => EpubReviewRecovery.readData(data, book),
+            );
+            EpubReviewRecovery.verifyPreserved(
+              next,
+              prior.rows,
+              media: prior.media,
+            );
+            expect(next.rows.length, 3 + round);
+            expect(next.media.reviewCount, 4 + round);
+            expect(next.audit.paragraphRows, 1 + round);
+            prior = next;
+          } finally {
+            await stage.dispose();
+          }
+        }
+        expect(await root.list().length, 3);
+      },
+    );
+  }
+
+  test(
+    'pending EPUB replacement during receipt write prevents rename',
+    () async {
+      final root = await Directory.systemTemp.createTemp('staged-');
+      addTearDown(() => root.delete(recursive: true));
+      final stage = StagedPublication(root);
+      final output = File('${root.path}/new.epub');
+      try {
+        stage.writeBytes(initial('fanqie').bytes);
+        await expectLater(
+          stage.commit(
+            output.path,
+            onPrepared: (_) async {
+              final temp = await root.list().single as Directory;
+              final file = await temp.list().single as File;
+              final content = await file.readAsBytes();
+              content.last ^= 1;
+              await file.writeAsBytes(content);
+            },
+          ),
+          throwsStateError,
+        );
+        expect(stage.saved, isFalse);
+        expect(await output.exists(), isFalse);
+      } finally {
+        await stage.dispose();
+      }
+      expect(await root.list().isEmpty, isTrue);
+    },
+  );
+
+  test('disk failure cannot downgrade the publication to a bare book', () {
+    var writes = 0;
+    expect(
+      () => buildDownloadEpub(
+        book,
+        text,
+        writer: (entries) {
+          writes++;
+          entries.take(2).toList();
+          throw const EpubWriteFailure();
+        },
+        options: const DownloadEpubOptions(allowWithoutReviews: true),
+        reviews: DownloadReviewData(reviews: [row('fanqie', 'first')]),
+      ),
+      throwsA(isA<EpubWriteFailure>()),
+    );
+    expect(writes, 1);
+  });
+
   test(
     'single pass commits a recoverable image-bearing copy before history completion',
     () async {

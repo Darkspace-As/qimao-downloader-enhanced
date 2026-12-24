@@ -13,9 +13,11 @@ export '../epub3_exporter.dart';
 enum ReviewEpubMode { disabled, appendix, linked, groupedFootnotes }
 
 class ReviewEpubResult {
-  final Uint8List bytes;
+  final EpubData data;
+  Uint8List get bytes => data.bytes;
   final List<String> warnings;
-  ReviewEpubResult(this.bytes, Iterable<String> warnings)
+  ReviewEpubResult(Uint8List bytes, Iterable<String> warnings) : this.output(MemoryEpub(bytes), warnings);
+  ReviewEpubResult.output(this.data, Iterable<String> warnings)
       : warnings = List.unmodifiable(warnings);
 }
 
@@ -26,6 +28,7 @@ class ReviewEpubExporter {
       : engine = engine ?? Epub3Exporter();
 
   ReviewEpubResult export(EpubBook book, {
+    EpubWriter writer = memoryEpub,
     Iterable<Review> reviews = const [],
     ReviewEpubMode mode = ReviewEpubMode.disabled,
     DateTime? modified,
@@ -45,14 +48,14 @@ class ReviewEpubExporter {
     // Preserve injected engines' export contract. The built-in engine can
     // defer compression until notes and assets have been incorporated.
     final publication = engine.runtimeType == Epub3Exporter
-        ? engine.buildArchive(book, modified: exportTime, css: css, configuration: configuration)
+        ? engine.buildArchive(book, deferChapters: true, modified: exportTime, css: css, configuration: configuration)
         : null;
     final external = publication == null
         ? engine.export(book, modified: exportTime, css: css, configuration: configuration)
         : null;
-    late final original = external ?? encodeEpubZip(publication!);
+    EpubData original() => external == null ? writer(publication!.files) : MemoryEpub(external);
     if (mode == ReviewEpubMode.disabled) {
-      return ReviewEpubResult(original, const []);
+      return ReviewEpubResult.output(original(), const []);
     }
     final warnings = <String>[];
     try {
@@ -68,8 +71,8 @@ class ReviewEpubExporter {
         }
         selected.add(review);
       }
-      if (selected.isEmpty) return ReviewEpubResult(original, warnings);
-      final source = publication ?? ZipDecoder().decodeBytes(original);
+      if (selected.isEmpty) return ReviewEpubResult.output(original(), warnings);
+      final source = publication ?? ZipDecoder().decodeBytes(external!);
       final replacements = <String, XmlDocument>{};
       XmlDocument read(String path) {
         return replacements.putIfAbsent(path, () {
@@ -113,7 +116,7 @@ class ReviewEpubExporter {
         }
       }
 
-      final rendered = <String, ArchiveFile>{};
+      ArchiveFile? rendered;
       var groupSerial = 0;
       // Only the active chapter needs a mutable XML tree and anchor index.
       // The -1 bucket holds book reviews and unmatched chapter references.
@@ -295,78 +298,97 @@ class ReviewEpubExporter {
         }
         if (chapterIndex >= 0) {
           replacements.remove(path);
-          rendered[path] = ArchiveFile.string(path, doc.toXmlString());
+          rendered = ArchiveFile.string(path, doc.toXmlString());
         }
       }
-      batches.forEach(render);
-      if (bookNotes.isNotEmpty) {
-        replacements['EPUB/reviews.xhtml'] = XmlDocument([
-          XmlProcessing('xml', 'version="1.0" encoding="UTF-8"'),
-          _el('html', {'xmlns': 'http://www.w3.org/1999/xhtml',
-            'lang': book.language, 'xml:lang': book.language}, [
-            _el('head', {}, [
-              _el('title', {}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]),
-              _el('link', {'rel': 'stylesheet', 'href': 'styles/book.css',
-                'type': 'text/css'}),
-            ]),
-            _el('body', {}, [_el('h1', {}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]), ...bookNotes]),
-          ]),
-        ]);
-        final opf = read('EPUB/package.opf');
-        _first(opf, 'manifest').children.add(_el('item', {
-          'id': 'review-appendix', 'href': 'reviews.xhtml',
-          'media-type': 'application/xhtml+xml',
-        }));
-        final spine = _first(opf, 'spine');
-        final nav = read('EPUB/nav.xhtml');
-        final list = _first(nav, 'ol');
-        final item = _el('itemref', {'idref': 'review-appendix'});
-        final link = _el('li', {}, [
-          _el('a', {'href': 'reviews.xhtml'}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]),
-        ]);
-        if (downloadMarker == null) {
-          spine.children.add(item);
-          list.children.add(link);
-        } else {
-          final chapterRef = spine.childElements.firstWhere((e) =>
-              e.getAttribute('idref')?.startsWith('chapter-') == true, orElse: () => spine.childElements.first);
-          spine.children.insert(spine.children.indexOf(chapterRef), item);
-          final firstChapter = list.childElements.firstWhere((e) =>
-              e.descendants.whereType<XmlElement>().any((a) => a.getAttribute('href')?.startsWith('text/chapter-') == true), orElse: () => list.childElements.first);
-          list.children.insert(list.children.indexOf(firstChapter), link);
-          if (source.findFile('EPUB/info.xhtml') != null) {
-            final info = read('EPUB/info.xhtml');
-            _first(info, 'body').children.add(_el('p', {'class': 'no-indent'}, [
-              _el('a', {'href': 'reviews.xhtml'}, [XmlText('查看书评')]),
-            ]));
-            _first(replacements['EPUB/reviews.xhtml']!, 'body').children.add(_el('p', {'class': 'no-indent'}, [
-              _el('a', {'href': 'info.xhtml'}, [XmlText('返回书籍信息')]),
-            ]));
+      Iterable<ArchiveFile> entries() sync* {
+        yield source.findFile('mimetype')!;
+        final books = batches.remove(-1);
+        if (books != null) render(-1, books);
+        // Emit every chapter in catalog order. Defer the OPF and navigation
+        // until the last marker, illustration and appendix are known.
+        final chapterPath = RegExp(r'^EPUB/text/chapter-(\d+)\.xhtml$');
+        for (final file in source.files) {
+          final match = chapterPath.firstMatch(file.name);
+          if (match == null) continue;
+          final index = int.parse(match[1]!) - 1;
+          final numbers = batches.remove(index);
+          if (numbers == null) {
+            yield file;
+          } else {
+            render(index, numbers);
+            yield rendered!;
+            rendered = null;
           }
         }
+        if (batches.isNotEmpty) throw StateError('Missing EPUB chapter');
+        if (bookNotes.isNotEmpty) {
+          replacements['EPUB/reviews.xhtml'] = XmlDocument([
+            XmlProcessing('xml', 'version="1.0" encoding="UTF-8"'),
+            _el('html', {'xmlns': 'http://www.w3.org/1999/xhtml',
+              'lang': book.language, 'xml:lang': book.language}, [
+              _el('head', {}, [
+                _el('title', {}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]),
+                _el('link', {'rel': 'stylesheet', 'href': 'styles/book.css',
+                  'type': 'text/css'}),
+              ]),
+              _el('body', {}, [_el('h1', {}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]), ...bookNotes]),
+            ]),
+          ]);
+          final opf = read('EPUB/package.opf');
+          _first(opf, 'manifest').children.add(_el('item', {
+            'id': 'review-appendix', 'href': 'reviews.xhtml',
+            'media-type': 'application/xhtml+xml',
+          }));
+          final spine = _first(opf, 'spine');
+          final nav = read('EPUB/nav.xhtml');
+          final list = _first(nav, 'ol');
+          final item = _el('itemref', {'idref': 'review-appendix'});
+          final link = _el('li', {}, [
+            _el('a', {'href': 'reviews.xhtml'}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]),
+          ]);
+          if (downloadMarker == null) {
+            spine.children.add(item);
+            list.children.add(link);
+          } else {
+            final chapterRef = spine.childElements.firstWhere((e) =>
+                e.getAttribute('idref')?.startsWith('chapter-') == true, orElse: () => spine.childElements.first);
+            spine.children.insert(spine.children.indexOf(chapterRef), item);
+            final firstChapter = list.childElements.firstWhere((e) =>
+                e.descendants.whereType<XmlElement>().any((a) => a.getAttribute('href')?.startsWith('text/chapter-') == true), orElse: () => list.childElements.first);
+            list.children.insert(list.children.indexOf(firstChapter), link);
+            if (source.findFile('EPUB/info.xhtml') != null) {
+              final info = read('EPUB/info.xhtml');
+              _first(info, 'body').children.add(_el('p', {'class': 'no-indent'}, [
+                _el('a', {'href': 'reviews.xhtml'}, [XmlText('查看书评')]),
+              ]));
+              _first(replacements['EPUB/reviews.xhtml']!, 'body').children.add(_el('p', {'class': 'no-indent'}, [
+                _el('a', {'href': 'info.xhtml'}, [XmlText('返回书籍信息')]),
+              ]));
+            }
+          }
+        }
+        for (final file in source.files) {
+          if (file.name == 'mimetype' || chapterPath.hasMatch(file.name)) continue;
+          final doc = replacements.remove(file.name);
+          yield doc == null ? file : ArchiveFile.string(file.name, doc.toXmlString());
+        }
+        for (final entry in replacements.entries) {
+          yield ArchiveFile.string(entry.key, entry.value.toXmlString());
+        }
+        yield* assets.values;
       }
-      final output = Archive();
-      final mime = utf8.encode('application/epub+zip');
-      output.addFile(ArchiveFile.noCompress('mimetype', mime.length, mime));
-      for (final file in source.files) {
-        if (file.name == 'mimetype') continue;
-        final doc = replacements.remove(file.name);
-        output.addFile(doc == null ? rendered.remove(file.name) ?? file :
-            ArchiveFile.string(file.name, doc.toXmlString()));
-      }
-      for (final entry in replacements.entries) {
-        output.addFile(ArchiveFile.string(entry.key, entry.value.toXmlString()));
-      }
-      for (final file in assets.values) {
-        output.addFile(file);
-      }
-      for (final file in output.files) {
+
+      final data = writer(entries().map((file) {
         file.lastModTime = exportTime.millisecondsSinceEpoch ~/ 1000;
-      }
-      return ReviewEpubResult(encodeEpubZip(output), warnings);
+        return file;
+      }));
+      return ReviewEpubResult.output(data, warnings);
+    } on EpubWriteFailure {
+      rethrow;
     } catch (_) {
       warnings.add('评论导出失败，已返回未经修改的正文 EPUB。请检查评论资料和文件容量。');
-      return ReviewEpubResult(original, warnings);
+      return ReviewEpubResult.output(original(), warnings);
     }
   }
 

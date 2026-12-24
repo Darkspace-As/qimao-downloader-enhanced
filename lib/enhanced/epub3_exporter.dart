@@ -9,6 +9,15 @@ import 'epub_title_page.dart';
 export 'epub_title_page.dart';
 export 'epub_configuration.dart';
 
+// Used exclusively by the ZIP writer and review renderer, which request
+// content once per pass. Public buildArchive still returns eager entries.
+class _ChapterEntry extends ArchiveFile {
+  _ChapterEntry(String path, this.render) : super(path, 0, const []);
+  final String Function() render;
+  @override
+  Uint8List get content => utf8.encode(render());
+}
+
 // A typed copy must not silently wrap invalid integers into a valid header.
 Uint8List? _imageCopy(List<int>? bytes) {
   if (bytes == null || (bytes is! Uint8List && bytes.any((b) => b < 0 || b > 255))) return null;
@@ -122,12 +131,13 @@ a { text-decoration: none; }
     String? css,
     EpubConfiguration? configuration,
   }) {
-    return encodeEpubZip(buildArchive(book, modified: modified, css: css, configuration: configuration));
+    return encodeEpubZip(buildArchive(book, modified: modified, css: css, configuration: configuration, deferChapters: true));
   }
 
   /// Assemble the publication before ZIP compression. The review exporter
   /// modifies separate entries and keeps this archive available for rollback.
   Archive buildArchive(EpubBook book, {
+    bool deferChapters = false,
     DateTime? modified,
     String? css,
     EpubConfiguration? configuration,
@@ -315,22 +325,29 @@ a { text-decoration: none; }
           ]));
         }
       }
-      final paragraphs = chapter.content.replaceAll('\r\n', '\n')
-          .replaceAll('\r', '\n').split('\n');
-      addText('EPUB/$href', _page(book, title, [
-        _element('section', {'class': 'chapter'}, [
-          if (config.showVolumeTitle && newVolume)
-            _element('h2', {'class': 'volume-title'}, [XmlText(group)]),
-          _element('h1', {}, [XmlText(title)]),
-          if (config.showUpdated && chapter.updated != null)
-            _element('p', {'class': 'updated'}, [
-              XmlText('更新时间：${chapter.updated!.toUtc().toIso8601String()}'),
-            ]),
-          for (final paragraph in paragraphs)
-            _element('p', {}, [XmlText(paragraph)]),
-          ...images,
-        ]),
-      ], cssHref: '../styles/book.css'));
+      String renderChapter() {
+        final paragraphs = chapter.content.replaceAll('\r\n', '\n')
+            .replaceAll('\r', '\n').split('\n');
+        return _page(book, title, [
+          _element('section', {'class': 'chapter'}, [
+            if (config.showVolumeTitle && newVolume)
+              _element('h2', {'class': 'volume-title'}, [XmlText(group)]),
+            _element('h1', {}, [XmlText(title)]),
+            if (config.showUpdated && chapter.updated != null)
+              _element('p', {'class': 'updated'}, [
+                XmlText('更新时间：${chapter.updated!.toUtc().toIso8601String()}'),
+              ]),
+            for (final paragraph in paragraphs)
+              _element('p', {}, [XmlText(paragraph)]),
+            ...images.map((node) => node.copy()),
+          ]),
+        ], cssHref: '../styles/book.css');
+      }
+      if (deferChapters) {
+        archive.addFile(_ChapterEntry('EPUB/$href', renderChapter));
+      } else {
+        addText('EPUB/$href', renderChapter());
+      }
     }
     addText('EPUB/nav.xhtml', _page(book, '目录', [
       _element('nav', {'epub:type': 'toc', 'id': 'toc'}, [

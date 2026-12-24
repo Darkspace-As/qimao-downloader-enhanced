@@ -1,7 +1,9 @@
 // Offline, synthetic 4000-chapter ordinary supplement benchmark.
 // Compile once using dart compile exe and run each workload in a fresh
-// process. Pass --photos for 800 distinct PNGs (about 40 MiB in total).
+// process. Use --body for a long ordinary export without reviews.
+// Pass --photos for 800 distinct PNGs (about 40 MiB in total).
 import 'dart:io';
+import 'package:swiftcat_downloader/enhanced/download/staged_epub.dart';
 import 'export_download_sample.dart' show fixturePng;
 import 'dart:convert';
 import 'package:swiftcat_downloader/models/book.dart';
@@ -39,18 +41,20 @@ EpubIllustration picture(int seed) {
 }
 
 Future<void> main(List<String> args) async {
-  if (args.isNotEmpty && (args.length != 1 || args.single != '--photos')) {
-    throw ArgumentError('Expected no arguments or --photos');
+  if (args.isNotEmpty &&
+      (args.length != 1 ||
+          !const ['--photos', '--body'].contains(args.single))) {
+    throw ArgumentError('Expected no arguments, --photos or --body');
   }
   final dir = await Directory.systemTemp.createTemp('maofan-supplement-');
   try {
-    await runTrial(dir, args.isNotEmpty);
+    await runTrial(dir, args.contains('--photos'), args.contains('--body'));
   } finally {
     await dir.delete(recursive: true);
   }
 }
 
-Future<void> runTrial(Directory dir, bool heavy) async {
+Future<void> runTrial(Directory dir, bool heavy, bool body) async {
   final image = EpubIllustration(bytes: fixturePng(120, 80), alt: '山水');
 
   const n = 4000;
@@ -58,7 +62,15 @@ Future<void> runTrial(Directory dir, bool heavy) async {
     n,
     (i) => BookChapter(id: 'c$i', title: '章节$i', sort: i + 1),
   );
-  final chapters = {for (final ch in catalog) ch.id: '正文 ${ch.id}'};
+  final chapters = {
+    for (final ch in catalog)
+      ch.id: body
+          ? List.generate(
+              64,
+              (i) => '正文 ${ch.id} 第$i段。山坡的树叶被风轻轻吹动，河对岸有一束微光。',
+            ).join('\n')
+          : '正文 ${ch.id}',
+  };
   final book = Book(
     bookId: 'synthetic',
     title: '原创测试图书',
@@ -87,6 +99,39 @@ Future<void> runTrial(Directory dir, bool heavy) async {
     rating: 3,
   );
   final watch = Stopwatch()..start();
+  if (body) {
+    final stage = StagedPublication(dir);
+    try {
+      final result = buildDownloadEpub(
+        book,
+        chapters,
+        writer: stage.write,
+        options: const DownloadEpubOptions(
+          bookReviews: false,
+          paragraphReviews: false,
+        ),
+        cover: image.bytes,
+        chapterImages: art,
+      );
+      if (result.warnings.isNotEmpty) throw StateError('Invalid book');
+      await stage.commit('${dir.path}/body.epub');
+      stdout.writeln(
+        jsonEncode({
+          'chapters': n,
+          'bodyBytes': chapters.values.fold<int>(
+            0,
+            (sum, text) => sum + utf8.encode(text).length,
+          ),
+          'elapsedMs': watch.elapsedMilliseconds,
+          'peakRssBytes': ProcessInfo.maxRss,
+          'epubBytes': result.length,
+        }),
+      );
+    } finally {
+      await stage.dispose();
+    }
+    return;
+  }
   List<Review> prior = [];
   PreservedEpubMedia media = PreservedEpubMedia.empty;
   for (var round = 1; round <= 2; round++) {
@@ -102,58 +147,63 @@ Future<void> runTrial(Directory dir, bool heavy) async {
         anchor: ReviewAnchor.capture([chapters['c$i']!], 0),
       ),
     );
-    final b = buildDownloadEpub(
-      book,
-      chapters,
-      options: const DownloadEpubOptions(
-        paragraphReviewLimit: 2,
-        bookReviewLimit: 2,
-      ),
-      cover: round == 1 ? image.bytes : null,
-      chapterImages: round == 1 ? art : const {},
-      reviews: DownloadReviewData(
-        bookComplete: true,
-        paragraphComplete: true,
-        reviews: [score, bookReview, ...next, next.last],
-        images: {
-          if (round == 1) bookReview: [image],
-          for (var i = 0; i < n; i += 10)
-            next[i]: [heavy ? picture(n * round + i) : image],
-        },
-      ),
-      preservedReviews: prior,
-      preservedMedia: media,
-    );
-    final recovered = EpubReviewRecovery.read(b.bytes, book);
-    EpubReviewRecovery.verifyPreserved(recovered, prior, media: media);
-    if (recovered.rows.length != 2 + n * round ||
-        recovered.media.chapterCount != 40 ||
-        recovered.media.cover == null ||
-        b.warnings.isNotEmpty ||
-        b.bookImageCount != 1 ||
-        b.paragraphImageCount != 400 * round ||
-        b.bookRatingOnlyCount != 1 ||
-        b.paragraphChapterCount != n) {
-      throw StateError('Invalid merge');
+    final stage = StagedPublication(dir);
+    try {
+      final b = buildDownloadEpub(
+        book,
+        chapters,
+        writer: stage.write,
+        options: const DownloadEpubOptions(
+          paragraphReviewLimit: 2,
+          bookReviewLimit: 2,
+        ),
+        cover: round == 1 ? image.bytes : null,
+        chapterImages: round == 1 ? art : const {},
+        reviews: DownloadReviewData(
+          bookComplete: true,
+          paragraphComplete: true,
+          reviews: [score, bookReview, ...next, next.last],
+          images: {
+            if (round == 1) bookReview: [image],
+            for (var i = 0; i < n; i += 10)
+              next[i]: [heavy ? picture(n * round + i) : image],
+          },
+        ),
+        preservedReviews: prior,
+        preservedMedia: media,
+      );
+      await stage.commit('${dir.path}/round$round.epub');
+      final recovered = EpubReviewRecovery.readData(b.data, book);
+      EpubReviewRecovery.verifyPreserved(recovered, prior, media: media);
+      if (recovered.rows.length != 2 + n * round ||
+          recovered.media.chapterCount != 40 ||
+          recovered.media.cover == null ||
+          b.warnings.isNotEmpty ||
+          b.bookImageCount != 1 ||
+          b.paragraphImageCount != 400 * round ||
+          b.bookRatingOnlyCount != 1 ||
+          b.paragraphChapterCount != n) {
+        throw StateError('Invalid merge');
+      }
+      prior = recovered.rows;
+      final hash = await WorkspaceEpubMedia.save(dir, recovered.media);
+      media = await WorkspaceEpubMedia.load(dir, hash);
+      recovered.media.verifyIn(media);
+      stdout.writeln(
+        jsonEncode({
+          'round': round,
+          'distinctPhotos': heavy,
+          'chapters': n,
+          'rows': prior.length,
+          'reviewImages': media.reviewCount,
+          'bodyImages': media.chapterCount,
+          'elapsedMs': watch.elapsedMilliseconds,
+          'peakRssBytes': ProcessInfo.maxRss,
+          'epubBytes': b.length,
+        }),
+      );
+    } finally {
+      await stage.dispose();
     }
-    prior = recovered.rows;
-    final hash = await WorkspaceEpubMedia.save(dir, recovered.media);
-    media = await WorkspaceEpubMedia.load(dir, hash);
-    recovered.media.verifyIn(media);
-    final path = '${dir.path}/round$round.epub';
-    File(path).writeAsBytesSync(b.bytes);
-    stdout.writeln(
-      jsonEncode({
-        'round': round,
-        'distinctPhotos': heavy,
-        'chapters': n,
-        'rows': prior.length,
-        'reviewImages': media.reviewCount,
-        'bodyImages': media.chapterCount,
-        'elapsedMs': watch.elapsedMilliseconds,
-        'peakRssBytes': ProcessInfo.maxRss,
-        'epubBytes': b.bytes.length,
-      }),
-    );
   }
 }

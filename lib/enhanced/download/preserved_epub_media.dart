@@ -141,7 +141,9 @@ class PreservedEpubMedia {
 /// Accept only paths emitted by the ordinary and incremental exporters.
 /// Do not follow file URLs or guess ownership from a filename alone.
 class EpubMediaReader {
-  EpubMediaReader(this.files, {this.reuse = PreservedEpubMedia.empty});
+  EpubMediaReader(this.files, {this.reuse = PreservedEpubMedia.empty, this.expectedPhotos = const {}});
+  // Hints never replace reading the serialized bytes and comparing digests.
+  final Map<String, List<EpubIllustration>> expectedPhotos;
   final PreservedEpubMedia reuse;
   final Map<String, ArchiveFile> files;
   final _reviews = <String, List<EpubIllustration>>{};
@@ -194,7 +196,7 @@ class EpubMediaReader {
   void article(XmlElement article, Review row, Map<String, String> manifest) {
     final images = <EpubIllustration>[];
     late final owner = PreservedEpubMedia.owner(row);
-    late final existing = reuse.reviews[owner];
+    late final existing = reuse.reviews[owner] ?? expectedPhotos[owner];
     final prefix = row.type == ReviewType.paragraph ? '../' : '';
     for (final element in article.descendants.whereType<XmlElement>().where(
       (e) => e.name.local == 'img',

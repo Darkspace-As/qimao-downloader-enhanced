@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import '../../models/book.dart';
 import 'download_epub.dart';
 import 'epub_review_recovery.dart';
+import 'staged_epub.dart';
 
 class EpubSnapshotInfo {
   const EpubSnapshotInfo({required this.digest, required this.bytes, required this.legacy,
@@ -27,9 +28,7 @@ class EpubSnapshotReader {
   Future<EpubReviewRecovery> readReviews() async {
     final file = File(_sourcePath);
     if (await file.length() > EpubReviewRecovery.maxFileBytes) throw StateError('原 EPUB 超过补评读取上限');
-    final bytes = await file.readAsBytes();
-    if (sha256.convert(bytes).toString() != _digest) throw StateError('原 EPUB 已变化');
-    return EpubReviewRecovery.read(bytes, book);
+    return FileEpub.verified(file, _digest, (data) => EpubReviewRecovery.readData(data, book));
   }
   Future<EpubSourceSnapshot> readRange(int first,int last) async {
     if (first<1 || last<first || last>book.catalog.length) throw RangeError('Invalid chapter range');
@@ -172,10 +171,13 @@ class EpubSourceSnapshot {
       intro:raw['intro'] as String,wordsNum:raw['words'] as int,tags:raw['tags'] as String,imgUrl:'',
       category:raw['category'] as String?,publishedDate:raw['published'] as String?,publicationStatus:raw['status'] as String?,catalog:catalog);
   }
-  static Future<void> save(List<int> epub,EpubSourceSnapshot snapshot) async {
+  static Future<void> save(List<int> epub,EpubSourceSnapshot snapshot) =>
+      saveDigest(_digest(epub), snapshot);
+
+  static Future<void> saveDigest(String digest,EpubSourceSnapshot snapshot) async {
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(digest)) throw ArgumentError('Invalid EPUB digest');
     final root=await _root();
     if(root==null) throw StateError('本地正文快照目录不可用');
-    final digest=_digest(epub);
     final target=Directory(p.join(root.path,'$digest.parts'));
     final existing = await FileSystemEntity.type(target.path,followLinks:false);
     if (existing != FileSystemEntityType.notFound) {

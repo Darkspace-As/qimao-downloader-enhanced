@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:convert';
 
 import '../../models/book.dart';
+import '../epub_zip.dart';
 import '../reviews/review.dart';
 import 'review_diagnostics.dart';
 import 'review_epub_audit.dart';
@@ -191,9 +192,14 @@ typedef DownloadContextReviewSource = Future<DownloadReviewData> Function(
   Book book, Map<String, String> chapters, DownloadEpubOptions options, void Function(String)? onStatus);
 
 class DownloadEpubResult {
-  const DownloadEpubResult(this.bytes, this.warnings, this.bookReviewCount, this.paragraphReviewCount,
+  DownloadEpubResult.output(this.data, this.warnings, this.bookReviewCount, this.paragraphReviewCount,
     {this.paragraphChapterCount, this.bookTextCount, this.bookRatingOnlyCount, this.bookImageCount, this.paragraphImageCount});
-  final Uint8List bytes;
+  DownloadEpubResult(Uint8List bytes, this.warnings, this.bookReviewCount, this.paragraphReviewCount,
+    {this.paragraphChapterCount, this.bookTextCount, this.bookRatingOnlyCount, this.bookImageCount, this.paragraphImageCount})
+    : data = MemoryEpub(bytes);
+  final EpubData data;
+  Uint8List get bytes => data.bytes;
+  int get length => data.length;
   final List<String> warnings;
   final int bookReviewCount, paragraphReviewCount;
   /// Null for legacy/other export paths without subtype evidence.
@@ -207,8 +213,8 @@ class DownloadEpubResult {
     if (bookTextCount != null && bookRatingOnlyCount != null)
       'writtenBookUnclassified': bookReviewCount - bookTextCount! - bookRatingOnlyCount!,
   };
-  DownloadEpubResult withWarnings(Iterable<String> values) => DownloadEpubResult(
-    bytes, List.unmodifiable(values), bookReviewCount, paragraphReviewCount,
+  DownloadEpubResult withWarnings(Iterable<String> values) => DownloadEpubResult.output(
+    data, List.unmodifiable(values), bookReviewCount, paragraphReviewCount,
     paragraphChapterCount: paragraphChapterCount, bookTextCount: bookTextCount,
     bookRatingOnlyCount: bookRatingOnlyCount, bookImageCount: bookImageCount, paragraphImageCount: paragraphImageCount);
   /// Chapters with at least one actually written, linked paragraph review.
@@ -248,6 +254,7 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   Map<String, List<EpubIllustration>> chapterImages = const {},
   List<Review> preservedReviews = const [],
   PreservedEpubMedia preservedMedia = PreservedEpubMedia.empty,
+  EpubWriter writer = memoryEpub,
   bool verifyRecovery = false,
 }) {
   options.validate();
@@ -393,7 +400,7 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
 .review-image img { max-width: 100%; height: auto; }
 .review + .review { border-top: 1px solid rgba(128,128,128,.35); padding-top: .6em; }
 ''';
-  final result = ReviewEpubExporter().export(epub, reviews: selected,
+  final result = ReviewEpubExporter().export(epub, writer: writer, reviews: selected,
     mode: selected.isEmpty ? ReviewEpubMode.disabled : ReviewEpubMode.groupedFootnotes,
     configuration: config, css: css, modified: modified,
     downloadMarker: options.marker.name, markerColor: options.markerColor,
@@ -407,14 +414,16 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
   }
   final ReviewEpubAudit audit;
   if (verifyRecovery || !preservedMedia.isEmpty) {
-    final recovered = EpubReviewRecovery.read(result.bytes, book, reuse: preservedMedia);
+    final recovered = EpubReviewRecovery.readData(result.data, book, reuse: preservedMedia,
+        expectedPhotos: {for (final row in selected)
+          if (images.containsKey(row)) PreservedEpubMedia.owner(row): images[row]!});
     EpubReviewRecovery.verifyPreserved(recovered, preservedReviews, media: preservedMedia);
     audit = recovered.audit;
     if (recovered.rows.length != audit.bookRows + audit.paragraphRows) {
       throw StateError('最终 EPUB 评论核验不一致');
     }
   } else {
-    audit = ReviewEpubAudit.inspect(result.bytes);
+    audit = result.data.inspect((archive) => ReviewEpubAudit.inspectArchive(archive, releaseContents: true));
   }
   warnings.addAll(audit.warnings);
   final expectedBookRows = selected.where((r) => r.type == ReviewType.book);
@@ -438,7 +447,7 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
     warnings.add('实际写入书评图片 ${audit.bookImageRows}/$expectedImages 张');
   }
   if (!options.allowWithoutReviews && warnings.isNotEmpty) throw StateError(warnings.join('；'));
-  return DownloadEpubResult(result.bytes, List.unmodifiable(warnings), audit.bookRows, audit.paragraphRows,
+  return DownloadEpubResult.output(result.data, List.unmodifiable(warnings), audit.bookRows, audit.paragraphRows,
     paragraphChapterCount: audit.paragraphChapterCount, bookTextCount: audit.bookTextRows,
     bookRatingOnlyCount: audit.bookRatingRows, bookImageCount: audit.bookImageRows,
     paragraphImageCount: audit.paragraphImageRows);
@@ -465,6 +474,7 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
   DownloadContextReviewSource? contextSource,
   List<Review> preservedReviews = const [],
   PreservedEpubMedia preservedMedia = PreservedEpubMedia.empty,
+  EpubWriter writer = memoryEpub,
   bool verifyRecovery = false,
   (int, int)? collectionRange,
 }) async {
@@ -516,7 +526,7 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
   }
   onStatus?.call('正在生成 EPUB3...');
   final result = buildDownloadEpub(book, chapters, options: options, reviews: data, cover: cover,
-    preservedReviews: preservedReviews, preservedMedia: preservedMedia, verifyRecovery: verifyRecovery);
-  ReviewDiagnostics.record('epub.result', {'bookRows': result.bookReviewCount, 'paragraphRows': result.paragraphReviewCount, 'bytes': result.bytes.length, 'warningCount': result.warnings.length});
+    preservedReviews: preservedReviews, preservedMedia: preservedMedia, writer: writer, verifyRecovery: verifyRecovery);
+  ReviewDiagnostics.record('epub.result', {'bookRows': result.bookReviewCount, 'paragraphRows': result.paragraphReviewCount, 'bytes': result.length, 'warningCount': result.warnings.length});
   return result.withWarnings({...result.warnings, ...data.sourceWarnings});
 }

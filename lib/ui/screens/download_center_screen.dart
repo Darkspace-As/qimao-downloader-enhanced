@@ -1,5 +1,5 @@
 import 'package:crypto/crypto.dart';
-import '../../core/book_downloader.dart';
+import '../../enhanced/download/staged_epub.dart';
 import '../../core/ios_book_transfer.dart';
 import '../../enhanced/download/epub_review_recovery.dart';
 import '../../enhanced/download/fanqie_novel_bundle.dart';
@@ -196,6 +196,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     setState(() => _busy = true);
     String? id;
     var pending = false;
+    StagedPublication? stage;
     try {
       final picked = await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json'],withData:false);
       if (picked == null || !mounted || ref.read(downloadProvider).isDownloading) return;
@@ -209,17 +210,18 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       if (sourcePath == null || await File(sourcePath).length() > EpubReviewRecovery.maxFileBytes) {
         throw StateError('原书不可用或超限');
       }
-      final bytes = await File(sourcePath).readAsBytes();
-      if (sha256.convert(bytes).toString() != record['outputSha256']) throw StateError('原书已变化');
-      final (bundle, old) = FanqieNovelBundle.supplementInput(history:record,bytes:bytes,
-          input:await File(inputPath).readAsString());
+      final json = await File(inputPath).readAsString();
+      final (bundle, old) = await FileEpub.verified(File(sourcePath), record['outputSha256'] as String,
+          (data) => FanqieNovelBundle.supplementInput(history:record,source:data,input:json));
       final settings = await DownloadSettings.load();
       if (!settings.wantsReviews) {
         _notify('请先在书籍设置开启书评或段评');
         return;
       }
       final book = bundle.book;
-      final result = bundle.exportEpub(settings,1,book.catalog.length,baseline:old);
+      final dir = await bookDownloadDirectory(epub:true);
+      stage = StagedPublication(dir, fanqie:true);
+      final result = bundle.exportEpub(settings,1,book.catalog.length,baseline:old,writer:stage.write);
       final added = result.bookReviewCount + result.paragraphReviewCount - old.rows.length;
       final imageDelta = (result.bookImageCount ?? 0) + (result.paragraphImageCount ?? 0) - old.media.reviewCount;
       if (!mounted || ref.read(downloadProvider).isDownloading) return;
@@ -229,7 +231,6 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       }
       if (!await _confirm('保存补评副本？', '保留原评论 ${old.rows.length} 条、配图 ${old.media.reviewCount} 张、正文插图 ${old.media.chapterCount} 张。新增评论 $added 条、配图 $imageDelta 张。仅核验本地资料，未确认来源全量。')) return;
       if (!mounted || ref.read(downloadProvider).isDownloading) return;
-      final dir = await bookDownloadDirectory(epub:true);
       final path = await unusedBookPath(p.join(dir.path,'番茄-${safeBookFileName(book.title,book.bookId)}-补评.epub'));
       final history = <String,dynamic>{'source':'fanqie','bookId':book.bookId,'title':book.title,
         'author':book.author,'wordsNum':book.wordsNum,'format':'epub','path':path,
@@ -237,10 +238,10 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         'startedAt':DateTime.now().toUtc().toIso8601String(),'status':'进行中','progress':0.0};
       final task = await DownloadHistory.begin(history);
       id = task;
-      await BookDownloader.writeVerifiedEpub(path,result.bytes,onPrepared:(digest) async {
+      await stage.commit(path,onPrepared:(digest) async {
         await DownloadHistory.update(task,{...history,'status':'待确认文件','outputCommitVersion':1,
           'preparedStatus':'部分完成','completedChapters':book.catalog.length,
-          'reviewFinalized':true,'outputSha256':digest,'bytes':result.bytes.length,
+          'reviewFinalized':true,'outputSha256':digest,'bytes':result.length,
           'warnings':['仅核验本地资料，未确认来源全量',...result.warnings],
           'metrics':{...result.bookWriteMetrics,'writtenParagraph':result.paragraphReviewCount,
             'writtenParagraphChapters':result.paragraphChapterCount,'outputEpubSha256':digest,
@@ -257,6 +258,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       _notify(pending ? '请在任务管理核验补评副本，原书已保留' :
           '未生成副本，请检查原书、同书资料、章节范围和图片。原书已保留');
     } finally {
+      await stage?.dispose();
       if (mounted) { setState(() => _busy = false); _refresh(); }
     }
   }
