@@ -59,6 +59,29 @@ class ParagraphCoverage {
   }
 
   int count(String state) => states.split('').where((s) => s == state).length;
+
+  /// Bounded summary of observed states, not a claim of source completeness.
+  Map<String, int> get counts => _countsBetween(0, states.length);
+
+  Map<String, int> _countsBetween(int start, int end) {
+    final result = {for (final state in labels.keys) state: 0};
+    for (var i = start; i < end; i++) {
+      final state = states[i];
+      result[state] = result[state]! + 1;
+    }
+    return Map.unmodifiable(result);
+  }
+
+  /// Consecutive chapter ranges retain all mixed states rather than selecting
+  /// a majority color that might conceal gaps or errors.
+  Iterable<({int first, int last, Map<String, int> counts})> buckets({int maxBuckets = 60}) sync* {
+    if (maxBuckets < 1 || maxBuckets > 120) throw ArgumentError('Invalid coverage bucket limit');
+    final size = (states.length + maxBuckets - 1) ~/ maxBuckets;
+    for (var start = 0; start < states.length; start += size) {
+      final end = start + size < states.length ? start + size : states.length;
+      yield (first: start + 1, last: end, counts: _countsBetween(start, end));
+    }
+  }
   bool get complete => !states.contains(RegExp(r'[UEAP]'));
 
   /// Recommend the earliest genuinely unfinished range in the saved snapshot.

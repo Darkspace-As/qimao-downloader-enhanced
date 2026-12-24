@@ -19,6 +19,7 @@ import '../../enhanced/download/paragraph_collection_plan.dart';
 import '../../enhanced/download/continuous_review_workspace.dart';
 import 'paragraph_management_screen.dart';
 import '../widgets/review_task_budget_dialog.dart';
+import '../widgets/paragraph_coverage_chart.dart';
 import 'long_review_archive_screen_stub.dart' if (dart.library.io) 'long_review_archive_screen.dart';
 
 class DownloadCenterScreen extends ConsumerStatefulWidget {
@@ -390,13 +391,12 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         if (metrics['collectionFirst'] != null)
           Text('本轮仅采集第 ${metrics['collectionFirst']}–${metrics['collectionLast']} 章；其余章节保留原评论，输出全书。'),
         const SizedBox(height: 8),
-        for (final entry in ParagraphCoverage.labels.entries)
-          Text('${entry.value}：${coverage.count(entry.key)} 章'),
+        ParagraphCoverageChart(coverage: coverage),
         if (historical != null) ...[
           const Divider(),
           const Text('跨轮历史来源观察（本副本章节范围）'),
           Text('曾核验章节：${historical.states.length - historical.count('U')} / ${historical.states.length} 章'),
-          Text('最近一次有效观察达到目标或无段评：${historical.count('C') + historical.count('N')} 章'),
+          ParagraphCoverageChart(coverage: historical, compact: true),
           const Text('未重新核验的章节沿用历史状态；不保证来源当前完整，也不保证已写入全部评论。'),
           for (final span in historical.ranges.take(100))
             Text('第 ${span.first}–${span.last} 章 · ${ParagraphCoverage.labels[span.state]}'),
@@ -488,7 +488,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         if (coverage == null && metrics is Map && metrics['writtenParagraphChapters'] is int)
           Text('本 EPUB 含段评章节 ${metrics['writtenParagraphChapters']} / ${record['requestedChapters'] ?? '—'} 章（非来源完整率）'),
         if (coverage != null && metrics is Map) ...[
-          Text('段评目标完成 ${coverage.count('C') + coverage.count('N')} / ${coverage.states.length} 章'),
+          const SizedBox(height: 8),
+          ParagraphCoverageChart(coverage: coverage, compact: true),
           TextButton(onPressed: () => _showCoverage(coverage, metrics), child: const Text('查看段评收录报告')),
         ],
         if (record['collectionFirst'] != null)
@@ -626,6 +627,12 @@ class _TaskMetrics extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     Text(value('title'), style: Theme.of(context).textTheme.titleMedium),
+    if (metrics['paragraphEnabled'] == true)
+      if (ParagraphCoverage.parse(metrics['paragraphCoverageV1'],
+          expectedChapters: metrics['totalChapters'] is int ? metrics['totalChapters'] as int : null)
+          case final ParagraphCoverage coverage)
+        Padding(padding: const EdgeInsets.only(top: 12),
+          child: ParagraphCoverageChart(coverage: coverage, compact: true)),
     row('正文核验', '${value('bodyChapters')} / ${value('totalChapters')} 章', ratio('bodyChapters', 'totalChapters')),
     if (metrics['bodyPhase'] == 'transfer')
       row('文件传输', metrics['receivedBytes'] is num ? '${((metrics['receivedBytes'] as num) / 1048576).toStringAsFixed(2)} MiB' : '等待数据', ratio('receivedBytes', 'totalBytes')),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../enhanced/download/paragraph_collection_plan.dart';
 import '../../enhanced/download/paragraph_coverage.dart';
+import '../widgets/paragraph_coverage_chart.dart';
 
 class ParagraphManagementScreen extends StatefulWidget {
   const ParagraphManagementScreen({super.key,required this.record});
@@ -42,6 +43,24 @@ class _ParagraphManagementScreenState extends State<ParagraphManagementScreen> {
           if(metrics['rc16PlannedGap']!=null) Text('上轮计划缺口：${metrics['rc16PlannedGap']} 条（不是全书总量）'),
           const Text('历史观察不代表当前来源完整。所有采集均需主动确认；普通单轮最多1000次请求、30分钟。'),
         ]))),
+        if(historical!=null) ...[
+          const SizedBox(height:12),
+          Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('历史收录观察',style:Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height:12),
+              ParagraphCoverageChart(coverage:historical),
+            ]))),
+        ],
+        if(scanned!=null) ...[
+          const SizedBox(height:12),
+          Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('最近独立扫描',style:Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height:12),
+              ParagraphCoverageChart(coverage:scanned),
+            ]))),
+        ],
         const SizedBox(height:12),
         Card(child:Column(children:[
           ListTile(title:const Text('采集策略'),subtitle:DropdownButton<ParagraphCollectionStrategy>(
