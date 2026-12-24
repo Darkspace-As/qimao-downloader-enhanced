@@ -11,6 +11,10 @@ concurrency:
 jobs:
   reader:
     if: github.ref == 'refs/heads/dev/maofan-v3-codex-unified' || github.ref == 'refs/heads/dev/maofan-v3'
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
     runs-on: macos-15-intel
     timeout-minutes: 65
     steps:
@@ -23,8 +27,8 @@ jobs:
           sudo xcode-select -s "$selected/Contents/Developer"
           xcodebuild -version
           xcrun simctl list runtimes
-      - name: Warm up the iPhone while building
-        run: python3 tool/run_simulator_smoke.py --boot
+      - name: Warm up one device while building
+        run: python3 tool/run_simulator_smoke.py --boot ${{ matrix.device }}
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -49,16 +53,13 @@ jobs:
       - name: Build simulator entry point
         if: always() && !cancelled()
         run: flutter build ios --simulator --debug -t tool/simulator_smoke.dart
-      - name: iPhone light mode screenshots with native bridge
+      - name: Capture native navigation and settings
         if: always() && !cancelled()
-        run: python3 tool/run_simulator_smoke.py iPhone
-      - name: iPad dark mode screenshots with native bridge
-        if: always() && !cancelled()
-        run: python3 tool/run_simulator_smoke.py iPad
+        run: python3 tool/run_simulator_smoke.py ${{ matrix.device }}
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
         with:
-          name: maofan-simulator-${{ github.run_id }}
+          name: maofan-simulator-${{ matrix.device }}-${{ github.run_id }}
           path: build/simulator-evidence/
           if-no-files-found: warn
           retention-days: 14

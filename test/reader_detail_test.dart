@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:swiftcat_downloader/main.dart' show appTheme;
+import 'package:swiftcat_downloader/providers/theme_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 import 'package:swiftcat_downloader/providers/book_provider.dart';
@@ -11,6 +13,27 @@ import 'package:swiftcat_downloader/enhanced/download/fanqie_service_client.dart
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 
 void main() {
+  test('native prominent book button preserves contrast across palettes', () {
+    for (final palette in AppPalette.values) {
+      for (final brightness in Brightness.values) {
+        final primary = appTheme(palette, brightness).colorScheme.primary;
+        final tint = bookActionTint(primary);
+        final actual = Color(tint.toARGB32());
+        expect(
+          1.05 / (actual.computeLuminance() + 0.05),
+          greaterThan(6),
+          reason: '${palette.name} ${brightness.name}',
+        );
+        if (primary.computeLuminance() <= .11) {
+          expect(actual.toARGB32(), primary.toARGB32());
+        }
+      }
+    }
+    for (final seed in [Colors.white, Colors.yellow, Colors.cyanAccent]) {
+      expect(bookActionTint(seed).computeLuminance(), lessThanOrEqualTo(.11));
+    }
+  });
+
   final book = Book(
     bookId: '123',
     title: '山海',

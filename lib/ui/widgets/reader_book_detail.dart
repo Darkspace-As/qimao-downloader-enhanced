@@ -204,7 +204,12 @@ class _ReaderBookDetailState extends ConsumerState<ReaderBookDetail> {
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
     final wide = size.width >= 780 * scale && size.height >= 500;
     final glass =
-        _glass && scale <= 1.18 && size.width >= 350 && size.height >= 460;
+        _glass &&
+        !MediaQuery.highContrastOf(context) &&
+        !MediaQuery.boldTextOf(context) &&
+        scale <= 1.18 &&
+        size.width >= 350 &&
+        size.height >= 460;
     final inset = ((size.width - 850) / 2).clamp(16.0, double.infinity);
     final header = _header(theme, score, people, wide);
     Widget section(String title, List<Widget> children) => Card(
@@ -365,7 +370,12 @@ class _ReaderBookDetailState extends ConsumerState<ReaderBookDetail> {
                     left: 0,
                     right: 0,
                     height: 68,
-                    child: _Bar(false, '', action),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 570),
+                        child: _Bar(false, '', action),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -554,6 +564,17 @@ class _ReaderBookDetailState extends ConsumerState<ReaderBookDetail> {
   }
 }
 
+// UIKit's prominent action uses a light label even in dark mode. The
+// platform composites a highlight on top, so reserve additional contrast.
+Color bookActionTint(Color primary) {
+  const black = Color(0xff000000);
+  for (var step = 0; step < 20; step++) {
+    final tint = Color.lerp(primary, black, step / 20)!;
+    if (tint.computeLuminance() <= .11) return tint;
+  }
+  return black;
+}
+
 class _Bar extends StatefulWidget {
   const _Bar(this.top, this.title, this.action);
   final bool top;
@@ -582,7 +603,11 @@ class _BarState extends State<_Bar> {
         'top': widget.top,
         'title': widget.title,
         'dark': theme.brightness == Brightness.dark,
-        'accent': theme.colorScheme.primary.toARGB32(),
+        'accent':
+            (widget.top
+                    ? theme.colorScheme.primary
+                    : bookActionTint(theme.colorScheme.primary))
+                .toARGB32(),
       },
       onPlatformViewCreated: (id) {
         if (!mounted) return;
