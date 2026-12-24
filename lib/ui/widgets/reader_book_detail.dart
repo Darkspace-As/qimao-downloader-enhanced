@@ -141,15 +141,6 @@ class _ReaderBookDetailState extends ConsumerState<ReaderBookDetail> {
     final people = fields['评价人数'] ?? book.evaluationCount;
     final total = observed?.evaluation.commentCount ?? _preview?.reportedTotal;
     final client = ref.watch(fanqieContentProvider);
-    final status = !consent
-        ? '评论自动加载已关闭'
-        : q
-        ? ref.watch(autoReviewStatusProvider)[id] ?? '暂未取得读者评价'
-        : client == null
-        ? '来源暂未提供获准的书评'
-        : _failed
-        ? '暂时无法加载书评'
-        : _preview?.statusLabel ?? '正在读取评价';
     final fetched =
         observed?.inSourceOrder ?? _preview?.rows.map(Review.fromJson).toList();
     final reviews = consent
@@ -157,6 +148,21 @@ class _ReaderBookDetailState extends ConsumerState<ReaderBookDetail> {
               task?.where((r) => r.type == ReviewType.book).toList() ??
               <Review>[]
         : <Review>[];
+    final status = !consent
+        ? '评论自动加载已关闭'
+        : q
+        ? ref.watch(autoReviewStatusProvider)[id] ??
+              observed?.warning ??
+              (reviews.isNotEmpty
+                  ? '已载入 ${reviews.length} 条评价'
+                  : observed == null
+                  ? '暂未取得读者评价'
+                  : '暂无书评')
+        : client == null
+        ? '来源暂未提供获准的书评'
+        : _failed
+        ? '暂时无法加载书评'
+        : _preview?.statusLabel ?? '正在读取评价';
     final other = consent
         ? task ?? session?.toDownload(book).reviews ?? <Review>[]
         : <Review>[];
@@ -379,26 +385,34 @@ class _ReaderBookDetailState extends ConsumerState<ReaderBookDetail> {
     );
   }
 
-  Widget _actions(ValueChanged<String> action) => Wrap(
-    alignment: WrapAlignment.center,
-    spacing: 8,
-    runSpacing: 6,
-    children: [
-      FilledButton.icon(
-        onPressed: () => action('epub'),
-        icon: const Icon(Icons.download_rounded),
-        label: const Text('整本 EPUB'),
-      ),
-      OutlinedButton(
-        onPressed: () => action('bookReviews'),
-        child: const Text('下载书评'),
-      ),
-      OutlinedButton(
-        onPressed: () => action('notes'),
-        child: const Text('下载段评'),
-      ),
-    ],
-  );
+  Widget _actions(ValueChanged<String> action) {
+    const padding = EdgeInsets.symmetric(horizontal: 12, vertical: 10);
+    final secondary = OutlinedButton.styleFrom(padding: padding);
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        FilledButton.icon(
+          style: FilledButton.styleFrom(padding: padding),
+          onPressed: () => action('epub'),
+          icon: const Icon(Icons.download_rounded),
+          label: const Text('整本 EPUB'),
+        ),
+        OutlinedButton(
+          style: secondary,
+          onPressed: () => action('bookReviews'),
+          child: const Text('下载书评'),
+        ),
+        OutlinedButton(
+          style: secondary,
+          onPressed: () => action('notes'),
+          child: const Text('下载段评'),
+        ),
+      ],
+    );
+  }
+
   Widget _header(ThemeData theme, String? score, String? people, bool wide) {
     final tags = {
       if (book.category != null) book.category!,

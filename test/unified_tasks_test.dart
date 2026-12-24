@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'package:swiftcat_downloader/enhanced/download/qimao_review_data.dart';
+import 'package:swiftcat_downloader/providers/book_provider.dart';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -158,6 +161,85 @@ void main() {
       expect(cache.dir.existsSync(), false);
     },
   );
+  test(
+    'revocation clears preview caches and a late response cannot survive reauthorization',
+    () async {
+      final started = Completer<void>();
+      final release = Completer<void>();
+      final provider = ProviderContainer(
+        overrides: [
+          fanqieContentProvider.overrideWithValue(
+            FanqieServiceClient((path, params) async {
+              expect(path, '/api/comment');
+              started.complete();
+              await release.future;
+              return {
+                'book_id': '123',
+                'scope': 'book_reviews',
+                'has_more': false,
+                'total': 1,
+                'comments': [
+                  {'comment_id': 'late', 'text': '已过期的响应'},
+                ],
+              };
+            }, interval: Duration.zero),
+          ),
+        ],
+      );
+      addTearDown(provider.dispose);
+      final change = provider.read(setReviewAccessProvider);
+      await change(true);
+      final book = await client.detail('123');
+      final row = Review(type: ReviewType.book, id: 'a', rating: 2);
+      final page = QimaoBookReviews(const BookEvaluation(commentCount: 1), [
+        row,
+      ]);
+      provider.read(qimaoReviewSessionsProvider.notifier).state = {
+        '123': QimaoReviewSession(bookReviews: page),
+      };
+      provider.read(verifiedPreviewProvider.notifier).state = {
+        '123': (DateTime.now(), ReviewSort.hot, page),
+      };
+      provider.read(fanqieRecentProvider.notifier).state = {
+        '123': [row],
+      };
+      provider.read(autoReviewStatusProvider.notifier).state = {'123': '已加载'};
+      provider.read(qimaoEvaluationCacheProvider.notifier).state = {
+        '123': {'评分': '9'},
+      };
+      provider.read(qimaoTaskReviewsProvider.notifier).state = {
+        '123': DownloadReviewData(reviews: [row]),
+      };
+      await provider
+          .read(readerTasksProvider.notifier)
+          .enqueue(ReaderSite.fanqie, book, ReaderAction.bookReviews);
+      await started.future.timeout(const Duration(seconds: 5));
+      final job = provider.read(readerTasksProvider).single;
+      await change(false);
+      expect(await provider.read(reviewConsentProvider.future), isFalse);
+      expect(provider.read(qimaoReviewSessionsProvider), isEmpty);
+      expect(provider.read(verifiedPreviewProvider), isEmpty);
+      expect(provider.read(qimaoTaskReviewsProvider), isEmpty);
+      expect(provider.read(qimaoEvaluationCacheProvider), isEmpty);
+      expect(provider.read(autoReviewStatusProvider), isEmpty);
+      expect(provider.read(fanqieRecentProvider), isEmpty);
+      await change(true);
+      expect(await provider.read(reviewConsentProvider.future), isTrue);
+      release.complete();
+      for (
+        var n = 0;
+        n < 500 && provider.read(readerTasksProvider).isNotEmpty;
+        n++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(provider.read(readerTasksProvider), isEmpty);
+      expect((await DownloadHistory.readRecord(job.id))['status'], '失败');
+      expect(await DownloadHistory.existingPath(job.id), isNull);
+      expect(provider.read(fanqieRecentProvider), isEmpty);
+    },
+  );
+
   test(
     'one tap, persistent retry and separate reviews use real history receipts',
     () async {

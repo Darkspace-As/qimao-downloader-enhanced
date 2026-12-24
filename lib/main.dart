@@ -53,10 +53,11 @@ ThemeData appTheme(AppPalette palette, Brightness brightness, {Color? customColo
     dynamicSchemeVariant: palette==AppPalette.monochrome?DynamicSchemeVariant.monochrome:
       palette==AppPalette.graphite||palette==AppPalette.silver||palette==AppPalette.custom?DynamicSchemeVariant.fidelity:DynamicSchemeVariant.tonalSpot);
   final dark=brightness==Brightness.dark;
+  final font = defaultTargetPlatform == TargetPlatform.iOS ? null : 'HarmonyOSSansSC';
   return ThemeData(
     colorScheme: scheme,
     useMaterial3: true,
-    fontFamily: defaultTargetPlatform==TargetPlatform.iOS?null:'HarmonyOSSansSC',
+    fontFamily: font,
     listTileTheme:ListTileThemeData(iconColor:scheme.primary,contentPadding:const EdgeInsets.symmetric(horizontal:18,vertical:3)),
     dividerTheme:DividerThemeData(color:scheme.outlineVariant.withValues(alpha:.55),thickness:.6),
     scaffoldBackgroundColor: Colors.transparent,
@@ -68,7 +69,7 @@ ThemeData appTheme(AppPalette palette, Brightness brightness, {Color? customColo
     dialogTheme: DialogThemeData(backgroundColor:scheme.surfaceContainerHigh,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(28))),
     filledButtonTheme: FilledButtonThemeData(style:FilledButton.styleFrom(minimumSize:const Size(0,48),shape:const StadiumBorder(),animationDuration:const Duration(milliseconds:320))),
     outlinedButtonTheme: OutlinedButtonThemeData(style:OutlinedButton.styleFrom(minimumSize:const Size(0,46),shape:const StadiumBorder(),animationDuration:const Duration(milliseconds:320))),
-    appBarTheme: AppBarTheme(centerTitle:true,titleTextStyle:TextStyle(fontSize:18,fontWeight:FontWeight.w600,color:scheme.onSurface),
+    appBarTheme: AppBarTheme(centerTitle:true,titleTextStyle:TextStyle(fontFamily:font,fontSize:18,fontWeight:FontWeight.w600,color:scheme.onSurface),
       backgroundColor: scheme.surface.withValues(alpha:.78),
       foregroundColor: scheme.onSurface,
       elevation: 0,

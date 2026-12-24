@@ -53,6 +53,31 @@ final fanqieRecentProvider = StateProvider<Map<String, List<Review>>>(
   (ref) => const {},
 );
 
+// Keep the write and cache invalidation together even if the settings route
+// closes during the write. This does not touch files, tasks or checkpoints.
+final setReviewAccessProvider = Provider<Future<void> Function(bool)>((ref) {
+  return (enabled) async {
+    await DownloadSettings.saveReviewConsent(enabled);
+    if (!enabled) {
+      ref.read(reviewAccessRevisionProvider.notifier).state++;
+      ref.read(qimaoCollectorProvider)
+        ..pause()
+        ..clearCache();
+      ref.read(fanqieRecentProvider.notifier).state = const {};
+      ref.read(qimaoReviewSessionsProvider.notifier).state = const {};
+      ref.read(qimaoTaskReviewsProvider.notifier).state = const {};
+      ref.read(verifiedPreviewProvider.notifier).state = const {};
+      ref.read(qimaoEvaluationCacheProvider.notifier).state = const {};
+      ref.read(autoReviewStatusProvider.notifier).state = const {};
+    }
+    ref.invalidate(reviewConsentProvider);
+    if (enabled) {
+      final book = ref.read(bookProvider).book;
+      if (book != null) await ref.read(autoBookReviewLoaderProvider)(book);
+    }
+  };
+});
+
 class ReaderJob {
   ReaderJob(this.site, this.book, this.action, this.id);
   final ReaderSite site;
@@ -229,7 +254,11 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
     final notes = job.action == ReaderAction.notes;
     final txt = job.action == ReaderAction.txt;
     final defaults = await DownloadSettings.load();
+    final revision = ref.read(reviewAccessRevisionProvider);
     final consent = await ref.read(reviewConsentProvider.future);
+    bool revoked() =>
+        revision != ref.read(reviewAccessRevisionProvider) ||
+        ref.read(reviewConsentProvider).asData?.value != true;
     final q = job.site == ReaderSite.qimao;
     final client = ref.read(fanqieContentProvider);
     if ((notes || isBook) && !consent) {
@@ -300,7 +329,7 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
               id,
               options.bookReviewLimit,
               (cursor) async {
-                if (!await ref.read(reviewConsentProvider.future)) {
+                if (revoked()) {
                   throw const _Unavailable('评论授权已关闭');
                 }
                 return source.fetchBook(
@@ -321,12 +350,8 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
             final report = await client!.previewBookReviews(
               book.bookId,
               options.bookReviewLimit,
-              cancelled: () =>
-                  ref.read(reviewConsentProvider).asData?.value != true,
+              cancelled: revoked,
             );
-            if (!await ref.read(reviewConsentProvider.future)) {
-              throw const _Unavailable('评论授权已关闭');
-            }
             warnings.addAll(report.warnings);
             rows.addAll(
               report.rows.map((row) => Review.fromJson({...row, 'bookId': id})),
@@ -337,6 +362,7 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
               'bookReportedTotal': report.reportedTotal,
             });
           }
+          if (revoked()) throw const _Unavailable('评论授权已关闭');
           if (rows.isEmpty) throw const _Unavailable('来源未返回可保存的书评，未生成空文件');
           final info = Book(
             bookId: id,
@@ -393,13 +419,12 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
               }
             },
             cancelled: () =>
-                job.pause ||
-                (consent &&
-                    options.wantsReviews &&
-                    ref.read(reviewConsentProvider).asData?.value != true),
+                job.pause || (consent && options.wantsReviews && revoked()),
             onStatus: status,
           );
-          if (job.pause) throw const FanqiePaused();
+          if (job.pause || (consent && options.wantsReviews && revoked())) {
+            throw const FanqiePaused();
+          }
           if (notes &&
               !bundle.reviews.any((r) => r.type == ReviewType.paragraph)) {
             throw const _Unavailable('本次未取得可以准确定位的段评');
@@ -447,6 +472,9 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
         await stage.commit(
           target,
           onPrepared: (digest) async {
+            if (consent && options.wantsReviews && revoked()) {
+              throw const _Unavailable('评论授权已关闭');
+            }
             await DownloadHistory.update(job.id, {
               ...record,
               'status': '待确认文件',

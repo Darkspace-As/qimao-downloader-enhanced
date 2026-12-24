@@ -97,6 +97,13 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('山海'), findsOneWidget);
           expect(find.textContaining('9.3'), findsOneWidget);
+          expect(find.textContaining('暂未取得读者评价'), findsNothing);
+          if (size.width == 375) {
+            final y = tester.getCenter(find.text('整本 EPUB')).dy;
+            for (final label in ['下载书评', '下载段评']) {
+              expect(tester.getCenter(find.text(label)).dy, closeTo(y, 2));
+            }
+          }
           for (final label in ['整本 EPUB', '下载书评', '下载段评']) {
             expect(find.text(label), findsOneWidget);
           }
@@ -115,6 +122,9 @@ void main() {
           expect(find.text('第121章'), findsOneWidget);
           await tester.pageBack();
           await tester.pumpAndSettle();
+          if (site == ReaderSite.qimao) {
+            expect(find.textContaining('已载入 2 条评价'), findsOneWidget);
+          }
           await tap('展开全文');
           await tap('查看全部已载入书评（2）');
           expect(find.text('${site.label}书评预览'), findsOneWidget);

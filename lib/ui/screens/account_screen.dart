@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../enhanced/download/download_settings.dart';
 import '../../providers/book_provider.dart';
 import '../../providers/reader_tasks.dart';
 
@@ -60,40 +59,9 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                             : (value) async {
                                 setState(() => _savingReviewConsent = true);
                                 try {
-                                  await DownloadSettings.saveReviewConsent(
+                                  await ref.read(setReviewAccessProvider)(
                                     value,
                                   );
-                                  if (!mounted) return;
-                                  ref.invalidate(reviewConsentProvider);
-                                  if (!value) {
-                                    ref
-                                        .read(qimaoCollectorProvider)
-                                        .clearCache();
-                                    ref
-                                            .read(fanqieRecentProvider.notifier)
-                                            .state =
-                                        const {};
-                                    ref
-                                            .read(
-                                              qimaoReviewSessionsProvider
-                                                  .notifier,
-                                            )
-                                            .state =
-                                        const {};
-                                    ref
-                                            .read(
-                                              qimaoTaskReviewsProvider.notifier,
-                                            )
-                                            .state =
-                                        const {};
-                                  } else {
-                                    final book = ref.read(bookProvider).book;
-                                    if (book != null) {
-                                      await ref.read(
-                                        autoBookReviewLoaderProvider,
-                                      )(book);
-                                    }
-                                  }
                                 } catch (_) {
                                   if (context.mounted) {
                                     ScaffoldMessenger.of(context).showSnackBar(
