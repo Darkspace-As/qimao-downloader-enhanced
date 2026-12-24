@@ -36,6 +36,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
   bool _wasDownloading = false;
   String _filter = 'all';
   String _query = '';
+  static const _pageSize = 20;
+  int _visible = _pageSize;
 
   Future<List<Map<String, dynamic>>> _load() => ref.read(downloadHistoryLoaderProvider)();
 
@@ -486,94 +488,125 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       if (record['bytes'] is num) '${((record['bytes'] as num) / 1024 / 1024).toStringAsFixed(2)} MB',
       if (record['startedAt'] is String) (DateTime.tryParse(record['startedAt'] as String)?.toLocal().toString().split('.').first ?? ''),
     ].where((v) => v.isNotEmpty).join(' · ');
-    return Card(child: ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      leading: _selecting && id is String
-        ? Checkbox(value: _selected.contains(id), onChanged: manageable ? (v) => setState(() {
-          if (v == true) { _selected.add(id); } else { _selected.remove(id); }
-        }) : null)
-        : Icon(exists ? Icons.description_outlined : Icons.history, color: Theme.of(context).colorScheme.primary),
-      title: Text(record['title']?.toString() ?? '未命名', maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(pendingContinuous ? '$status · 尚未导出最终 EPUB' : '$status · ${fileKind ? exists ? "文件存在" : "文件缺失或未校验" : "不支持目录文件操作"}'),
+    final title = record['title']?.toString() ?? '未命名';
+    final canOpen = !_selecting && id is String && exists && !active && !_busy;
+    final theme = Theme.of(context);
+    final subtitle = pendingCommit ? '待确认文件 · 核验后可打开'
+        : pendingContinuous ? '$status · 尚未导出最终 EPUB'
+        : '$status · ${fileKind ? exists ? "文件存在" : "文件缺失或未校验" : "不支持目录文件操作"}';
+    return Card(key: id is String ? ValueKey(id) : null, child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          if (_selecting && id is String)
+            Checkbox(value: _selected.contains(id), onChanged: manageable ? (v) => setState(() {
+              if (v == true) { _selected.add(id); } else { _selected.remove(id); }
+            }) : null)
+          else ...[
+            Icon(pendingCommit ? Icons.fact_check_outlined : exists ? Icons.description_outlined : Icons.history,
+              color: theme.colorScheme.primary),
+            const SizedBox(width: 10),
+          ],
+          Expanded(child: InkWell(onTap: canOpen ? () => _open(id) : null,
+            child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48),
+              child: Align(alignment: AlignmentDirectional.centerStart, child: Text(title,
+                style: theme.textTheme.titleMedium, maxLines: 2, overflow: TextOverflow.ellipsis))))),
+          if (!_selecting && id is String) PopupMenuButton<String>(
+            tooltip: '管理这条记录',
+            enabled: !_busy, onSelected: (action) async {
+              if (action == 'open') { await _open(id); }
+              if (action == 'export') { await _export(id); }
+              if (action == 'largeReview') { await _openLargeReview(record); }
+              if (action == 'paragraphManagement') { await _manageParagraphs(record); }
+              if (action == 'supplement') { await _supplement(id); }
+              if (action == 'supplementRange') { await _supplement(id, range: true); }
+              if (action == 'supplementWhole') { await _supplement(id, mergeWhole: true); }
+              if (action == 'finishReview' && bookId is String) { await _finishPartial(id, bookId); }
+              if (action == 'record') { await _remove([id], fileOnly: false); }
+              if (action == 'file') { await _remove([id], fileOnly: true); }
+              if (action == 'both') { await _remove([id], fileOnly: true, both: true); }
+              if (action == 'check') { _refresh(); }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'open', enabled: exists, child: const Text('打开文件')),
+              PopupMenuItem(value: 'export', enabled: exists, child: const Text('另存 / 再次导出文件')),
+              if (record['format'] == 'epub' && !kIsWeb) PopupMenuItem(value:'largeReview',enabled:manageable&&exists,child:const Text('大容量评论处理')),
+              if (record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'paragraphManagement', enabled: manageable && exists, child: const Text('段评管理中心')),
+              if (record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'supplement', enabled: manageable && exists, child: const Text('补充评论 / 继续采集')),
+              if (record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'supplementWhole', enabled: manageable && exists, child: const Text('指定章节补评 · 全书副本')),
+              if (record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'supplementRange', enabled: manageable && exists, child: const Text('按章节范围补评并另存')),
+              if (record['format'] == 'epub' && !finalized && !large && bookId is String) PopupMenuItem(value: 'finishReview', enabled: manageable && exists, child: const Text('结束补评并清理临时数据')),
+              const PopupMenuItem(value: 'check', child: Text('检查文件是否存在')),
+              const PopupMenuDivider(),
+              PopupMenuItem(value: 'record', enabled: manageable, child: const Text('仅删除历史记录')),
+              PopupMenuItem(value: 'file', enabled: manageable && exists, child: const Text('仅删除下载文件')),
+              PopupMenuItem(value: 'both', enabled: manageable && exists, child: const Text('同时删除文件和记录')),
+            ]),
+        ]),
+        Text(subtitle, style: theme.textTheme.bodyMedium?.copyWith(
+          color: pendingCommit || pendingContinuous ? theme.colorScheme.primary : null)),
         if(pendingContinuous && !_selecting) ...[
           TextButton.icon(onPressed:manageable?()=>_resumeContinuous(record,false):null,icon:const Icon(Icons.play_arrow),label:const Text('继续同一采集任务')),
           TextButton.icon(onPressed:manageable?()=>_resumeContinuous(record,true):null,icon:const Icon(Icons.file_download_outlined),label:const Text('立即导出最终 EPUB')),
           const Text('不生成中间文件；中断资料保留24小时。'),
         ],
         if (pendingCommit && id is String && !_selecting)
-          TextButton.icon(onPressed: manageable ? () => _recoverPrepared(id) : null,
+          FilledButton.tonalIcon(onPressed: manageable ? () => _recoverPrepared(id) : null,
             icon: const Icon(Icons.fact_check_outlined), label: const Text('核验已保存文件')),
         if (details.isNotEmpty) Text(details, style: Theme.of(context).textTheme.bodySmall),
-        if(record['reviewTaskBudget'] is int) Text('采集模式：${record['reviewTaskBudget']==0?'单轮（上限见实际请求统计）':'连续 ${record['reviewTaskBudget']} 次总额度'}'),
-        if (!pendingCommit)
-        if (record['metrics'] case final Map values) ...[
-          if (values['bookReceived'] is int && values['bookCollected'] is int && !pendingContinuous)
-            Text('本轮响应 ${values['bookReceived']} 条 · 接受 ${values['bookCollected']} 条书评'),
-          if (values['bookReportedTotal'] is int) Text('来源报告 ${values['bookReportedTotal']} 条评价'),
-          if (values['bookCompletion'] == 'target') const Text('达到本次上限，未核实全量'),
-          if (values['bookCompletion'] == 'source_end') const Text('来源明确结束'),
-          if (values['bookStopReason'] case final String reason)
-            Text('书评部分收录 · $reason'),
-          if (values['bookCompletion'] == 'source') const Text('已达到来源报告数量或读到末页'),
-          if (values['writtenBook'] is int || values['writtenParagraph'] is int)
-            Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
-          if (values['writtenBookImages'] is int) Text('实写书评图片：${values['writtenBookImages']} 张'),
-          if (values['writtenBookText'] is int && values['writtenBookRatings'] is int)
-            Text('文字书评 ${values['writtenBookText']} · 纯评分 ${values['writtenBookRatings']}'
-              '${(values['writtenBookUnclassified'] as int? ?? 0) > 0 ? ' · 未分类 ${values['writtenBookUnclassified']}' : ''}'),
-        ],
-        if (!pendingCommit && coverage == null && metrics is Map && metrics['writtenParagraphChapters'] is int)
-          Text('本 EPUB 含段评章节 ${metrics['writtenParagraphChapters']} / ${record['requestedChapters'] ?? '—'} 章（非来源完整率）'),
-        if (coverage != null && metrics is Map) ...[
-          const SizedBox(height: 8),
-          ParagraphCoverageChart(coverage: coverage, compact: true),
-          TextButton(onPressed: () => _showCoverage(coverage, metrics), child: const Text('查看段评收录报告')),
-        ],
-        if (record['collectionFirst'] != null)
-          Text('全书副本 · 本轮补评第 ${record['collectionFirst']}–${record['collectionLast']} 章'),
-        if (record['independentReviewCopy'] == true) const Text('独立评论新版 · 原文件评论未合并'),
-        if (large && metrics is Map) Text('大容量增量：原评论 ${metrics['rc17OriginalRows'] ?? '—'} · 新增 ${metrics['rc17AddedRows'] ?? '—'}（含各类评论）'),
-        if (large) TextButton.icon(onPressed:manageable&&exists?()=>_openLargeReview(record):null,
-          icon:const Icon(Icons.book_outlined),label:const Text('继续大容量补评')),
-        if (large) const Text('通过大容量处理区续采；保留最初的正文快照'),
-        if (large && metrics is Map) Text('本轮未定位 ${metrics['rc17Unlocated'] ?? '—'} · 冲突 ${metrics['rc17Conflicts'] ?? '—'}'),
-        if (finalized && !pendingCommit) const Text('评论任务已结束'),
+        if (!pendingCommit && !pendingContinuous && metrics is Map &&
+            (metrics['writtenBook'] is int || metrics['writtenParagraph'] is int))
+          Text('实际写入：书评 ${metrics['writtenBook'] ?? '—'} · 段评 ${metrics['writtenParagraph'] ?? '—'}'),
         if (id is String && exists && record['format'] == 'epub' && status == '部分完成' && !finalized && !_selecting && !large)
           TextButton.icon(onPressed: manageable ? () => _supplement(id) : null,
             icon: const Icon(Icons.play_arrow), label: const Text('继续采集评论')),
+        if (!pendingCommit && (metrics is Map || record['warnings'] is List || large ||
+            record['reviewTaskBudget'] is int || record['collectionFirst'] != null || finalized))
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero, childrenPadding: const EdgeInsets.only(bottom: 8),
+            expandedAlignment: Alignment.centerLeft,
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            title: const Text('收录与文件详情'),
+            children: [
+              if(record['reviewTaskBudget'] is int) Text('采集模式：${record['reviewTaskBudget']==0?'单轮（上限见实际请求统计）':'连续 ${record['reviewTaskBudget']} 次总额度'}'),
+              if (record['metrics'] case final Map values) ...[
+                if (values['bookReceived'] is int && values['bookCollected'] is int && !pendingContinuous)
+                  Text('本轮响应 ${values['bookReceived']} 条 · 接受 ${values['bookCollected']} 条书评'),
+                if (values['bookReportedTotal'] is int) Text('来源报告 ${values['bookReportedTotal']} 条评价'),
+                if (values['bookCompletion'] == 'target') const Text('达到本次上限，未核实全量'),
+                if (values['bookCompletion'] == 'source_end') const Text('来源明确结束'),
+                if (values['bookStopReason'] case final String reason)
+                  Text('书评部分收录 · $reason'),
+                if (values['bookCompletion'] == 'source') const Text('已达到来源报告数量或读到末页'),
+                if (values['writtenParagraphImages'] is int) Text('实写段评图片 ${values['writtenParagraphImages']} 张'),
+                if (values['writtenBookImages'] is int) Text('实写书评图片：${values['writtenBookImages']} 张'),
+                if (values['writtenBookText'] is int && values['writtenBookRatings'] is int)
+                  Text('文字书评 ${values['writtenBookText']} · 纯评分 ${values['writtenBookRatings']}'
+                    '${(values['writtenBookUnclassified'] as int? ?? 0) > 0 ? ' · 未分类 ${values['writtenBookUnclassified']}' : ''}'),
+              ],
+              if (coverage == null && metrics is Map && metrics['writtenParagraphChapters'] is int)
+                Text('本 EPUB 含段评章节 ${metrics['writtenParagraphChapters']} / ${record['requestedChapters'] ?? '—'} 章（非来源完整率）'),
+              if (coverage != null && metrics is Map) ...[
+                const SizedBox(height: 8),
+                ParagraphCoverageChart(coverage: coverage, compact: true),
+                TextButton(onPressed: () => _showCoverage(coverage, metrics), child: const Text('查看段评收录报告')),
+              ],
+              if (record['collectionFirst'] != null)
+                Text('全书副本 · 本轮补评第 ${record['collectionFirst']}–${record['collectionLast']} 章'),
+              if (record['independentReviewCopy'] == true) const Text('独立评论新版 · 原文件评论未合并'),
+              if (large && metrics is Map) Text('大容量增量：原评论 ${metrics['rc17OriginalRows'] ?? '—'} · 新增 ${metrics['rc17AddedRows'] ?? '—'}（含各类评论）'),
+              if (large) TextButton.icon(onPressed:manageable&&exists?()=>_openLargeReview(record):null,
+                icon:const Icon(Icons.book_outlined),label:const Text('继续大容量补评')),
+              if (large) const Text('通过大容量处理区续采；保留最初的正文快照'),
+              if (large && metrics is Map) Text('本轮未定位 ${metrics['rc17Unlocated'] ?? '—'} · 冲突 ${metrics['rc17Conflicts'] ?? '—'}'),
+              if (record['warnings'] case final List warnings)
+                for (final warning in warnings.whereType<String>().take(8)) Text(warning),
+              if (record['source'] == 'qimao' && status == '部分完成' && record['message'] is String)
+                Text(record['message'] as String),
+              if (finalized) const Text('评论任务已结束'),
+            ],
+          ),
       ]),
-      onTap: _selecting || id is! String || !exists ? null : () => _open(id),
-      trailing: !_selecting && id is String ? PopupMenuButton<String>(
-        enabled: !_busy, onSelected: (action) async {
-          if (action == 'open') { await _open(id); }
-          if (action == 'export') { await _export(id); }
-          if (action == 'largeReview') { await _openLargeReview(record); }
-          if (action == 'paragraphManagement') { await _manageParagraphs(record); }
-          if (action == 'supplement') { await _supplement(id); }
-          if (action == 'supplementRange') { await _supplement(id, range: true); }
-          if (action == 'supplementWhole') { await _supplement(id, mergeWhole: true); }
-          if (action == 'finishReview' && bookId is String) { await _finishPartial(id, bookId); }
-          if (action == 'record') { await _remove([id], fileOnly: false); }
-          if (action == 'file') { await _remove([id], fileOnly: true); }
-          if (action == 'both') { await _remove([id], fileOnly: true, both: true); }
-          if (action == 'check') { _refresh(); }
-        },
-        itemBuilder: (_) => [
-          PopupMenuItem(value: 'open', enabled: exists, child: const Text('打开文件')),
-          PopupMenuItem(value: 'export', enabled: exists, child: const Text('另存 / 再次导出文件')),
-          if (record['format'] == 'epub' && !kIsWeb) PopupMenuItem(value:'largeReview',enabled:manageable&&exists,child:const Text('大容量评论处理')),
-          if (record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'paragraphManagement', enabled: manageable && exists, child: const Text('段评管理中心')),
-          if (record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'supplement', enabled: manageable && exists, child: const Text('补充评论 / 继续采集')),
-          if (record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'supplementWhole', enabled: manageable && exists, child: const Text('指定章节补评 · 全书副本')),
-          if (record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'supplementRange', enabled: manageable && exists, child: const Text('按章节范围补评并另存')),
-          if (record['format'] == 'epub' && !finalized && !large && bookId is String) PopupMenuItem(value: 'finishReview', enabled: manageable && exists, child: const Text('结束补评并清理临时数据')),
-          const PopupMenuItem(value: 'check', child: Text('检查文件是否存在')),
-          const PopupMenuDivider(),
-          PopupMenuItem(value: 'record', enabled: manageable, child: const Text('仅删除历史记录')),
-          PopupMenuItem(value: 'file', enabled: manageable && exists, child: const Text('仅删除下载文件')),
-          PopupMenuItem(value: 'both', enabled: manageable && exists, child: const Text('同时删除文件和记录')),
-        ]) : null,
     ));
   }
 
@@ -589,7 +622,9 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       if (!kIsWeb) TextButton(onPressed: _busy || state.isDownloading ? null : () => setState(() {
         _selecting = !_selecting; _selected.clear();
       }), child: Text(_selecting ? '取消' : '选择')),
-    ]), body: ListView(padding: const EdgeInsets.all(16), children: [
+    ]), body: SafeArea(top: false, child: LayoutBuilder(builder: (context, constraints) {
+      final inset = ((constraints.maxWidth - 760) / 2).clamp(16.0, double.infinity);
+      return ListView(padding: EdgeInsets.symmetric(vertical: 16, horizontal: inset), children: [
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('当前任务', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
@@ -612,7 +647,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       const SizedBox(height: 16),
       Text('下载历史', style: Theme.of(context).textTheme.titleLarge),
       if (!kIsWeb) Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: TextField(
-        onChanged: (v) => setState(() { _query = v.trim().toLowerCase(); _selected.clear(); }),
+        onChanged: (v) => setState(() { _query = v.trim().toLowerCase(); _visible = _pageSize; _selected.clear(); }),
         decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: '搜索书名、作者或 ID', border: OutlineInputBorder()),
       )),
       if (kIsWeb) const Text('Web 端不提供本地文件历史操作。')
@@ -620,11 +655,14 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         Wrap(spacing: 8, children: [
           for (final filter in [('all', '全部'), ('exists', '文件存在'), ('missing', '缺失 / 未校验')])
             ChoiceChip(label: Text(filter.$2), selected: _filter == filter.$1, onSelected: (_) => setState(() {
-              _filter = filter.$1; _selected.clear();
+              _filter = filter.$1; _visible = _pageSize; _selected.clear();
             })),
         ]),
         FutureBuilder<List<Map<String, dynamic>>>(future: _history, builder: (context, snapshot) {
-          if (snapshot.hasError) return Text('无法读取历史：${snapshot.error}');
+          if (snapshot.hasError) {
+            return Center(child: TextButton.icon(onPressed: _busy ? null : _refresh,
+              icon: const Icon(Icons.refresh), label: const Text('读取历史失败，点击重试')));
+          }
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
           final records = snapshot.data!;
           final rows = records.where((r) => (_filter == 'all' || (_filter == 'exists' ? r['existingPath'] != null : r['existingPath'] == null)) &&
@@ -632,13 +670,17 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('共 ${records.length} 条 · 文件存在 ${records.where((r) => r['existingPath'] != null).length} 条'),
             if (rows.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 20), child: Text('暂无符合条件的记录')),
-            for (final row in rows) _historyCard(row, state.isDownloading),
+            for (final row in rows.take(_visible)) _historyCard(row, state.isDownloading),
+            if (rows.length > _visible) Center(child: OutlinedButton(
+              onPressed: () => setState(() => _visible += _pageSize),
+              child: Text('显示更多记录（剩余 ${rows.length - _visible} 条）'))),
           ]);
         }),
       ],
       const SizedBox(height: 20),
       const ExpansionTile(title: Text('辅助：本地导出任务'), children: [OfflineTaskPanel()]),
-    ]), bottomNavigationBar: _selecting ? SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: Wrap(
+    ]);
+    })), bottomNavigationBar: _selecting ? SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: Wrap(
       alignment: WrapAlignment.spaceEvenly, spacing: 8, children: [
         Text('已选 ${_selected.length} 项'),
         OutlinedButton(onPressed: _busy || _selected.isEmpty || state.isDownloading ? null : () => _remove(_selected.toList(), fileOnly: false), child: const Text('删除记录')),

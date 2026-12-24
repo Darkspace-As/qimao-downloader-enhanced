@@ -8,6 +8,7 @@ import '../../enhanced/download/fanqie_novel_bundle.dart';
 import '../../enhanced/download/fanqie_service_client.dart';
 import '../../models/book.dart';
 import '../../enhanced/download/download_settings.dart';
+import '../../enhanced/download/download_epub.dart';
 import '../../enhanced/download/download_paths.dart';
 import '../../enhanced/download/download_history.dart';
 import '../../enhanced/txt_exporter.dart';
@@ -133,7 +134,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       final bundle=await service.download(book,1,last,reviewLimit:settings.bookReviews?settings.bookReviewLimit:0,
         onStatus:(s){if(mounted)setState(()=>_status='${book.title} · $s');});
       if(!mounted)return;
-      final confirmed = await _export(bundle,true);
+      final confirmed = await _export(bundle,true, settings);
       if (!confirmed || !bundle.bookReviewsComplete) {
         if (mounted) setState(() => _status = '$_status 批量任务已停止，请在任务管理检查本书。');
         return;
@@ -173,11 +174,26 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     }
     final book = _onlineBook!;
     final first = int.tryParse(_first.text) ?? 0, last = int.tryParse(_last.text) ?? 0;
+    if (first < 1 || last < first || last > book.catalog.length ||
+        last - first + 1 > FanqieServiceClient.maxChapters) {
+      throw const FormatException('请填写有效章节范围，每次最多 60 章');
+    }
+    final settings = await DownloadSettings.load();
+    if (!mounted) return;
     final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('确认下载并导出'),
-      content: Text(attachReviews
-        ? '仅导入有权保存的同书、所选章节评论 JSON。段评须包含完整原文锚点，不执行书源脚本；最终只保存 EPUB。'
-        : '仅获取当前有权保存的官网可见正文；EPUB 按猫番设置收录评论。权限错误或限流立即停止，不保证 App 全文。'),
+      scrollable: true,
+      title: Text(epub ? '确认导出 EPUB' : '确认导出 TXT'),
+      content: Text([
+        '《${book.title}》第 $first–$last 章',
+        '仅获取有权保存的官网可见正文，可能与 App 全文不同。权限错误或限流时停止。',
+        if (!epub) 'TXT 仅包含正文。',
+        if (epub) settings.bookReviews
+            ? '书评上限 ${settings.bookReviewLimit} 条，含纯评分。' : '书评已关闭。',
+        if (epub) !settings.paragraphReviews ? '段评已关闭。' : attachReviews
+            ? '段评每段最多 ${settings.paragraphReviewLimit} 条，须匹配所选章节的完整原文。'
+            : '当前服务不提供段评。可返回选择附加评论资料。',
+        if (attachReviews) '仅选择已获授权的同书 JSON，不执行外部脚本。',
+      ].join('\n\n')),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('确认'))],
     ));
@@ -195,20 +211,18 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       }
       reviewInput = await File(path).readAsString();
     }
-    final settings = await DownloadSettings.load();
     var bundle = await service.download(book, first, last,
       reviewLimit: epub && settings.bookReviews ? settings.bookReviewLimit : 0,
       onStatus: (status) { if (mounted) setState(() => _status = status); });
     if (!mounted) return;
     if (reviewInput != null) bundle = bundle.withReviewFile(reviewInput);
-    await _export(bundle, epub);
+    await _export(bundle, epub, settings);
   }
 
-  Future<bool> _export(FanqieNovelBundle bundle, bool epub) async {
+  Future<bool> _export(FanqieNovelBundle bundle, bool epub, DownloadEpubOptions settings) async {
     const first = 1;
     final last = bundle.book.catalog.length;
     final book = bundle.selectBook(first, last);
-    final settings = await DownloadSettings.load();
     final result = epub ? bundle.exportEpub(settings, first, last) : null;
     final bytes = result?.bytes ?? TxtExporter().merged(book, bundle.chapters);
     final dir = await bookDownloadDirectory(epub: epub);
@@ -254,8 +268,10 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       if (!await DownloadHistory.recoverPreparedOutput(id)) {
         throw StateError('已保存文件尚未确认');
       }
-      final description = result == null ? 'TXT 正文' : '书评 ${result.bookReviewCount} 条 · 段评 ${result.paragraphReviewCount} 条';
-      final detail = bundle.sourceWarnings.isEmpty ? '' : ' ${bundle.sourceWarnings.first}';
+      final description = result == null ? 'TXT 正文' :
+        '实际写入书评 ${result.bookReviewCount} 条（纯评分 ${result.bookRatingOnlyCount ?? '未知'} 条）'
+        ' · 段评 ${result.paragraphReviewCount} 条 · 评论图片 ${(result.bookImageCount ?? 0) + (result.paragraphImageCount ?? 0)} 张';
+      final detail = warnings.isEmpty ? '' : ' 部分完成。 ${warnings.first} 详情见任务管理。';
       if (mounted) setState(() => _status = '已核验并保存 ${p.basename(path)}，$description。$detail');
       return true;
     } catch (_) {

@@ -50,7 +50,7 @@ class _NativeGlassNavigationState extends State<NativeGlassNavigation> {
     final channel = MethodChannel('maofan/glass-navigation/$id');
     _viewChannel = channel;
     channel.setMethodCallHandler((call) async {
-      if (mounted && call.method == 'selected' && call.arguments is int) {
+      if (mounted && _useNative && identical(_viewChannel, channel) && call.method == 'selected' && call.arguments is int) {
         final index = call.arguments as int;
         if (index >= 0 && index < 4) widget.onSelected(index);
       }
@@ -84,8 +84,11 @@ class _NativeGlassNavigationState extends State<NativeGlassNavigation> {
     // A removed platform view cannot receive updates. Detach its channel
     // while the adaptive bar is visible so returning to it can create a
     // fresh view without an old MissingPluginException disabling the bridge.
+    // Use the safe width of the active window (including Split View).
+    // Leave the home indicator and landscape sensor housing outside UIKit.
+    final safeWidth = MediaQuery.sizeOf(context).width - MediaQuery.paddingOf(context).horizontal;
     _useNative = MediaQuery.textScalerOf(context).scale(12) <= 18 &&
-        !MediaQuery.highContrastOf(context) && MediaQuery.sizeOf(context).width >= 320;
+        !MediaQuery.highContrastOf(context) && !MediaQuery.boldTextOf(context) && safeWidth >= 320;
     if (!_useNative) {
       _viewChannel?.setMethodCallHandler(null);
       _viewChannel = null;
@@ -107,7 +110,7 @@ class _NativeGlassNavigationState extends State<NativeGlassNavigation> {
     if (!_supported || _failed || !_useNative) {
       return widget.fallback;
     }
-    return SafeArea(top: false, left: false, right: false,
+    return SafeArea(top: false,
       child: Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
         child: SizedBox(height: 70, child: UiKitView(
           viewType: 'maofan/glass-navigation',

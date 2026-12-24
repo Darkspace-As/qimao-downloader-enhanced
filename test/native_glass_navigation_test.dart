@@ -23,6 +23,24 @@ void main() {
     expect(probes, greaterThan(0));
   }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
 
+  testWidgets('inset split view and bold text avoid a cramped native bar', (tester) async {
+    const channel = MethodChannel('maofan/glass');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => true);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    for (final data in const [
+      MediaQueryData(size: Size(380, 320), padding: EdgeInsets.symmetric(horizontal: 44)),
+      MediaQueryData(size: Size(430, 932), boldText: true),
+    ]) {
+      await tester.pumpWidget(MaterialApp(home: MediaQuery(data: data,
+        child: NativeGlassNavigation(selectedIndex: 0, onSelected: (_) {},
+          fallback: const Text('自适应导航')))));
+      await tester.pumpAndSettle();
+      expect(find.text('自适应导航'), findsOneWidget);
+      expect(find.byType(UiKitView), findsNothing);
+    }
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+
   testWidgets('missing or unsupported native capability retains working Flutter navigation', (tester) async {
     const channel = MethodChannel('maofan/glass');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
