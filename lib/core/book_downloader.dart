@@ -79,14 +79,14 @@ class BookDownloader {
 
       // 2. 在内存中解压文件
       stage='unzip';
-      ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage,'bookId':book.bookId});
+      ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage});
       onStatusUpdate('正在解压文件...');
       final archive = ZipDecoder().decodeBytes(zipBytes);
       onProgressUpdate(0.5); // 解压完成，进度50%
 
       // 3. 解密章节
       stage='decode';
-      ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage,'bookId':book.bookId});
+      ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage});
       onMetrics?.call({'bodyPhase': 'decode'});
       onStatusUpdate('正在解密章节...');
       final Map<String, String> decryptedChapters = {};
@@ -128,7 +128,7 @@ class BookDownloader {
       return fileData;
     } catch (e) {
       onStatusUpdate('下载失败: $e');
-      ReviewDiagnostics.record('download.failed',{'revision':'rc22','stage':stage,'bookId':book.bookId,'kind':e.runtimeType.toString()});
+      ReviewDiagnostics.record('download.failed',{'revision':'rc22','stage':stage,'kind':e.runtimeType.toString()});
       developer.log('Web download failed: $e');
       rethrow;
     }
@@ -195,7 +195,7 @@ class BookDownloader {
 
       // 2. 解压文件
       stage='unzip';
-      ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage,'bookId':book.bookId});
+      ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage});
       onStatusUpdate('正在解压文件...');
       final extractDir = Directory(p.join(tempDir.path, 'extracted'));
       await extractDir.create();
@@ -221,7 +221,7 @@ class BookDownloader {
 
       // 3. 解密章节
       stage='decode';
-      ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage,'bookId':book.bookId});
+      ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage});
       onMetrics?.call({'bodyPhase': 'decode'});
       onStatusUpdate('正在解密章节...');
       final chapterFiles = await extractDir.list().toList();
@@ -243,7 +243,7 @@ class BookDownloader {
       onMetrics?.call({'bodyPhase': 'verified', 'bodyChapters': verified});
       if (verified != book.catalog.length || book.catalog.isEmpty) throw StateError('正文不完整：$verified/${book.catalog.length} 章');
       stage='export';
-      ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage,'bookId':book.bookId,'verified':verified});
+      ReviewDiagnostics.record('download.stage',{'revision':'rc22','stage':stage,'verified':verified});
       onStatusUpdate('正在生成文件...');
       switch (format) {
         case DownloadFormat.singleTxt:
@@ -259,7 +259,7 @@ class BookDownloader {
       onProgressUpdate(1.0);
       onStatusUpdate('下载完成！');
     } catch (e) {
-      ReviewDiagnostics.record('download.failed',{'revision':'rc22','stage':stage,'bookId':book.bookId,'kind':e.runtimeType.toString()});
+      ReviewDiagnostics.record('download.failed',{'revision':'rc22','stage':stage,'kind':e.runtimeType.toString()});
       onStatusUpdate('下载失败: $e');
       // 如果需要，可以在这里添加更详细的日志记录
       developer.log('Download failed: $e');
@@ -359,7 +359,7 @@ class BookDownloader {
     if (options.continuousRequests > 0 && options.authorizedOnlineReviews && options.paragraphReviews) {
       if(continuousTaskId==null||continuousSource==null){throw StateError('连续采集任务未初始化，未退回100次旧模式');}
       status('正在建立连续采集工作区…');
-      ReviewDiagnostics.record('continuous.prepare',{'revision':'rc22','bookId':book.bookId,'limit':options.continuousRequests});
+      ReviewDiagnostics.record('continuous.prepare',{'revision':'rc22','limit':options.continuousRequests});
       final workspace = await ContinuousReviewWorkspace.create(continuousTaskId,EpubSourceSnapshot(book,chapters,options,cover));
       await _runContinuous(workspace,path,status,onWarnings,exportOnly:false);
       return;
@@ -402,7 +402,7 @@ class BookDownloader {
     await workspace.startSession();
     try {
     final snapshot=await workspace.snapshot();
-    ReviewDiagnostics.record('continuous.snapshotReady',{'revision':'rc22','bookId':snapshot.book.bookId,'chapters':snapshot.book.catalog.length});
+    ReviewDiagnostics.record('continuous.snapshotReady',{'revision':'rc22','chapters':snapshot.book.catalog.length});
     onMetrics?.call({'rc19Continuous':true,'bodyPhase':'verified','bodyChapters':snapshot.book.catalog.length,
       'totalChapters':snapshot.book.catalog.length,'rc19Used':workspace.used,'rc19Limit':workspace.limit});
     final existing=File(path);
@@ -448,7 +448,7 @@ class BookDownloader {
     }
     await workspace.recordOutput(digest,outputMetrics,finalWarnings);
     await _writeEpub(path,result.bytes);
-    ReviewDiagnostics.record('continuous.export',{'revision':'rc25','bookId':snapshot.book.bookId,
+    ReviewDiagnostics.record('continuous.export',{'revision':'rc25',
       'used':workspace.used,'limit':workspace.limit,'writtenBook':result.bookReviewCount,
       'writtenParagraph':result.paragraphReviewCount,'complete':complete});
     onMetrics?.call(outputMetrics);
@@ -513,11 +513,12 @@ class BookDownloader {
   Future<void> _writeEpub(String path, Uint8List bytes) async {
     final target = File(path);
     final temp = await target.parent.createTemp('.epub-write-');
+    final pending = File(p.join(temp.path, 'book.epub'));
+    final digest = sha256.convert(bytes).toString();
     try {
-      final pending = File(p.join(temp.path, 'book.epub'));
       await pending.writeAsBytes(bytes, flush: true);
       if (await pending.length() != bytes.length ||
-          (await sha256.bind(pending.openRead()).first).toString() != sha256.convert(bytes).toString()) {
+          (await sha256.bind(pending.openRead()).first).toString() != digest) {
         throw StateError('EPUB 文件写入校验失败');
       }
       // Supplement paths are allocated as unused paths. Reject an existing
@@ -526,8 +527,22 @@ class BookDownloader {
         throw StateError('目标文件已存在，请使用新的文件名');
       }
       await pending.rename(target.path);
+      if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.file ||
+          await target.length() != bytes.length ||
+          (await sha256.bind(target.openRead()).first).toString() != digest) {
+        throw StateError('最终 EPUB 校验失败，保留文件供检查');
+      }
     } finally {
-      await temp.delete(recursive: true);
+      // Never recursively remove unknown files or turn a verified save into
+      // a failed download just because the temporary directory is busy.
+      try {
+        if (await FileSystemEntity.type(pending.path, followLinks: false) == FileSystemEntityType.file) {
+          await pending.delete();
+        }
+        await temp.delete();
+      } on FileSystemException {
+        ReviewDiagnostics.record('epub.cleanupFailed', {});
+      }
     }
   }
 

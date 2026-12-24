@@ -63,6 +63,7 @@ void main() {
         .collect(book, chapters, settings, null);
     expect(calls, 2);
     expect(data.bookComplete, isTrue);
+    expect(preview.received, 4);
     expect(preview.reviews.map((r) => r.id), ['t', 'v']);
     expect(data.reviews.map((r) => r.id), ['t', 'v']);
     final result = buildDownloadEpub(book, chapters, options: settings, reviews: data);

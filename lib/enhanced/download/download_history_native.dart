@@ -109,8 +109,7 @@ class DownloadHistory {
     await dir.delete();
   }
 
-  static Future<File?> _output(String id, Directory? supportDirectory) async {
-    final record = await _read(id, supportDirectory);
+  static Future<File?> _output(Map<String, dynamic> record) async {
     final path = record['path'];
     if (path is! String || !p.isAbsolute(path) ||
         !['epub', 'singleTxt'].contains(record['format']) ||
@@ -128,22 +127,26 @@ class DownloadHistory {
   }
 
   static Future<String?> existingPath(String id, {Directory? supportDirectory}) async =>
-    (await _output(id, supportDirectory))?.path;
+    (await _output(await _read(id, supportDirectory)))?.path;
 
   /// Deliberately not used by the history list: hashing every book on each
   /// refresh would be expensive. Require this check before destructive actions
   /// and before discarding a resumable workspace.
   static Future<String?> verifiedPath(String id, {Directory? supportDirectory}) async {
     final record = await _read(id, supportDirectory);
-    final file = await _output(id, supportDirectory);
+    final file = await _output(record);
     if (file == null) return null;
     final metrics = record['metrics'];
-    final digest = record['outputSha256'] ?? (metrics is Map ? metrics['outputEpubSha256'] : null);
+    final embedded = metrics is Map ? metrics['outputEpubSha256'] : null;
+    final digest = record['outputSha256'] ?? embedded;
+    if (embedded != null && embedded != digest) return null;
+    if (record['outputCommitVersion'] == 1 && digest == null) return null;
     if (digest != null) {
       if (digest is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(digest)) return null;
       if ((await sha256.bind(file.openRead()).first).toString() != digest) return null;
       // Detect changes during the streamed read too.
-      if (await _output(id, supportDirectory) == null) return null;
+      final latest = await _read(id, supportDirectory);
+      if (jsonEncode(latest) != jsonEncode(record) || await _output(latest) == null) return null;
     }
     return file.path;
   }
@@ -160,6 +163,10 @@ class DownloadHistory {
     }
     final path = record['path'], kind = record['format'];
     final digest = record['outputSha256'], size = record['bytes'];
+    final metrics = record['metrics'];
+    if (metrics is Map && metrics['outputEpubSha256'] != null && metrics['outputEpubSha256'] != digest) {
+      return false;
+    }
     final status = record['preparedStatus'];
     if (record['outputCommitVersion'] != 1 || record['status'] != '待确认文件' ||
         path is! String || !p.isAbsolute(path) ||
@@ -196,7 +203,7 @@ class DownloadHistory {
 
   static Future<void> deleteOutput(String id, {Directory? supportDirectory}) async {
     final record = await _read(id, supportDirectory);
-    final file = await _output(id, supportDirectory);
+    final file = await _output(record);
     if (file == null) throw StateError('文件不存在或已变化');
     // Old records lack a modification fingerprint. Do not delete such files automatically.
     if (record['outputModified'] == null) throw StateError('旧历史缺少文件身份校验，请在文件 App 中手动删除');

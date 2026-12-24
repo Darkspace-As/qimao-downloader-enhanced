@@ -61,12 +61,12 @@ class FoldedReviewParameterException implements Exception {
 }
 
 class QimaoBookReviews {
-  const QimaoBookReviews(this.evaluation, this.reviews, {this.nextId, this.cursorInvalid = false, this.skippedRows = 0, this.ratingOnlyRows = 0, this.sourceExhausted = false, this.ratingOnlyReviews = const [], this.sourceRows = const [], this.totalInvalid = false, this.warning, this.target, this.pagesRead});
+  const QimaoBookReviews(this.evaluation, this.reviews, {this.nextId, this.cursorInvalid = false, this.skippedRows = 0, this.ratingOnlyRows = 0, this.sourceExhausted = false, this.ratingOnlyReviews = const [], this.sourceRows = const [], this.totalInvalid = false, this.warning, this.target, this.received, this.pagesRead});
   /// Valid rows in provider order, before splitting for presentation.
   final List<Review> sourceRows;
   final bool totalInvalid;
   final String? warning;
-  final int? target;
+  final int? target, received;
   List<Review> get inSourceOrder => sourceRows.isEmpty ? reviews : sourceRows;
   final List<Review> ratingOnlyReviews;
   final int? pagesRead;
@@ -279,7 +279,8 @@ class QimaoReviewImport {
     final ratingOnly = <Review>[], sourceRows = <Review>[];
     final folded = root['_qimao_book_source'] == 'folded' ||
       (data['list'] == null && data['comment_list'] is List);
-    final rows = _rows(_list(folded ? data['comment_list'] : data['list']), bookId,
+    final list = _list(folded ? data['comment_list'] : data['list']);
+    final rows = _rows(list, bookId,
       onInvalidRow: () => skipped++, onRatingOnly: ratingOnly.add, onAccepted: sourceRows.add);
     final (sourceNext, invalid) = _safeCursor(data['next_id']);
     final foldData = data['fold_data'];
@@ -294,7 +295,7 @@ class QimaoReviewImport {
     final evaluation = BookEvaluation.fromJson(info);
     return QimaoBookReviews(evaluation, rows,
       totalInvalid: info['eval_comment_count'] != null && evaluation.commentCount == null,
-      sourceRows: List.unmodifiable(sourceRows),
+      received: list.length, sourceRows: List.unmodifiable(sourceRows),
       nextId: next, cursorInvalid: invalid, skippedRows: skipped, ratingOnlyRows: ratingOnly.length, ratingOnlyReviews: List.unmodifiable(ratingOnly),
       sourceExhausted: folded && next == null && !invalid && skipped == 0);
   }
@@ -388,7 +389,7 @@ class QimaoReviewImport {
       {Duration interval = const Duration(milliseconds: 500)}) async {
     if (limit < 1 || limit > 100) throw ArgumentError('书评数量无效');
     final window = QimaoBookWindow(limit);
-    var ratingOnly = 0, skipped = 0, pagesRead = 0;
+    var ratingOnly = 0, skipped = 0, pagesRead = 0, received = 0;
     var cursorInvalid = false;
     var sourceExhausted = false, issue = false;
     var evaluation = const BookEvaluation();
@@ -409,6 +410,7 @@ class QimaoReviewImport {
         warning = '后续书评来源请求或解析失败';
         break;
       }
+      received += parsed.received ?? 0;
       ratingOnly += parsed.ratingOnlyRows;
       if (page == 0) evaluation = parsed.evaluation;
       window.add(parsed);
@@ -465,7 +467,7 @@ class QimaoReviewImport {
       'knownLikes': rows.where((r) => r.likes != null).length, 'knownTimes': rows.where((r) => r.time != null).length, 'reportedTotal': evaluation.commentCount, 'complete': warning == null, 'stopReason': warning == null ? (sourceExhausted ? 'source_exhausted' : rows.length == limit ? 'target' : 'reported_total') : next == null ? 'no_verified_continuation' : 'partial'});
     return (QimaoBookReviews(evaluation, rows, sourceRows: window.rows, nextId: next, ratingOnlyRows: ratingOnly,
       skippedRows: skipped, cursorInvalid: cursorInvalid, sourceExhausted: sourceExhausted,
-      warning: warning, target: limit, pagesRead: pagesRead), warning);
+      received: received, warning: warning, target: limit, pagesRead: pagesRead), warning);
   }
 
   /// One explicit bundle; all entries must validate before replacing a session.

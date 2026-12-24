@@ -9,13 +9,14 @@ import 'download_epub.dart';
 /// Explicitly authorized local data, not an upstream API response.
 class FanqieNovelBundle {
   FanqieNovelBundle._(this.book, this.chapters, this.reviews, {this.bookReviewsComplete = false,
-    this.websiteVisible = false, this.sourceWarnings = const [], this.reviewImages = const {}});
+    this.reviewMetrics = const {}, this.websiteVisible = false, this.sourceWarnings = const [], this.reviewImages = const {}});
   final bool bookReviewsComplete, websiteVisible;
+  final Map<String, Object?> reviewMetrics;
   final List<String> sourceWarnings;
   final Map<Review, List<EpubIllustration>> reviewImages;
-  FanqieNovelBundle withSourceResult(bool complete, {List<String> warnings = const []}) =>
+  FanqieNovelBundle withSourceResult(bool complete, {List<String> warnings = const [], Map<String, Object?> metrics = const {}}) =>
       FanqieNovelBundle._(book, chapters, reviews, bookReviewsComplete: complete,
-        websiteVisible: true, sourceWarnings: List.unmodifiable(warnings), reviewImages: reviewImages);
+        reviewMetrics: Map.unmodifiable(metrics), websiteVisible: true, sourceWarnings: List.unmodifiable(warnings), reviewImages: reviewImages);
   final Book book;
   final Map<String, String> chapters;
   final List<Review> reviews;
@@ -172,7 +173,7 @@ class FanqieNovelBundle {
       ? BookReviewImages.parse(root['reviewImages'], merged, source: 'fanqie', bookId: book.bookId)
       : BookReviewImages.rebind(reviewImages, merged);
     return FanqieNovelBundle._(book, chapters, merged,
-      bookReviewsComplete: bookReviewsComplete, websiteVisible: websiteVisible, sourceWarnings: sourceWarnings,
+      reviewMetrics: reviewMetrics, bookReviewsComplete: bookReviewsComplete, websiteVisible: websiteVisible, sourceWarnings: sourceWarnings,
       reviewImages: images);
   }
 

@@ -108,10 +108,15 @@ class ReviewEpubAudit {
       }
       final before = paragraphs;
       final ids = <String, XmlElement>{};
+      final ambiguous = <String>{};
+      final linked = <XmlElement>{};
       for (final node in elements) {
         final id = node.getAttribute('id');
         if (id != null) {
-          if (ids.containsKey(id)) warnings.add('章节存在重复锚点');
+          if (ids.containsKey(id)) {
+            ambiguous.add(id);
+            warnings.add('章节存在重复锚点');
+          }
           ids[id] = node;
         }
       }
@@ -121,17 +126,19 @@ class ReviewEpubAudit {
         final back = backlinks.length == 1 ? backlinks.single.getAttribute('href') : null;
         final ref = back != null && back.startsWith('#') ? ids[back.substring(1)] : null;
         final parent = ref?.parent;
-        if (id == null || ref == null || ref.name.local != 'a' || !css(ref, 'review-reference') ||
+        if (id == null || id.isEmpty || ambiguous.contains(id) || ref == null ||
+            ambiguous.contains(ref.getAttribute('id')) || ref.getAttribute('id') == '' ||
+            backlinks.single.name.local != 'a' || ref.name.local != 'a' || !css(ref, 'review-reference') ||
             ref.getAttribute('href') != '#$id' || parent is! XmlElement ||
             parent.name.local != 'p') {
           warnings.add('段评双向跳转不完整');
           continue;
         }
+        linked.add(ref);
         paragraphs += foot.childElements.where(review).length;
       }
       for (final ref in elements.where((e) => css(e, 'review-reference'))) {
-        final href = ref.getAttribute('href');
-        if (href == null || !href.startsWith('#') || ids[href.substring(1)] == null) {
+        if (!linked.contains(ref)) {
           warnings.add('段评气泡目标缺失');
         }
       }

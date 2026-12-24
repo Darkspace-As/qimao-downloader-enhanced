@@ -212,7 +212,7 @@ class QimaoReviewCollector {
       return cached.$2;
     }
     final checkpoint = useCheckpoints ? await ReviewCheckpoint.open(_checkpointKey(book, options)) : null;
-    ReviewDiagnostics.record('checkpoint.open', {'bookId': book.bookId, 'schema': 'chapter-scoped-v2', 'storedPages': checkpoint?.pageCount ?? 0, 'enabled': useCheckpoints});
+    ReviewDiagnostics.record('checkpoint.open', {'schema': 'chapter-scoped-v2', 'storedPages': checkpoint?.pageCount ?? 0, 'enabled': useCheckpoints});
     final clock = Stopwatch()..start();
     var lastStatus=-500;
     void showStatus(String message){
@@ -225,7 +225,7 @@ class QimaoReviewCollector {
     var reusedPages = 0, bookCacheHits = 0, bubbleCacheHits = 0, paragraphCacheHits = 0;
     var checkpointFailed = false;
     var bookIssue = false;
-    var bookRatingOnlyRows = 0, bookRatingsWritten = 0;
+    var bookReceived = 0, bookRatingOnlyRows = 0, bookRatingsWritten = 0;
     final bookWindow = QimaoBookWindow(options.bookReviewLimit);
     var bookSourceExhausted = false;
     var bookCompletion = options.bookReviews ? 'partial' : 'disabled';
@@ -242,7 +242,7 @@ class QimaoReviewCollector {
     String? scopeStopReason;
     String? stopReason;
     String? bookStopReason;
-    ReviewDiagnostics.record('collect.start', {'bookId': book.bookId, 'chapters': book.catalog.length, 'target': options.bookReviewLimit, 'paragraphLimit': options.paragraphReviewLimit, 'requestLimit': requestLimit});
+    ReviewDiagnostics.record('collect.start', {'chapters': book.catalog.length, 'target': options.bookReviewLimit, 'paragraphLimit': options.paragraphReviewLimit, 'requestLimit': requestLimit});
     var requests = 0;
     var textUnits = 0;
     var stopped = false;
@@ -264,6 +264,7 @@ class QimaoReviewCollector {
     var bookRows = 0, paragraphRows = 0;
     void publish({String phase = 'collecting', Map<String, Object?> extra = const {}}) {
       onMetrics?.call({'reviewPhase': phase, 'bookCollected': bookRows,
+        'bookReceived': bookReceived, 'bookReportedTotal': ?bookWindow.total,
         'paragraphCollected': paragraphRows, 'checkedChapters': checkedChapters,
         'completedParagraphScopes': completedParagraphScopes, 'attemptedParagraphScopes': attemptedParagraphScopes,
         'discoveredParagraphScopes': discoveredParagraphScopes, 'coveredChapters': coveredChapters.length,
@@ -329,7 +330,7 @@ class QimaoReviewCollector {
         networkStop=e.kind;
         stopReason=e.kind.name;
         stopped=true; // End this online run; no automatic retry after transport failure.
-        ReviewDiagnostics.record('collect.networkStop',{'bookId':book.bookId,'kind':e.kind.name,
+        ReviewDiagnostics.record('collect.networkStop',{'kind':e.kind.name,
           'status':e.statusCode,'retryAfterSeconds':e.retryAfter?.inSeconds,'soft':e.isSoft});
         if(e.isSoft)throw _ReviewBudgetStop(e.kind.name);
         rethrow;
@@ -338,7 +339,7 @@ class QimaoReviewCollector {
         networkStop=ReviewNetworkKind.totalTimeout;
         stopReason=ReviewNetworkKind.totalTimeout.name;
         stopped=true;
-        ReviewDiagnostics.record('collect.networkStop',{'bookId':book.bookId,'kind':stopReason,'soft':true});
+        ReviewDiagnostics.record('collect.networkStop',{'kind':stopReason,'soft':true});
         throw _ReviewBudgetStop(stopReason!);
       } catch (_) {
         // Do not retry or switch identity on transport or permission failures.
@@ -480,6 +481,7 @@ class QimaoReviewCollector {
           (parsed) => !parsed.cursorInvalid && !parsed.totalInvalid && parsed.skippedRows == 0 &&
             (parsed.nextId == null || !bookCursors.contains(parsed.nextId)), allowNetwork: allowNetwork);
         bookSourceExhausted = parsed.sourceExhausted;
+        bookReceived += parsed.received ?? 0;
         bookRatingOnlyRows += parsed.ratingOnlyRows;
         final additions = bookWindow.add(parsed);
         if (parsed.cursorInvalid) {
@@ -510,7 +512,7 @@ class QimaoReviewCollector {
       bookIssue = true;
       bookStopReason = '折叠书评参数错误（44010102），段评仍可独立核验';
       note(bookStopReason!);
-      ReviewDiagnostics.record('book.scopeFailure', {'bookId': book.bookId,
+      ReviewDiagnostics.record('book.scopeFailure', {
         'businessCode': FoldedReviewParameterException.code, 'paragraphsMayContinue': true});
     } catch (_) {
       stopped = true;
@@ -631,7 +633,7 @@ class QimaoReviewCollector {
             fullyCoveredChapters.add(i);
           }
           publish();
-          ReviewDiagnostics.record('bubble.match', {'bookId': book.bookId, 'chapter': i + 1,
+          ReviewDiagnostics.record('bubble.match', {'chapter': i + 1,
             'matched': mapping.matches.length, 'unresolved': mapping.unresolved.length, 'malformedRows': mapping.malformedRows});
         } on _ReviewBudgetStop {
           // Keep U/P rather than introducing an incompatible coverage symbol.
@@ -641,7 +643,7 @@ class QimaoReviewCollector {
           paragraphComplete = false;
           chapterStates[i] = 'E';
           firstFormatIssue ??= error.message;
-          ReviewDiagnostics.record('bubble.formatError', {'bookId': book.bookId, 'chapter': i + 1, 'kind': error.message});
+          ReviewDiagnostics.record('bubble.formatError', {'chapter': i + 1, 'kind': 'invalid_format'});
           if (stopped) { note('来源请求失败，停止后续收录'); break; }
           malformedCount++;
         } catch (_) {
@@ -738,7 +740,7 @@ class QimaoReviewCollector {
           paragraphComplete = false;
           firstFormatIssue ??= error.message;
           chapterStates[work.index] = 'A';
-          ReviewDiagnostics.record('paragraph.formatError', {'bookId': book.bookId, 'chapter': work.index + 1, 'paragraph': j + 1, 'kind': error.message});
+          ReviewDiagnostics.record('paragraph.formatError', {'chapter': work.index + 1, 'paragraph': j + 1, 'kind': 'invalid_format'});
           if (stopped) { note('来源请求失败，停止后续收录'); break; }
           malformedCount++;
         } catch (_) {
@@ -766,13 +768,13 @@ class QimaoReviewCollector {
     if (_pauseRequested) { if (options.paragraphReviews) paragraphComplete = false; notes.insert(0, '评论收录已暂停；可用相同书籍和收录设置再次下载以恢复'); }
     if (checkpointFailed) note('部分评论检查点未保存（存储空间或写入异常）');
     if (reusedPages > 0) status?.call('已复用 $reusedPages 页本地评论检查点');
-    ReviewDiagnostics.record('checkpoint.end', {'bookId': book.bookId, 'reusedPages': reusedPages, 'bookCacheHits': bookCacheHits, 'bubbleCacheHits': bubbleCacheHits, 'paragraphCacheHits': paragraphCacheHits, 'storedPages': checkpoint?.pageCount ?? 0, 'saveFailed': checkpointFailed, 'paused': _pauseRequested});
+    ReviewDiagnostics.record('checkpoint.end', {'reusedPages': reusedPages, 'bookCacheHits': bookCacheHits, 'bubbleCacheHits': bubbleCacheHits, 'paragraphCacheHits': paragraphCacheHits, 'storedPages': checkpoint?.pageCount ?? 0, 'saveFailed': checkpointFailed, 'paused': _pauseRequested});
     if (unresolvedCount > 0) note('$unresolvedCount 个段落无法唯一匹配，已跳过');
     if (malformedCount > 0) note('$malformedCount 处局部响应格式异常，已跳过');
     if (firstFormatIssue != null) note('首次解析异常：$firstFormatIssue');
     if (scanOnly) note('本轮仅扫描气泡，未采集段评详情');
     if (options.paragraphReviews && !paragraphComplete) note('已核验 $checkedChapters/${book.catalog.length} 章气泡；未保证全量段评');
-    ReviewDiagnostics.record('collect.end', {'revision':'rc25','mode':beforeNetwork==null?'single':'continuous','selectedBudget':options.continuousRequests,'batchLimit':requestLimit,'bookId': book.bookId, 'requests': requests, 'elapsedMs': clock.elapsedMilliseconds, 'checked': checkedChapters, 'attemptedParagraphScopes': attemptedParagraphScopes, 'completedParagraphScopes': completedParagraphScopes, 'bookRows': rows.where((r) => r.chapterId == null).length, 'paragraphRows': rows.where((r) => r.chapterId != null).length, 'bookCompletion': bookCompletion,
+    ReviewDiagnostics.record('collect.end', {'revision':'rc25','mode':beforeNetwork==null?'single':'continuous','selectedBudget':options.continuousRequests,'batchLimit':requestLimit,'requests': requests, 'elapsedMs': clock.elapsedMilliseconds, 'checked': checkedChapters, 'attemptedParagraphScopes': attemptedParagraphScopes, 'completedParagraphScopes': completedParagraphScopes, 'bookRows': rows.where((r) => r.chapterId == null).length, 'paragraphRows': rows.where((r) => r.chapterId != null).length, 'bookCompletion': bookCompletion,
       'bookRatingOnlyRows': bookRatingOnlyRows, 'bookRatingsCollected': bookRatingsWritten, 'bookTextCollected': bookRows - bookRatingsWritten, 'bookRequests': bookRequests, 'bubbleRequests': bubbleRequests,
       'paragraphRequests': paragraphRequests, 'coveredChapters': coveredChapters.length,
       'fullyCoveredChapters': fullyCoveredChapters.length, 'discoveredParagraphScopes': discoveredParagraphScopes, 'malformed': malformedCount, 'unresolved': unresolvedCount,'hashMissing':hashMissing,'ambiguous':ambiguous,

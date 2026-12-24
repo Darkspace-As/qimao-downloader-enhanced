@@ -133,7 +133,11 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       final bundle=await service.download(book,1,last,reviewLimit:settings.bookReviews?settings.bookReviewLimit:0,
         onStatus:(s){if(mounted)setState(()=>_status='${book.title} · $s');});
       if(!mounted)return;
-      await _export(bundle,true);
+      final confirmed = await _export(bundle,true);
+      if (!confirmed || !bundle.bookReviewsComplete) {
+        if (mounted) setState(() => _status = '$_status 批量任务已停止，请在任务管理检查本书。');
+        return;
+      }
     }
     if(mounted)setState(()=>_status='批量导出已完成，文件见书籍设置 → 任务管理');
   }
@@ -200,7 +204,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     await _export(bundle, epub);
   }
 
-  Future<void> _export(FanqieNovelBundle bundle, bool epub) async {
+  Future<bool> _export(FanqieNovelBundle bundle, bool epub) async {
     const first = 1;
     final last = bundle.book.catalog.length;
     final book = bundle.selectBook(first, last);
@@ -236,7 +240,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       await DownloadHistory.update(id, {...record, 'status': '待确认文件',
         'outputCommitVersion': 1, 'preparedStatus': warnings.isEmpty ? '完成' : '部分完成',
         'message': '番茄资料导出', 'progress': 0.95, 'completedChapters': book.catalog.length,
-        if (result != null) 'metrics': {...result.bookWriteMetrics,
+        if (result != null) 'metrics': {...bundle.reviewMetrics, ...result.bookWriteMetrics,
           'writtenParagraph': result.paragraphReviewCount,
           'writtenParagraphChapters': result.paragraphChapterCount,
           'bodyChapters': book.catalog.length, 'totalChapters': book.catalog.length,
@@ -251,17 +255,26 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
         throw StateError('已保存文件尚未确认');
       }
       final description = result == null ? 'TXT 正文' : '书评 ${result.bookReviewCount} 条 · 段评 ${result.paragraphReviewCount} 条';
-      if (mounted) setState(() => _status = '已保存 ${p.basename(path)}；$description。本次临时资料已释放。');
+      final detail = bundle.sourceWarnings.isEmpty ? '' : ' ${bundle.sourceWarnings.first}';
+      if (mounted) setState(() => _status = '已核验并保存 ${p.basename(path)}，$description。$detail');
+      return true;
     } catch (_) {
       if (saved) {
         if (mounted) setState(() => _status = '文件已保存：${p.basename(path)}；历史尚未确认，请在任务管理核验已保存文件。');
+        return false;
       } else {
         await DownloadHistory.update(id, {...record, 'status': '失败', 'message': '在线下载导出失败'});
         rethrow;
       }
     } finally {
       try {
-        if (temp != null && await temp.exists()) await temp.delete(recursive: true);
+        if (temp != null && await FileSystemEntity.type(temp.path, followLinks: false) == FileSystemEntityType.directory) {
+          final staged = File(p.join(temp.path, 'output.$ext'));
+          if (await FileSystemEntity.type(staged.path, followLinks: false) == FileSystemEntityType.file) {
+            await staged.delete();
+          }
+          await temp.delete();
+        }
       } catch (_) {
         if (mounted) setState(() => _status = '$_status；临时文件清理失败，请检查存储。');
       }

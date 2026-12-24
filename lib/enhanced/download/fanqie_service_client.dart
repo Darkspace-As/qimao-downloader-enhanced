@@ -12,9 +12,9 @@ typedef FanqieRead = Future<Map<String, dynamic>> Function(String path, Map<Stri
 
 class FanqieBookReviewResult {
   const FanqieBookReviewResult(this.rows, this.requested, this.pages, this.rejected, this.stopReason,
-    {this.duplicates = 0, this.reportedTotal});
+    {this.duplicates = 0, this.reportedTotal, this.received = 0});
   final List<Map<String, dynamic>> rows;
-  final int requested, pages, rejected, duplicates;
+  final int requested, pages, rejected, duplicates, received;
   final int? reportedTotal;
   int get knownLikes => rows.where((row) => row['likes'] != null).length;
   int get knownTimes => rows.where((row) => row['time'] != null).length;
@@ -291,7 +291,7 @@ class FanqieServiceClient {
     final texts = <Map<String, dynamic>>[], ratings = <Map<String, dynamic>>[];
     final seen = <String, String>{}, cursors = <String>{};
     String? cursor;
-    var pages = 0, rejected = 0, duplicates = 0;
+    var pages = 0, rejected = 0, duplicates = 0, received = 0;
     int? reportedTotal;
     var stopReason = limit == 0 ? 'disabled' : 'page_limit';
     for (var page = 0; seen.length < limit && page < 10; page++) {
@@ -301,6 +301,7 @@ class FanqieServiceClient {
         final data = await get('/api/comment', {'book_id': bookId,
           'count': '${limit - seen.length}', 'cursor': ?cursor});
         final response = FanqieBookReviewPage.parse(data, bookId);
+        received += response.rows.length + response.rejected;
         rejected += response.rejected;
         final inconsistentTotal = response.totalInvalid ||
           (reportedTotal != null && response.reportedTotal != null && reportedTotal != response.reportedTotal);
@@ -386,7 +387,7 @@ class FanqieServiceClient {
     if (limit > 0) onStatus?.call('已接受书评 ${rows.length}/$limit');
     if (rejected > 0 && (stopReason == 'target' || stopReason == 'source_end')) stopReason = 'invalid_rows';
     final report = FanqieBookReviewResult(List.unmodifiable(rows), limit, pages, rejected, stopReason,
-      duplicates: duplicates, reportedTotal: reportedTotal);
+      received: received, duplicates: duplicates, reportedTotal: reportedTotal);
     if (limit > 0) {
       ReviewDiagnostics.record('fanqie.book.end', {
       'source': 'fanqie', 'mode': preview ? 'preview' : 'download',
@@ -436,6 +437,10 @@ class FanqieServiceClient {
       'bookId': book.bookId, 'title': book.title, 'author': book.author,
       if (book.intro.trim().isNotEmpty) 'intro': book.intro,
       'chapters': chapters, 'reviews': reviewResult.rows})).withSourceResult(reviewResult.complete,
-        warnings: reviewResult.warnings);
+        warnings: reviewResult.warnings, metrics: {
+          'bookReceived': reviewResult.received, 'bookCollected': reviewResult.rows.length,
+          'bookTarget': reviewLimit, 'bookCompletion': reviewResult.stopReason,
+          'bookReportedTotal': ?reviewResult.reportedTotal,
+        });
   }
 }

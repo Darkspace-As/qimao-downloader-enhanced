@@ -26,12 +26,58 @@ class ReviewDiagnostics {
     if (_loaded) return;
     try {
       final saved = await storage.readLog();
-      _lines.addAll(saved.split('\n').where((line) => line.isNotEmpty).toList().reversed.take(limit).toList().reversed);
+      for (final line in saved.split('\n').reversed.take(limit).toList().reversed) {
+        try {
+          final row = jsonDecode(line);
+          if (row is! Map<String, dynamic> || row['event'] is! String) continue;
+          final clean = _encode(row['event'] as String, row, saved: true);
+          _lines.add(clean);
+          if (clean != line) _dirty++;
+        } on FormatException { /* Never export unparsed legacy text. */ }
+      }
     } catch (_) { /* keep diagnostics available in memory */ }
     _loaded = true;
   }
+  // Reapply the same filter to pre-upgrade JSONL before exposing it to
+  // the diagnostics screen or exporter. Never accept arbitrary nested data.
+  static String _encode(String event, Map<String, Object?> fields, {bool saved = false}) {
+    final time = saved ? DateTime.tryParse(fields['time']?.toString() ?? '') : null;
+    final row = <String, Object?>{
+      'time': (time ?? DateTime.now()).toUtc().toIso8601String(),
+      'event': event,
+    };
+    const labels = {'revision', 'mode', 'entry', 'stage', 'source', 'stopReason',
+      'classification', 'bookCompletion', 'schema', 'reason', 'kind', 'label'};
+    const sensitive = {'id','bookid','chapterid','paragraphid','reviewid','commentid',
+      'userid','itemid','token','authorization','cookie','credentials','signature'};
+    final shape = RegExp(r'^(null|object|string|number|boolean|other|missing|list\([0-9]+\))$');
+    for (final entry in fields.entries) {
+      final key = entry.key, value = entry.value;
+      if (sensitive.contains(key.toLowerCase().replaceAll('_', ''))) continue;
+      if (key == 'endpoint') {
+        if (value is String && RegExp(r'^/api/v[0-9]+/[a-z/-]+$').hasMatch(value)) row[key] = value;
+      } else if (key == 'cursor') {
+        if (const {'invalid','missing','present'}.contains(value)) row[key] = value;
+      } else if (key == 'businessCode') {
+        row[key] = value == '44010102' ? value : 'unknown';
+      } else if (key == 'kind' && event.endsWith('.formatError')) {
+        row[key] = 'invalid_format';
+      } else if (value is num || value is bool || value == null) {
+        if (key != 'time' && key != 'event') row[key] = value;
+      } else if (value is String && labels.contains(key) && value.length <= 80) {
+        row[key] = value;
+      } else if (event == 'http.shape') {
+        if (value is String && shape.hasMatch(value)) row[key] = value;
+        if (value is Map && (key.startsWith('pagination.') || key == 'rootPagination')) {
+          row[key] = {for (final item in value.entries)
+            if (item.value is String && shape.hasMatch(item.value as String)) item.key: item.value};
+        }
+      }
+    }
+    return jsonEncode(row);
+  }
   static void record(String event, Map<String, Object?> fields) {
-    final line = jsonEncode({'time': DateTime.now().toUtc().toIso8601String(), 'event': event, ...fields});
+    final line = _encode(event, fields);
     _pending = _pending.then((_) async {
       await _load();
       _lines.add(line);
@@ -86,13 +132,6 @@ class ReviewDiagnostics {
         final nested = data[key];
         if (nested is Map) fields['pagination.$key'] = paginationFields(nested);
       }
-      // Bounded names of other pagination-like schema fields, excluding
-      // arbitrary keys, sensitive fields, and every field value.
-      fields['paginationCandidates'] = data.keys.whereType<String>().where((key) =>
-        RegExp(r'^[A-Za-z_]{1,40}$').hasMatch(key) &&
-        RegExp(r'page|cursor|next|offset|has.?more', caseSensitive: false).hasMatch(key) &&
-        !RegExp(r'token|secret|auth|sign|pass|cookie|session|key', caseSensitive: false).hasMatch(key)
-      ).take(24).map((key) => '$key:${_shape(data[key])}').toList();
     }
     record('http.shape', fields);
   }

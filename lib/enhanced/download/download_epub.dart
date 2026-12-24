@@ -442,6 +442,6 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
   onStatus?.call('正在生成 EPUB3...');
   final result = buildDownloadEpub(book, chapters, options: options, reviews: data, cover: cover,
     preservedReviews: preservedReviews);
-  ReviewDiagnostics.record('epub.result', {'bookId': book.bookId, 'bookRows': result.bookReviewCount, 'paragraphRows': result.paragraphReviewCount, 'bytes': result.bytes.length, 'warningCount': result.warnings.length});
+  ReviewDiagnostics.record('epub.result', {'bookRows': result.bookReviewCount, 'paragraphRows': result.paragraphReviewCount, 'bytes': result.bytes.length, 'warningCount': result.warnings.length});
   return result.withWarnings({...result.warnings, ...data.sourceWarnings});
 }

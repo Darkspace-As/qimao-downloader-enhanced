@@ -105,7 +105,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final source = await DownloadHistory.existingPath(id);
+      final source = await DownloadHistory.verifiedPath(id);
       if (source == null) throw StateError('原文件不存在或已变化');
       final file = File(source);
       if (await file.length() > 100 * 1024 * 1024) throw StateError('文件超过 100 MiB，请从文件 App 中复制');
@@ -122,7 +122,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         if (await FileSystemEntity.type(target, followLinks: false) != FileSystemEntityType.notFound) {
           throw StateError('目标文件已存在，请选择新文件名');
         }
-        await File(target).writeAsBytes(bytes, flush: true);
+        final copy = await File(target).create(exclusive: true);
+        await copy.writeAsBytes(bytes, flush: true);
       }
       _notify('已另存副本');
     } catch (e) { _notify('另存失败：$e'); }
@@ -131,7 +132,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
 
   Future<void> _open(String id) async {
     try {
-      final path = await DownloadHistory.existingPath(id);
+      final path = await DownloadHistory.verifiedPath(id);
       if (path == null) { _notify('文件不存在或已变化'); _refresh(); return; }
       await OpenFile.open(path);
     } catch (e) { _notify('打开失败：$e'); }
@@ -176,7 +177,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     setState(() => _busy = true);
     try {
       if (!await ref.read(reviewConsentProvider.future)) throw StateError('请先在设置开启评论访问授权');
-      final path = await DownloadHistory.existingPath(id);
+      final path = await DownloadHistory.verifiedPath(id);
       if (path == null) throw StateError('原文件不存在或已变化');
       final reader = await EpubSourceSnapshot.open(path);
       final defaults = await DownloadSettings.load();
@@ -267,7 +268,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     setState(()=>_busy=true);
     try {
       if (!await ref.read(reviewConsentProvider.future)) throw StateError('请先开启评论访问授权');
-      final path = await DownloadHistory.existingPath(id);
+      final path = await DownloadHistory.verifiedPath(id);
       if (path == null) throw StateError('原文件不存在或已变化');
       final reader = await EpubSourceSnapshot.open(path);
       final defaults = await DownloadSettings.load();
@@ -297,7 +298,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         ref.read(qimaoCollectorProvider));
       final observation = ParagraphCoverage.parse(metrics['paragraphCoverageV1'],expectedChapters:last-first+1);
       if (observation == null || total > ParagraphCoverage.maxChapters) throw StateError('本轮扫描未取得有效报告');
-      final currentPath = await DownloadHistory.existingPath(id);
+      final currentPath = await DownloadHistory.verifiedPath(id);
       if (currentPath != path || (await EpubSourceSnapshot.open(path)).epubDigest != reader.epubDigest) {
         throw StateError('原 EPUB 已变化，未保存扫描报告');
       }
@@ -438,8 +439,10 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
   Future<void> _openLargeReview(Map<String,dynamic> record) async {
     final id=record['recordId'],book=record['bookId'];
     if(id is! String||book is! String||ref.read(downloadProvider).isDownloading)return;
-    final path=await DownloadHistory.existingPath(id);
-    if(!mounted||path==null)return;
+    String? path;
+    try { path = await DownloadHistory.verifiedPath(id); } catch (_) { /* unavailable */ }
+    if (!mounted) return;
+    if (path == null) { _notify('文件缺失或校验未通过，请确认原文件'); return; }
     await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>LongReviewArchiveScreen(initialBookId:book,initialSourcePath:path)));
     if(mounted)_refresh();
   }

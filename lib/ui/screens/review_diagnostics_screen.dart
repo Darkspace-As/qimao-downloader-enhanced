@@ -32,7 +32,7 @@ class _ReviewDiagnosticsScreenState extends State<ReviewDiagnosticsScreen> {
     body: FutureBuilder<String>(future: _log, builder: (context, snapshot) {
       final value = snapshot.data ?? '';
       return ListView(padding: const EdgeInsets.all(20), children: [
-        const Text('保留最近 400 条评论诊断事件（UTC 时间）。只记录书籍 ID、结构类型、计数及异常类别，不记录正文、昵称、签名或凭据。日志仅保存在本机；复制或导出前请自行检查。可将 TXT 保存到文件 App，主动分享给协助排查问题的人。'),
+        const Text('保留最近 400 条评论诊断事件（UTC 时间）。记录结构类型、计数和异常类别。旧版已导出的日志可能含书籍标识。日志仅保存在本机；复制或导出前请自行检查。可将 TXT 保存到文件 App，主动分享给协助排查问题的人。'),
         const SizedBox(height: 12),
         FilledButton.icon(onPressed: value.isEmpty ? null : () async {
           await Clipboard.setData(ClipboardData(text: value));

@@ -111,17 +111,17 @@ class ContinuousReviewWorkspace {
     try {
       await EpubSourceSnapshot.save(utf8.encode('rc19:$id'),snapshot);
       stage='sqlite';
-      ReviewDiagnostics.record('continuous.workspaceStage',{'revision':'rc22','bookId':snapshot.book.bookId,'stage':stage});
+      ReviewDiagnostics.record('continuous.workspaceStage',{'revision':'rc22','stage':stage});
       if(preservedReviews.any((r)=>r.bookId!=snapshot.book.bookId)){throw StateError('原评论书籍身份不一致');}
       await workspace.persist(preservedReviews);
       if((await workspace.preservedRows()).length!=preservedReviews.length){throw StateError('原评论无法完整保存');}
       stage='manifest';
       await workspace._loadLedger();
       await workspace._write();
-      ReviewDiagnostics.record('continuous.workspaceReady',{'revision':'rc22','bookId':snapshot.book.bookId,'limit':limit});
+      ReviewDiagnostics.record('continuous.workspaceReady',{'revision':'rc22','limit':limit});
       return workspace;
     }catch(e){
-      ReviewDiagnostics.record('continuous.workspaceFailed',{'revision':'rc22','bookId':snapshot.book.bookId,'stage':stage,'kind':e.runtimeType.toString()});
+      ReviewDiagnostics.record('continuous.workspaceFailed',{'revision':'rc22','stage':stage,'kind':e.runtimeType.toString()});
       // Cleanup is best effort; never mask the original initialization error.
       try {await EpubSourceSnapshot.discardSnapshot(digest(id),legacy:false);} catch (_) {}
       try {await dir.delete(recursive:true);} catch (_) {}

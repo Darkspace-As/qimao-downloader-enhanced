@@ -23,6 +23,22 @@ void main() {
     await ReviewDiagnostics.clear();
     expect(await ReviewDiagnostics.read(), isEmpty);
   });
+  test('download events and exported diagnostics omit private identifiers, free text and cursors', () async {
+    await ReviewDiagnostics.clear();
+    ReviewDiagnostics.record('download.stage', {
+      'bookId': 'PRIVATE_BOOK', 'review_id': 54321, 'chapterId': 'PRIVATE_CHAPTER',
+      'body': 'PRIVATE_BODY', 'nickname': 'PRIVATE_NAME', 'cursor': 'PRIVATE_CURSOR',
+      'token': 'PRIVATE_TOKEN', 'endpoint': '/api/v2/book?secret=PRIVATE', 'rows': 2,
+    });
+    ReviewDiagnostics.record('paragraph.formatError', {'kind': 'PRIVATE_EXCEPTION'});
+    ReviewDiagnostics.responseShape('/api/v2/paragraph/more', {'data': {'next_PRIVATE': true}}, 120);
+    final text = utf8.decode((await ReviewDiagnostics.exportText())!.bytes);
+    expect(text, isNot(contains('PRIVATE')));
+    expect(text, isNot(contains('review_id')));
+    expect(text, contains('"rows":2'));
+    expect(text, contains('invalid_format'));
+    await ReviewDiagnostics.clear();
+  });
   test('TXT export preserves UTF-8 JSON lines and does not clear the log', () async {
     await ReviewDiagnostics.clear();
     expect(await ReviewDiagnostics.exportText(), isNull);

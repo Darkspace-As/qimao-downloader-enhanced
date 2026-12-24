@@ -183,6 +183,7 @@ void main() {
     });
     final report = await service.previewBookReviews('123', 2, interval: Duration.zero);
     expect(calls, 1);
+    expect(report.received, 6);
     expect(report.rows.map((r) => r['id']), ['v0', 'v1']);
     expect(report.ratingCount, 2);
     expect(report.stopReason, 'target');
@@ -208,6 +209,9 @@ void main() {
     final book = await service.detail('123');
     final bundle = await service.download(book, 1, 1, reviewLimit: 2, onStatus: statuses.add);
     expect(counts, ['2', '1']);
+    expect(bundle.reviewMetrics['bookReceived'], 1);
+    expect(bundle.reviewMetrics['bookCollected'], 1);
+    expect(bundle.reviewMetrics['bookCompletion'], 'source_error');
     expect(statuses, contains('正在获取书评 1/2'));
     expect(bundle.bookReviewsComplete, isFalse);
     expect(bundle.sourceWarnings.join(), contains('失败'));

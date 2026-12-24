@@ -156,6 +156,24 @@ void main() {
     expect(await file.readAsString(), 'original');
   });
 
+  test('inconsistent digest copies block recovery and deletion while retaining the file', () async {
+    final file = File(p.join(root.path, 'mismatch.epub'));
+    await file.writeAsString('original');
+    final record = {
+      'source': 'fanqie', 'format': 'epub', 'path': file.path,
+      'status': '待确认文件', 'outputCommitVersion': 1, 'preparedStatus': '完成',
+      'bytes': 8, 'outputSha256': sha256.convert(utf8.encode('original')).toString(),
+      'metrics': {'outputEpubSha256': sha256.convert(utf8.encode('modified')).toString()},
+      'outputModified': await DownloadHistory.outputModified(file.path),
+    };
+    final id = await DownloadHistory.begin(record, supportDirectory: root);
+    expect(await DownloadHistory.recoverPreparedOutput(id, supportDirectory: root), isFalse);
+    await DownloadHistory.update(id, {...record, 'status': '完成'}, supportDirectory: root);
+    expect(await DownloadHistory.verifiedPath(id, supportDirectory: root), isNull);
+    await expectLater(DownloadHistory.deleteOutput(id, supportDirectory: root), throwsStateError);
+    expect(await file.readAsString(), 'original');
+  });
+
   test('prepared TXT uses the same digest protection and does not recover other sources', () async {
     final file = File(p.join(root.path, 'prepared.txt'));
     await file.writeAsString('original');
