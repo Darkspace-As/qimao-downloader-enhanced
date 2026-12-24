@@ -9,10 +9,11 @@ import 'preserved_epub_media.dart';
 /// Recover only metadata attached to actually rendered comments in a verified
 /// app-generated EPUB. Never infer missing legacy IDs or merge by text alone.
 class EpubReviewRecovery {
-  const EpubReviewRecovery(this.rows, this.legacy, this.hasImages, {required this.audit, this.media = PreservedEpubMedia.empty, this.legacyRows = 0, this.hasBodyIllustrations = false, this.evaluationFields = const {}});
+  const EpubReviewRecovery(this.rows, this.legacy, this.hasImages, {required this.audit, this.description = '', this.media = PreservedEpubMedia.empty, this.legacyRows = 0, this.hasBodyIllustrations = false, this.evaluationFields = const {}});
   final List<Review> rows;
   final PreservedEpubMedia media;
   final ReviewEpubAudit audit;
+  final String description;
   final Map<String,String> evaluationFields;
   final bool legacy, hasImages;
   final int legacyRows;
@@ -29,7 +30,9 @@ class EpubReviewRecovery {
     r.anchor?.index, r.id ?? r.toJson(),
   ]);
 
-  static EpubReviewRecovery read(List<int> bytes, Book book) {
+  static EpubReviewRecovery read(List<int> bytes, Book book, {
+    void Function(String chapterId, String body)? onChapter,
+  }) {
     if (bytes.length > maxFileBytes) throw StateError('原 EPUB 超过补评读取上限');
     final archive = ZipDecoder().decodeBytes(bytes, verify: true);
     var expandedBytes = 0;
@@ -50,14 +53,41 @@ class EpubReviewRecovery {
     var legacy = false, hasImages = false, units = 0, legacyRows = 0;
     // Inspect and recover each document in one parse. Never hold the DOMs
     // for the entire book in memory.
-    final audit = ReviewEpubAudit.inspectArchive(archive, onDocument: (file, document, resources) {
+    var packageVerified = false;
+    var description = '';
+    final chapters = <int>{};
+    final audit = ReviewEpubAudit.inspectArchive(archive, onPackage: (package) {
+      final identifier = package.descendants.whereType<XmlElement>().where((e) =>
+          e.name.local == 'identifier' && e.getAttribute('id') == 'book-id');
+      description = package.descendants.whereType<XmlElement>()
+          .where((e) => e.name.local == 'description').firstOrNull?.innerText ?? '';
+      packageVerified = identifier.length == 1 && identifier.single.innerText == book.bookId &&
+          package.rootElement.getAttribute('unique-identifier') == 'book-id';
+    }, onDocument: (file, document, resources) {
       manifest = resources;
       final match = RegExp(r'^EPUB/text/chapter-(\d+)\.xhtml$').firstMatch(file.name);
       final index = match == null ? null : int.parse(match[1]!) - 1;
       if (index != null && (index < 0 || index >= book.catalog.length)) {
         throw StateError('原 EPUB 章节身份不一致');
       }
-      if (index != null) images.chapter(document, index + 1, book.catalog[index].id, manifest);
+      if (index != null) {
+        if (!chapters.add(index)) throw StateError('原书章节编号重复');
+        final chapterId = book.catalog[index].id;
+        images.chapter(document, index + 1, chapterId, manifest);
+        if (onChapter != null) {
+          final sections = document.findAllElements('section').where((e) => e.getAttribute('class') == 'chapter');
+          if (sections.length != 1) throw StateError('正文结构不支持补评');
+          final paragraphs = sections.single.childElements.where((e) =>
+              e.name.local == 'p' && e.getAttribute('class') == null);
+          final body = paragraphs.map((p) => p.children.map((node) {
+            if (node is XmlText) return node.value;
+            if (node is XmlElement && node.name.local == 'a' && node.getAttribute('class') == 'review-reference') return '';
+            throw StateError('正文包含无法无损还原的排版');
+          }).join()).join('\n');
+          if (body.trim().isEmpty) throw StateError('原书正文缺失');
+          onChapter(chapterId, body);
+        }
+      }
       for (final article in document.descendants.whereType<XmlElement>().where((e) =>
           e.name.local == 'article' && (e.getAttribute('class') ?? '').split(' ').contains('review'))) {
         if (rows.length + legacyRows >= maxRows) {
@@ -83,6 +113,9 @@ class EpubReviewRecovery {
         rows.add(row);
       }
     });
+    if (!packageVerified || chapters.length != book.catalog.length) {
+      throw StateError('书籍身份或章节目录不一致');
+    }
     if (!legacy) {
       if (audit.warnings.isNotEmpty || audit.bookRows != rows.where((r) => r.type == ReviewType.book).length ||
           audit.paragraphRows != rows.where((r) => r.type == ReviewType.paragraph).length) {
@@ -106,7 +139,7 @@ class EpubReviewRecovery {
       }
     }
     return EpubReviewRecovery(List.unmodifiable(rows), legacy, hasImages, legacyRows: legacyRows,
-      audit: audit, media: legacy ? PreservedEpubMedia.empty : images.finish(manifest),
+      audit: audit, description: description, media: legacy ? PreservedEpubMedia.empty : images.finish(manifest),
       hasBodyIllustrations: hasBodyIllustrations,evaluationFields:Map.unmodifiable(evaluation));
   }
 

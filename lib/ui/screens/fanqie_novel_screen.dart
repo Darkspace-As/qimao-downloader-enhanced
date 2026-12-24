@@ -235,6 +235,8 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     final path = await unusedBookPath(p.join(dir.path, '番茄-${safeBookFileName(book.title, book.bookId)}.$ext'));
     final record = <String, dynamic>{'source': 'fanqie', 'bookId': book.bookId, 'title': book.title, 'author': book.author,
       'format': epub ? 'epub' : 'singleTxt', 'path': path, 'requestedChapters': book.catalog.length,
+      if (epub) 'fanqieCatalog': FanqieNovelBundle.historyCatalog(book),
+      if (epub) 'wordsNum': book.wordsNum,
       'status': '进行中', 'progress': 0.0, 'startedAt': DateTime.now().toUtc().toIso8601String()};
     final id = await DownloadHistory.begin(record);
     final digest = sha256.convert(bytes).toString();

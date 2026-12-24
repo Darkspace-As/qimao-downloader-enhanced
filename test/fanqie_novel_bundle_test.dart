@@ -2,12 +2,50 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/enhanced/download/fanqie_novel_bundle.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
+import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/review_anchor.dart';
 
 void main() {
   final data = <String, dynamic>{'version': 1, 'source': 'fanqie', 'bookId': '123', 'title': '原创小说', 'author': '原创作者',
     'chapters': [{'id': '1', 'title': '第一章', 'content': '原创第一段'}, {'id': '2', 'title': '第二章', 'content': '原创第二段'}],
     'reviews': [{'type': 'book', 'source': 'fanqie', 'bookId': '123', 'id': 'r1', 'body': '原创书评'}]};
+  test('history supplement reads original paragraphs only, keeps images and never mixes sources', () {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5XkAAAAASUVORK5CYII=';
+    final first = FanqieNovelBundle.parse(jsonEncode({...data, 'intro':'原书简介', 'reviewImages': [
+      {'reviewId':'r1','images':[png]},
+    ]}));
+    const settings = DownloadEpubOptions();
+    final start = first.exportEpub(settings,1,2);
+    final metadata = <String,dynamic>{'source':'fanqie','format':'epub','bookId':'fanqie:123',
+      'requestedChapters':2,'title':first.book.title,'author':first.book.author};
+    final note = {'type':'paragraph','bookId':'123','id':'p','chapterId':'2','source':'fanqie',
+      'body':'补入段评', 'anchor':ReviewAnchor(index:0,text:'原创第二段').toJson()};
+    final extra = {'reviews':[note], 'reviewImages':[{'reviewId':'p','chapterId':'2','images':[png]}]};
+    final (old,baseline) = FanqieNovelBundle.supplementInput(history:metadata,bytes:start.bytes,
+      input:jsonEncode({...data,...extra}));
+    final copy=old.exportEpub(settings,1,2,baseline:baseline);
+    expect(copy.bookImageCount,1);
+    expect(copy.paragraphImageCount,1);
+    expect(copy.paragraphReviewCount,1);
+    final current={...metadata,'fanqieCatalog':FanqieNovelBundle.historyCatalog(old.book)};
+    expect(jsonEncode(current),isNot(contains('原创第二段')));
+    final (again,merged)=FanqieNovelBundle.supplementInput(history:current,bytes:copy.bytes,
+      input:jsonEncode({'version':1,'reviews':[{...note,'id':'p2','body':'再次补评'}]}));
+    expect(again.chapters,first.chapters);
+    expect(again.book.intro,'原书简介');
+    final result=again.exportEpub(settings,1,2,baseline:merged);
+    expect(result.paragraphReviewCount,2);
+    final verified=EpubReviewRecovery.read(result.bytes,first.book);
+    EpubReviewRecovery.verifyPreserved(verified,merged.rows,media:merged.media);
+    expect(verified.media.reviewCount,2);
+    expect(() => FanqieNovelBundle.supplementInput(history:metadata,bytes:start.bytes,
+      input:jsonEncode(data).replaceFirst('原创第一段','更改第一段')), throwsFormatException);
+    expect(() => FanqieNovelBundle.supplementInput(history:{...current,'source':'qimao'},
+      bytes:start.bytes,input:jsonEncode({'version':1,...extra})), throwsFormatException);
+    expect(() => FanqieNovelBundle.supplementInput(history:{...current,'bookId':'fanqie:456'},
+      bytes:start.bytes,input:jsonEncode({'version':1,'reviews':[]})), throwsStateError);
+  });
+
   test('authorized offline novel uses independent identity and shared EPUB engine', () {
     final bundle = FanqieNovelBundle.parse(jsonEncode(data));
     expect(bundle.book.bookId, 'fanqie:123');

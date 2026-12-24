@@ -6,6 +6,7 @@ import '../epub3_exporter.dart' show EpubIllustration;
 import 'book_review_images.dart';
 import 'download_epub.dart';
 import 'review_source_fields.dart';
+import 'epub_review_recovery.dart';
 
 /// Explicitly authorized local data, not an upstream API response.
 class FanqieNovelBundle {
@@ -191,7 +192,67 @@ class FanqieNovelBundle {
       reviewImages: Map.unmodifiable(images));
   }
 
-  DownloadEpubResult exportEpub(DownloadEpubOptions defaults, int first, int last) {
+  /// Store only a bounded catalog, never a second copy of the body.
+  static List<Map<String, String>> historyCatalog(Book book) => [
+    for (final c in book.catalog) {'id':c.id, 'title':c.title, 'volume':?c.volume},
+  ];
+
+  /// A verified history item supplies chapter identity. For older history
+  /// require the authorized source bundle and compare every original paragraph.
+  static (FanqieNovelBundle, EpubReviewRecovery) supplementInput({
+    required Map<String,dynamic> history, required List<int> bytes, required String input,
+  }) {
+    final bookId = history['bookId'], catalog = history['fanqieCatalog'];
+    if (history['source'] != 'fanqie' || history['format'] != 'epub' ||
+        bookId is! String || !RegExp(r'^fanqie:[a-zA-Z0-9_-]{1,100}$').hasMatch(bookId)) {
+      throw const FormatException('番茄历史身份无效');
+    }
+    final FanqieNovelBundle? supplied = catalog == null ? parse(input) : null;
+    final Book book;
+    if (supplied != null) {
+      book = supplied.book;
+    } else {
+      if (catalog is! List || catalog.isEmpty || catalog.length > 10000) {
+        throw const FormatException('番茄章节目录无效');
+      }
+      final seen = <String>{};
+      final chapters = <BookChapter>[];
+      for (final item in catalog) {
+        final id = item['id'] as String;
+        if (!RegExp(r'^[a-zA-Z0-9_-]{1,100}$').hasMatch(id) || !seen.add(id)) {
+          throw const FormatException('番茄章节身份无效');
+        }
+        chapters.add(BookChapter(id:id,title:item['title'] as String,sort:chapters.length+1,volume:item['volume'] as String?));
+      }
+      book = Book(bookId:bookId,title:history['title'] as String,author:history['author'] as String,
+          wordsNum:history['wordsNum'] as int? ?? 0, intro:'',tags:'',imgUrl:'',catalog:chapters);
+    }
+    if (book.bookId != bookId || book.catalog.length != history['requestedChapters'] ||
+        book.title != history['title'] || book.author != history['author']) {
+      throw const FormatException('番茄书籍或章节范围不一致');
+    }
+    final chapters = <String,String>{};
+    var units = 0;
+    final baseline = EpubReviewRecovery.read(bytes,book,onChapter:(id,body){
+      units += body.length;
+      if (units > 6000000 || body.length > 2000000) throw StateError('原书超过番茄普通补评容量');
+      if (supplied != null && supplied.chapters[id]?.replaceAll('\r\n','\n').replaceAll('\r','\n') != body) {
+        throw const FormatException('所选资料与原书正文不一致');
+      }
+      chapters[id] = body;
+    });
+    if (!baseline.supportsLosslessMerge || baseline.rows.any((r) => r.source != 'fanqie')) {
+      throw StateError('原书缺少番茄评论恢复身份');
+    }
+    final originalBook = Book(bookId:bookId,title:book.title,author:book.author,wordsNum:book.wordsNum,
+        intro:baseline.description,tags:book.tags,imgUrl:'',catalog:book.catalog);
+    final bundle = FanqieNovelBundle._(originalBook,Map.unmodifiable(chapters),
+      supplied?.reviews ?? baseline.rows,reviewImages:supplied?.reviewImages ?? const {});
+    return (supplied == null ? bundle.withReviewFile(input) : bundle,baseline);
+  }
+
+  DownloadEpubResult exportEpub(DownloadEpubOptions defaults, int first, int last,
+      {EpubReviewRecovery? baseline}) {
     final selected = selectBook(first, last);
     final settings = defaults.toJson();
     final title = Map<String, dynamic>.from(defaults.titlePage.toJson());
@@ -204,7 +265,10 @@ class FanqieNovelBundle {
       row.type == ReviewType.book || ids.contains(row.chapterId)).toList();
     final result = buildDownloadEpub(selected, chapters,
       options: DownloadEpubOptions.fromJson(settings, allowWithoutReviews: true),
+      preservedReviews: baseline?.rows ?? const [],
+      preservedMedia: baseline?.media ?? PreservedEpubMedia.empty, verifyRecovery: baseline != null,
       reviews: DownloadReviewData(reviews: selectedReviews, bookComplete: bookReviewsComplete,
+        evaluationFields: baseline?.evaluationFields ?? const {},
         images: BookReviewImages.rebind(reviewImages, selectedReviews)));
     return result.withWarnings({
       ...result.warnings, ...sourceWarnings,

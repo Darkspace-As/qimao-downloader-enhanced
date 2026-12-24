@@ -38,6 +38,7 @@ class ReviewEpubAudit {
   /// Reuse an already verified archive rather than decoding a second copy.
   static ReviewEpubAudit inspectArchive(Archive archive, {
     void Function(ArchiveFile, XmlDocument, Map<String,String>)? onDocument,
+    void Function(XmlDocument)? onPackage,
   }) {
     final warnings = <String>{};
     var books = 0, paragraphs = 0, paragraphChapters = 0;
@@ -49,6 +50,7 @@ class ReviewEpubAudit {
     final opf = resources['EPUB/package.opf'];
     if (opf != null && opf.size <= 4 * 1024 * 1024) {
       final doc = XmlDocument.parse(utf8.decode(opf.content));
+      onPackage?.call(doc);
       for (final item in doc.descendants.whereType<XmlElement>().where((e) => e.name.local == 'item')) {
         final href = item.getAttribute('href'), media = item.getAttribute('media-type');
         if (href != null && media != null) {
