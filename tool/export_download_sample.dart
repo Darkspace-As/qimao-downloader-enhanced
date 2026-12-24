@@ -6,6 +6,10 @@ import 'package:archive/archive.dart' show getCrc32;
 import 'package:path/path.dart' as p;
 import 'package:swiftcat_downloader/models/book.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
+import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
+import 'package:swiftcat_downloader/enhanced/download/fanqie_book_review_page.dart';
+import 'package:swiftcat_downloader/enhanced/download/fanqie_novel_bundle.dart';
+import 'package:swiftcat_downloader/enhanced/download/qimao_review_data.dart';
 import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 
@@ -79,4 +83,79 @@ void main(List<String> args) {
     }
     File(p.join(dir.path, 'sample-${marker.name}.epub')).writeAsBytesSync(result.bytes);
   }
+  sourceSamples(dir, book, text);
+}
+
+/// Exercise both source adapters with original offline records. The same
+/// short ID occurs in two different scopes, with different local pictures.
+void sourceSamples(Directory dir, Book original, List<String> text) {
+  const settings = DownloadEpubOptions(bookReviewLimit: 2, paragraphReviewLimit: 1,
+    allowWithoutReviews: true);
+  final pictures = [
+    {'reviewId': 'story', 'images': [base64Encode(fixturePng(120, 80))]},
+    {'chapterId': '1', 'reviewId': 'story', 'images': [base64Encode(fixturePng(80, 120))]},
+  ];
+  const body = '窗外的河岸让我想起故乡。', note = '我也想沿着这条河走一走。';
+  final chapters = {'1': text.join('\n'), '2': '夜空中，星光闪烁。'};
+  void save(String name, Book book, DownloadEpubResult output) {
+    final recovered = EpubReviewRecovery.read(output.bytes, book);
+    if (output.bookTextCount != 1 || output.bookRatingOnlyCount != 1 ||
+        output.bookImageCount != 1 || output.paragraphImageCount != 1 ||
+        output.paragraphReviewCount != 1 || recovered.rows.length != 3 ||
+        !recovered.rows.any((r) => r.isRatingOnly && r.id == 'vote') ||
+        !recovered.rows.any((r) => r.type == ReviewType.book && r.body == body) ||
+        !recovered.rows.any((r) => r.type == ReviewType.paragraph && r.body == note && r.anchor?.index == 1)) {
+      throw StateError('Unexpected $name source sample counts or identity');
+    }
+    File(p.join(dir.path, 'sample-$name.epub')).writeAsBytesSync(output.bytes);
+  }
+
+  final qimao = Book(bookId: original.bookId, title: '星光下的旅行 · 七猫离线样本',
+    author: original.author, intro: original.intro, wordsNum: original.wordsNum,
+    tags: original.tags, imgUrl: '', catalog: original.catalog);
+  final session = QimaoReviewImport.bundle(qimao, {
+    'bookId': qimao.bookId, 'reviewImages': pictures,
+    'bookResponses': [
+      {'data': {'evaluates_info': {'eval_comment_count': 3}, 'list': [
+        {'comment_id': 'vote', 'eval_rating': 2, 'content': ''},
+      ]}},
+      {'data': {'list': [
+        {'comment_id': 'vote', 'eval_rating': 2, 'content': ''},
+        {'comment_id': 'story', 'content': body},
+        {'comment_id': 'late', 'content': '超出上限的评论', 'like_count': 987},
+      ]}},
+    ],
+    'paragraphs': [
+      {'chapterId': '1', 'paragraphId': 'p2', 'index': 1, 'text': text[1],
+        'response': {'data': {'comment_count': 1, 'comment_list': [
+          {'comment_id': 'story', 'content': note}
+        ]}}},
+    ]
+  });
+  save('qimao', qimao, buildDownloadEpub(qimao, chapters,
+    options: settings, reviews: session.toDownload(qimao), cover: fixturePng(160, 224)));
+
+  const id = '10001';
+  final page = FanqieBookReviewPage.parse({
+    'book_id': id, 'scope': 'book_reviews', 'has_more': false, 'total': 3,
+    'comments': [
+      {'comment_id': 'vote', 'score': 2},
+      {'comment_id': 'story', 'text': body},
+      {'comment_id': 'late', 'text': '超出上限的评论'},
+    ],
+  }, id);
+  final bundle = FanqieNovelBundle.parse(jsonEncode({
+    'version': 1, 'source': 'fanqie', 'bookId': id,
+    'title': '星光下的旅行 · 番茄离线样本', 'author': original.author,
+    'chapters': [for (final chapter in original.catalog)
+      {'id': chapter.id, 'title': chapter.title, 'content': chapters[chapter.id]}],
+    'reviews': page.rows,
+  })).withReviewFile(jsonEncode({
+    'version': 1, 'reviewImages': pictures,
+    'reviews': [
+      {'type': 'paragraph', 'source': 'fanqie', 'bookId': id, 'id': 'story', 'chapterId': '1',
+       'body': note, 'anchor': ReviewAnchor.capture(text, 1).toJson()},
+    ],
+  }));
+  save('fanqie', bundle.book, bundle.exportEpub(settings, 1, 2));
 }
