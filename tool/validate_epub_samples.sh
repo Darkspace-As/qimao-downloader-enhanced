@@ -17,7 +17,7 @@ jar="$work/epubcheck-$version/epubcheck.jar"
 test -f "$jar"
 java -jar "$jar" --version
 status=0
-for mode in bubble topRight bottomRight number text customImage qimao fanqie; do
+for mode in bubble topRight bottomRight number text customImage qimao fanqie qimao-supplement fanqie-supplement; do
   sample="$dir/sample-$mode.epub"
   test -f "$sample"
   echo "Checking $sample"

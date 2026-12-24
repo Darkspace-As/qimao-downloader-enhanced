@@ -108,6 +108,29 @@ void sourceSamples(Directory dir, Book original, List<String> text) {
       throw StateError('Unexpected $name source sample counts or identity');
     }
     File(p.join(dir.path, 'sample-$name.epub')).writeAsBytesSync(output.bytes);
+    var previous = recovered;
+    for (var round = 1; round <= 2; round++) {
+      final note = Review(type: ReviewType.paragraph, source: name == 'qimao' ? 'qimao-response' : 'fanqie',
+        bookId: book.bookId, chapterId: '1', id: 'extra-$round', body: '第 $round 轮新增的原创段评',
+        anchor: ReviewAnchor.capture(text, 1));
+      final merged = buildDownloadEpub(book, chapters,
+        options: DownloadEpubOptions(bookReviewLimit: 1, paragraphReviewLimit: round + 1,
+          titlePage: EpubTitlePageOptions(platform: name == 'qimao' ? '七猫小说' : '番茄小说')),
+        preservedReviews: previous.rows, preservedMedia: previous.media,
+        reviews: DownloadReviewData(bookComplete: true, paragraphComplete: true,
+          reviews: [...previous.rows, note], images: {
+            note: [EpubIllustration(bytes: fixturePng(40 + round, 30 + round))],
+          }));
+      final actual = EpubReviewRecovery.read(merged.bytes, book);
+      EpubReviewRecovery.verifyPreserved(actual, previous.rows, media: previous.media);
+      if (merged.warnings.isNotEmpty || merged.bookRatingOnlyCount != 1 ||
+          merged.bookTextCount != 1 || merged.bookImageCount != 1 ||
+          merged.paragraphReviewCount != round + 1 || merged.paragraphImageCount != round + 1) {
+        throw StateError('Unexpected $name supplement $round');
+      }
+      previous = actual;
+      if (round == 2) File(p.join(dir.path, 'sample-$name-supplement.epub')).writeAsBytesSync(merged.bytes);
+    }
   }
 
   final qimao = Book(bookId: original.bookId, title: '星光下的旅行 · 七猫离线样本',
@@ -133,7 +156,9 @@ void sourceSamples(Directory dir, Book original, List<String> text) {
     ]
   });
   save('qimao', qimao, buildDownloadEpub(qimao, chapters,
-    options: settings, reviews: session.toDownload(qimao), cover: fixturePng(160, 224)));
+    options: settings, reviews: session.toDownload(qimao), cover: fixturePng(160, 224),
+    chapterImages: {'2': [EpubIllustration(bytes: fixturePng(130, 90),
+      alt: '原创山水插图', width: 130, height: 90)]}));
 
   const id = '10001';
   final page = FanqieBookReviewPage.parse({
