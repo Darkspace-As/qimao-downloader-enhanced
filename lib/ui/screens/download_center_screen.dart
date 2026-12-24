@@ -1,4 +1,4 @@
-import 'package:crypto/crypto.dart';
+import '../../enhanced/download/file_digest.dart';
 import '../../enhanced/download/staged_epub.dart';
 import '../../core/ios_book_transfer.dart';
 import '../../enhanced/download/epub_review_recovery.dart';
@@ -26,6 +26,12 @@ import 'paragraph_management_screen.dart';
 import '../widgets/review_task_budget_dialog.dart';
 import '../widgets/paragraph_coverage_chart.dart';
 import 'long_review_archive_screen_stub.dart' if (dart.library.io) 'long_review_archive_screen.dart';
+
+Future<(FanqieNovelBundle, EpubReviewRecovery)> _readSupplement(
+    String path, Map<String, dynamic> record, String json) =>
+    FileEpub.verified(File(path), record['outputSha256'] as String,
+        (data) => FanqieNovelBundle.supplementInput(history:record,source:data,input:json),
+        background: true);
 
 class DownloadCenterScreen extends ConsumerStatefulWidget {
   const DownloadCenterScreen({super.key});
@@ -162,7 +168,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         final copy = await File(target).create(exclusive: true);
         await file.openRead().pipe(copy.openWrite());
         if (await copy.length() != await file.length() ||
-            await sha256.bind(copy.openRead()).first != await sha256.bind(file.openRead()).first) {
+            await fileDigest(copy.path) != await fileDigest(file.path)) {
           throw StateError('副本核验失败');
         }
       }
@@ -240,8 +246,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         throw StateError('原书不可用或超限');
       }
       final json = await File(inputPath).readAsString();
-      final (bundle, old) = await FileEpub.verified(File(sourcePath), record['outputSha256'] as String,
-          (data) => FanqieNovelBundle.supplementInput(history:record,source:data,input:json));
+      final (bundle, old) = await _readSupplement(sourcePath, record, json);
       final settings = await DownloadSettings.load();
       if (!settings.wantsReviews) {
         _notify('请先在书籍设置开启书评或段评');
@@ -250,7 +255,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final book = bundle.book;
       final dir = await bookDownloadDirectory(epub:true);
       stage = StagedPublication(dir, fanqie:true);
-      final result = bundle.exportEpub(settings,1,book.catalog.length,baseline:old,writer:stage.write);
+      final result = await stage.render(bundle.renderEpub(settings,1,book.catalog.length,baseline:old));
       final added = result.bookReviewCount + result.paragraphReviewCount - old.rows.length;
       final imageDelta = (result.bookImageCount ?? 0) + (result.paragraphImageCount ?? 0) - old.media.reviewCount;
       if (!mounted || ref.read(downloadProvider).isDownloading) return;

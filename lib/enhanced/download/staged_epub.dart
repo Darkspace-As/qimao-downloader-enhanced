@@ -1,8 +1,11 @@
 import 'dart:io';
+import 'dart:isolate';
+import 'download_epub.dart';
 import 'dart:typed_data';
 import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
 import 'file_digest.dart';
+import 'publication_cleanup.dart';
 import 'file_photo.dart';
 import 'package:path/path.dart' as p;
 import '../epub_zip.dart';
@@ -26,11 +29,14 @@ class FileEpub extends EpubData {
   static Future<T> verified<T>(
     File file,
     String expected,
-    T Function(FileEpub) read,
-  ) async {
+    T Function(FileEpub) read, {
+    bool background = false,
+  }) async {
     final source = FileEpub(file, await file.length(), deferPhotos: true);
     await source._check(expected);
-    final result = read(source);
+    final result = background
+        ? await Isolate.run(() => read(source), debugName: 'maofan-epub-read')
+        : read(source);
     // The path may be changed by another app while the reader is open.
     await source._check(expected);
     return result;
@@ -59,19 +65,91 @@ class StagedPublication {
   bool get saved => _saved;
   bool _saved = false;
 
+  File _reserve() {
+    final temp = _temp ??= parent.createTempSync(
+      fanqie ? '.fanqie-export-' : '.epub-write-',
+    );
+    final name = fanqie ? (txt ? 'output.txt' : 'output.epub') : 'book.epub';
+    return _pending ??= File(p.join(temp.path, name));
+  }
+
+  bool _rendering = false;
+
+  /// The owner reserves the path before spawning, so it can always clean up
+  /// even if the worker fails after writing the very last byte.
+  Future<DownloadEpubResult> render(
+    EpubRender job, {
+    void Function(String)? onStatus,
+  }) async {
+    if (_rendering || _pending != null || _saved || txt) {
+      throw StateError('文件已生成或正在写入');
+    }
+    _rendering = true;
+    final events = onStatus == null ? null : ReceivePort();
+    events?.listen((message) => onStatus!(message as String));
+    try {
+      try {
+        if (fanqie) {
+          await purgeFanqieExportStaging(parent);
+        } else {
+          await purgeEpubStaging(parent);
+        }
+      } on FileSystemException {
+        ReviewDiagnostics.record('epub.cleanupFailed', {});
+      }
+      final path = _reserve().path;
+      final (output, digest) = await _worker(this, job, events?.sendPort);
+      final data = output.data;
+      if (data is! FileEpub || data._file.path != path) {
+        throw StateError('后台生成的 EPUB 文件不匹配');
+      }
+      _output = data;
+      _digest = digest;
+      return output;
+    } finally {
+      events?.close();
+      _rendering = false;
+    }
+  }
+
+  static Future<(DownloadEpubResult, String)> _worker(
+    StagedPublication stage,
+    EpubRender job,
+    SendPort? progress,
+  ) => Isolate.run(() {
+    // This copy belongs to the worker. The caller stays locked until exit.
+    stage._rendering = false;
+    var chapters = 0;
+    Iterable<ArchiveFile> track(Iterable<ArchiveFile> entries) sync* {
+      for (final file in entries) {
+        yield file;
+        if (file.name.startsWith('EPUB/text/chapter-') &&
+            file.name.endsWith('.xhtml')) {
+          chapters++;
+          if (chapters == 1 || chapters % 100 == 0) {
+            progress?.send('正在写入 EPUB，已压缩 $chapters 章');
+          }
+        }
+      }
+    }
+
+    final result = job((entries) {
+      final file = stage.write(progress == null ? entries : track(entries));
+      progress?.send('正在核验 EPUB 内容与评论');
+      return file;
+    });
+    return (result, stage._digest!);
+  }, debugName: 'maofan-epub-render');
+
   EpubData write(Iterable<ArchiveFile> entries) =>
       _stage((add) => writeEpubZip(entries, add));
 
   void writeBytes(Uint8List bytes) => _stage((add) => add(bytes));
 
   FileEpub _stage(void Function(void Function(Uint8List)) produce) {
-    if (_saved || _output != null) throw StateError('文件已生成');
+    if (_saved || _rendering || _output != null) throw StateError('文件已生成');
     try {
-      final temp = _temp ??= parent.createTempSync(
-        fanqie ? '.fanqie-export-' : '.epub-write-',
-      );
-      final name = fanqie ? (txt ? 'output.txt' : 'output.epub') : 'book.epub';
-      final file = _pending ??= File(p.join(temp.path, name));
+      final file = _reserve();
       final handle = file.openSync(mode: FileMode.write);
       final sink = DigestSink();
       final hash = sha256.startChunkedConversion(sink);
@@ -123,6 +201,7 @@ class StagedPublication {
   }
 
   Future<void> dispose() async {
+    if (_rendering) throw StateError('EPUB 仍在生成');
     final pending = _pending;
     final temp = _temp;
     if (temp == null) return;

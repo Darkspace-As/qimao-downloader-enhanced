@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'package:swiftcat_downloader/enhanced/download/publication_cleanup.dart';
 import 'dart:typed_data';
 import '../tool/benchmark_illustrated_supplement.dart' show picture;
 import 'package:swiftcat_downloader/enhanced/download/file_photo.dart';
@@ -107,7 +109,104 @@ List<int> change(List<int> bytes, String path, String before, String after) {
   return ZipEncoder().encode(result);
 }
 
+DownloadEpubResult _background(EpubWriter writer) {
+  if (Isolate.current.debugName != 'maofan-epub-render') {
+    throw StateError('render ran on the caller');
+  }
+  return buildDownloadEpub(
+    book,
+    text,
+    options: const DownloadEpubOptions(
+      bookReviews: false,
+      paragraphReviews: false,
+    ),
+    writer: writer,
+  );
+}
+
+DownloadEpubResult _interrupted(EpubWriter writer) {
+  _background(writer);
+  throw StateError('interrupted after ZIP');
+}
+
 void main() {
+  test(
+    'background rendering isolates progress listeners, rejects concurrent writes and cleans up an interrupted ZIP',
+    () async {
+      final root = await Directory.systemTemp.createTemp('render-');
+      addTearDown(() => root.delete(recursive: true));
+      final port = ReceivePort();
+      addTearDown(port.close);
+      final messages = <String>[];
+      final stage = StagedPublication(root);
+      final result = stage.render(
+        _background,
+        onStatus: (status) {
+          // A ReceivePort cannot be sent to a worker.
+          port.sendPort.send(status);
+          messages.add(status);
+        },
+      );
+      expect(() => stage.writeBytes(Uint8List(1)), throwsStateError);
+      await expectLater(stage.render(_background), throwsStateError);
+      final rendered = await result;
+      expect(messages, contains('正在写入 EPUB，已压缩 1 章'));
+      expect(messages.last, contains('核验'));
+      final path = '${root.path}/published.epub';
+      await stage.commit(path);
+      await stage.dispose();
+      expect(rendered.bytes, await File(path).readAsBytes());
+      for (final isFanqie in [true, false]) {
+        final failed = StagedPublication(root, fanqie: isFanqie);
+        await expectLater(
+          failed.render(_interrupted),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'interrupted after ZIP',
+            ),
+          ),
+        );
+        await expectLater(
+          failed.commit('${root.path}/unexpected.epub'),
+          throwsStateError,
+        );
+        await failed.dispose();
+      }
+      expect(
+        await FileSystemEntity.identical((await root.list().single).path, path),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'ordinary cleanup preserves active exports, recovery tasks and unrelated files',
+    () async {
+      final root = await Directory.systemTemp.createTemp('purge-');
+      addTearDown(() => root.delete(recursive: true));
+      final tmp = await root.createTemp('.epub-write-');
+      await File('${tmp.path}/book.epub').writeAsString('pending');
+      final mixed = await root.createTemp('.epub-write-');
+      final user = await File('${mixed.path}/book.epub').writeAsString('user');
+      await File('${mixed.path}/keep').writeAsString('');
+      final task = await root.createTemp('.rc17-merge-');
+      await File('${task.path}/book.epub').writeAsString('recoverable');
+      expect(await purgeEpubStaging(root), 0);
+      expect(
+        await purgeEpubStaging(
+          root,
+          now: DateTime.now().add(const Duration(hours: 25)),
+        ),
+        1,
+      );
+      expect(await tmp.exists(), isFalse);
+      expect(await user.readAsString(), 'user');
+      expect(await task.exists(), isTrue);
+    },
+  );
+
   test(
     'bounded file hash handles empty, partial and repeated buffers',
     () async {

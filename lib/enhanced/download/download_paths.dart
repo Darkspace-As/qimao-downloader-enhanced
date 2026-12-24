@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+export 'publication_cleanup.dart' show purgeFanqieExportStaging;
 
 /// App Documents is exposed by the existing iOS file-sharing plist keys.
 /// Private configuration and history stay in Application Support.
@@ -23,29 +24,4 @@ Future<String> unusedBookPath(String path) async {
     if (await FileSystemEntity.type(candidate, followLinks: false) == FileSystemEntityType.notFound) return candidate;
   }
   throw StateError('同名文件过多');
-}
-
-/// Reclaim only our own expired staging directories, never finished books or
-/// unknown contents. A crash can leave a pending file in Documents.
-Future<int> purgeFanqieExportStaging(Directory parent, {DateTime? now}) async {
-  if (await FileSystemEntity.type(parent.path, followLinks: false) != FileSystemEntityType.directory) return 0;
-  final cutoff = (now ?? DateTime.now()).subtract(const Duration(hours: 24));
-  var removed = 0;
-  await for (final entry in parent.list(followLinks: false)) {
-    if (entry is! Directory || !RegExp(r'^\.fanqie-export-[A-Za-z0-9_-]+$').hasMatch(p.basename(entry.path))) continue;
-    if (!(await entry.stat()).modified.isBefore(cutoff)) continue;
-    final children = await entry.list(followLinks: false).toList();
-    if (children.any((child) => child is! File ||
-        !const {'output.epub', 'output.txt'}.contains(p.basename(child.path)))) {
-      continue;
-    }
-    // Never recursively remove a directory, even after it was inspected.
-    for (final child in children) {
-      if (await FileSystemEntity.type(child.path, followLinks: false) != FileSystemEntityType.file) continue;
-      await child.delete();
-    }
-    await entry.delete();
-    removed++;
-  }
-  return removed;
 }

@@ -354,7 +354,7 @@ class BookDownloader {
     }
     final stage = StagedPublication(File(path).parent);
     try {
-      final result = await prepareDownloadEpub(book, chapters, options: options, writer: stage.write,
+      final result = await prepareDownloadEpub(book, chapters, options: options, background: (job) => stage.render(job, onStatus: status),
         source: reviewSource, contextSource: contextReviewSource, cover: cover, onStatus: status,
         evaluationFields: evaluationSource?.call(book) ?? const {});
       onWarnings?.call(result.warnings);
@@ -438,8 +438,8 @@ class BookDownloader {
     final options=DownloadEpubOptions.fromJson(snapshot.options.toJson(),allowWithoutReviews:exportOnly || autoPartial || workspace.allowPartial);
     final stage = StagedPublication(File(path).parent);
     try {
-      final result=buildDownloadEpub(snapshot.book,snapshot.chapters,writer:stage.write,options:options,reviews:data,
-        cover:snapshot.cover,preservedReviews:preserved,preservedMedia:media,verifyRecovery:true);
+      final result=await stage.render(downloadRender(snapshot.book,snapshot.chapters,options:options,reviews:data,
+        cover:snapshot.cover,preservedReviews:preserved,preservedMedia:media,verifyRecovery:true), onStatus:status);
 
       final outputMetrics=<String,Object?>{...result.bookWriteMetrics,'writtenParagraph':result.paragraphReviewCount,
         'writtenParagraphChapters':result.paragraphChapterCount,
@@ -491,7 +491,7 @@ class BookDownloader {
     onMetrics?.call({'bodyPhase': 'verified', 'bodyChapters': snapshot.book.catalog.length, 'transferMode': 'local'});
     final stage = StagedPublication(File(path).parent);
     try {
-      final result = await prepareDownloadEpub(snapshot.book, snapshot.chapters, options: options, writer: stage.write,
+      final result = await prepareDownloadEpub(snapshot.book, snapshot.chapters, options: options, background: (job) => stage.render(job, onStatus: status),
         source: reviewSource, contextSource: contextReviewSource, cover: snapshot.cover, onStatus: status,
         evaluationFields: {...evaluationFields, ...?evaluationSource?.call(snapshot.book)}, preservedReviews: preservedReviews,
         preservedMedia: preservedMedia, verifyRecovery: true, collectionRange: collectionRange);

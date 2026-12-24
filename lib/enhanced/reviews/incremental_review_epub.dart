@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import '../download/file_digest.dart';
-import 'package:sqflite/sqflite.dart';
+import 'dart:isolate';
+import 'incremental_pages.dart';
 import 'package:xml/xml.dart';
 import '../download/epub_review_recovery.dart';
 import '../download/epub_source_snapshot.dart';
@@ -53,10 +54,10 @@ class IncrementalReviewEpub {
     (c>=32&&c<=0xd7ff)||(c>=0xe000&&c<=0xfffd)||(c>=0x10000&&c<=0x10ffff));
   static String imageIdentity(Review r)=>_identity(r);
   static String _identity(Review r)=>sha256.convert(utf8.encode(EpubReviewRecovery.identity(r))).toString();
-  static Stream<Review> _rows(DatabaseExecutor db,String book,String chapter) async* {
+  static Stream<Review> _rows(IncrementalPages pages,String chapter) async* {
     var cursor=0;
     while(true){
-      final rows=await db.rawQuery('SELECT r.seq,r.payload,a.payload AS anchor_payload FROM records r LEFT JOIN anchors a ON r.anchor=a.key WHERE r.book=? AND r.chapter=? AND r.seq>? ORDER BY r.seq LIMIT 250',[book,chapter,cursor]);
+      final rows=await pages.fetch(chapter,cursor);
       if(rows.isEmpty)return;
       for(final raw in rows){
         cursor=raw['seq'] as int;
@@ -100,7 +101,10 @@ class IncrementalReviewEpub {
 
   /// A bounded optimization only: an oversized scope falls back to no skip
   /// hints; the actual merge still checks existing identities chapter by chapter.
-  static Future<List<Review>> existingScope(EpubSnapshotReader baseline,File source,int first,int last) async {
+  static Future<List<Review>> existingScope(EpubSnapshotReader baseline,File source,int first,int last) =>
+      Isolate.run(() => _scope(baseline,source,first,last), debugName:'maofan-review-scope');
+
+  static Future<List<Review>> _scope(EpubSnapshotReader baseline,File source,int first,int last) async {
     if(first<1||last<first||last>baseline.book.catalog.length||last-first+1>100)throw RangeError('Invalid range');
     final zip=await validateSource(baseline,source);
     final rows=<Review>[];
@@ -131,8 +135,45 @@ class IncrementalReviewEpub {
       throw StateError('输出文件已存在');
     }
     check();
+    final pending=await target.parent.createTemp('.rc17-merge-');
+    final output=File('${pending.path}/book.epub');
+    try{
+      final (report,outputDigest,digest)=await IncrementalPages.run(
+        store,baseline.book.bookId,_job(baseline,source,output,imageAttachments),
+        onProgress:onProgress,cancelled:cancelled);
+      final bytes=report.bytes;
+      Future<void> verifyCopy(File file) async {
+        if(await FileSystemEntity.type(file.path,followLinks:false)!=FileSystemEntityType.file ||
+            await file.length()!=bytes || await _digest(file)!=outputDigest){
+          throw StateError('增量副本校验失败，保留原书和临时评论');
+        }
+      }
+      check();
+      if(beforeCommit!=null){
+        await beforeCommit(report,outputDigest);
+        await verifyCopy(output);
+        if(await _digest(source)!=digest)throw StateError('原 EPUB 在保存期间发生变化');
+      }
+      check();
+      if(await FileSystemEntity.type(target.path,followLinks:false)!=FileSystemEntityType.notFound){
+        throw StateError('目标已存在，原文件保留');
+      }
+      await output.rename(target.path);
+      await verifyCopy(target);
+      return report;
+    }finally{
+      await cleanReviewStage(pending);
+    }
+  }
+
+  // Created outside merge() so no database, history or UI callback can be
+  // captured in the worker closure. Rename stays on the transaction owner.
+  static Future<(IncrementalEpubReport,String,String)> Function(IncrementalPages) _job(
+    EpubSnapshotReader baseline,File source,File output,Map<String,List<List<int>>> imageAttachments,
+  ) => (pages) async {
+    final check=pages.check;
     final zip=await BoundedEpubZip.open(source);
-    final digest=await _digest(source);
+    final digest=fileDigestSync(source.path);
     await _validate(baseline,zip,digest);
     final names=zip.entries.map((e)=>e.name).toSet();
     final book=baseline.book;
@@ -142,8 +183,8 @@ class IncrementalReviewEpub {
         names.where((n)=>RegExp(r'^EPUB/text/chapter-\d+\.xhtml$').hasMatch(n)).length!=chapterPaths.length){
       throw StateError('EPUB 章节目录不一致');
     }
-    // Complete validation before allocating any staging directory.
-    var original=0,added=0,duplicates=0,unlocated=0,processed=0,all=0,conflicts=0;
+    // Validate identities and capacities before creating the pending file.
+    var original=0,added=0,duplicates=0,unlocated=0,processed=0,conflicts=0;
     final changed=<String>{_lineage};
     final addedAssets=<String,List<int>>{};
     final consumedImages=<String>{};
@@ -212,11 +253,8 @@ class IncrementalReviewEpub {
         }
       }
     }
-    final pending=await target.parent.createTemp('.rc17-merge-');
-    final output=File('${pending.path}/book.epub');
-    try{
-      await store.readSnapshot((db) async {
-        all=(await db.rawQuery('SELECT COUNT(*) AS n FROM records WHERE book=?',[book.bookId])).single['n'] as int;
+    final all=pages.count;
+    Future<void> writeBook() async {
         final out=await output.open(mode:FileMode.write);
         try{
           final writer=StreamingEpubZip(out);
@@ -297,7 +335,7 @@ class IncrementalReviewEpub {
             final section=paragraphs==null?null:ps.isEmpty?_first(doc,'section'):ps.first.parent as XmlElement;
             XmlElement? appendix=section?.childElements.where((e)=>_css(e,'chapter-reviews')).firstOrNull;
             var modified=false;
-            await for(final row in _rows(db,book.bookId,chapterId)){
+            await for(final row in _rows(pages,chapterId)){
               check();processed++;
               if(legacy || !row.hasExportableContent){unlocated++;continue;}
               if(![row.body,row.nickname,row.id,row.source,row.bookId,row.chapterId,row.parentId,row.anchor?.text,row.anchor?.previousText,row.anchor?.nextText].whereType<String>().every(_validXml)){unlocated++;continue;}
@@ -420,7 +458,7 @@ class IncrementalReviewEpub {
             check();
             final index=chapterPaths[entry.name];
             if(index!=null){
-              onProgress?.call('校验及合并第 ${index+1}/${book.catalog.length} 章');
+              if (index==0 || index+1==book.catalog.length || (index+1)%25==0) pages.progress('校验及合并第 ${index+1}/${book.catalog.length} 章');
               final bytes=await zip.bytes(entry,limit:maxChapterXml);
               final doc=XmlDocument.parse(utf8.decode(bytes));
               final section=doc.descendants.whereType<XmlElement>().firstWhere((e)=>e.name.local=='section'&&_css(e,'chapter'));
@@ -454,52 +492,31 @@ class IncrementalReviewEpub {
           await writer.text(_lineage,jsonEncode({'version':1,'baseline':baseline.epubDigest,'book':book.bookId}));
           await writer.finish();
         }finally{await out.close();}
-      });
-      check();
-      final verified=await BoundedEpubZip.open(output);
-      onProgress?.call('核验成品评论、配图和脚注');
-      final audit=IncrementalReviewAudit();
-      await audit.verify(verified,book.bookId,{
-        for(final entry in chapterPaths.entries)entry.key:book.catalog[entry.value].id,
-      },expectedXmlHashes,maxChapterXml,check);
-      if(audit.total!=original+added)throw StateError('成品实际评价数量不一致');
-      final after={for(final e in verified.entries)e.name:e};
-      if(!after.keys.toSet().containsAll({...addedAssets.keys,...expectedXmlHashes.keys})) {
-        throw StateError('增量成品缺少预期资源');
-      }
-      for(final entry in zip.entries){
-        if(changed.contains(entry.name))continue;
-        final copied=after[entry.name];
-        if(copied==null||copied.crc!=entry.crc||copied.size!=entry.size)throw StateError('未修改资源校验失败');
-      }
-      if(await _digest(source)!=digest)throw StateError('原 EPUB 在处理期间发生变化');
-      check();
-      if(await FileSystemEntity.type(target.path,followLinks:false)!=FileSystemEntityType.notFound)throw StateError('输出文件已存在');
-      final bytes=await output.length();
-      final report=IncrementalEpubReport(original,added,duplicates,unlocated,all-processed,bytes,
-          conflicts:conflicts,verified:Map.unmodifiable(audit.metrics));
-      final outputDigest=await _digest(output);
-      Future<void> verifyCopy(File file) async {
-        if(await FileSystemEntity.type(file.path,followLinks:false)!=FileSystemEntityType.file ||
-            await file.length()!=bytes || await _digest(file)!=outputDigest){
-          throw StateError('增量副本校验失败，保留原书和临时评论');
-        }
-      }
-      check();
-      if(beforeCommit!=null){
-        await beforeCommit(report,outputDigest);
-        await verifyCopy(output);
-        if(await _digest(source)!=digest)throw StateError('原 EPUB 在保存期间发生变化');
-      }
-      check();
-      if(await FileSystemEntity.type(target.path,followLinks:false)!=FileSystemEntityType.notFound){
-        throw StateError('目标已存在，原文件保留');
-      }
-      await output.rename(target.path);
-      await verifyCopy(target);
-      return report;
-    }finally{
-      await cleanReviewStage(pending);
     }
-  }
+    await writeBook();
+    check();
+    final verified=await BoundedEpubZip.open(output);
+    pages.progress('核验成品评论、配图和脚注');
+    final audit=IncrementalReviewAudit();
+    await audit.verify(verified,book.bookId,{
+      for(final entry in chapterPaths.entries)entry.key:book.catalog[entry.value].id,
+    },expectedXmlHashes,maxChapterXml,check);
+    if(audit.total!=original+added)throw StateError('成品实际评价数量不一致');
+    final after={for(final e in verified.entries)e.name:e};
+    if(!after.keys.toSet().containsAll({...addedAssets.keys,...expectedXmlHashes.keys})) {
+      throw StateError('增量成品缺少预期资源');
+    }
+    for(final entry in zip.entries){
+      if(changed.contains(entry.name))continue;
+      final copied=after[entry.name];
+      if(copied==null||copied.crc!=entry.crc||copied.size!=entry.size)throw StateError('未修改资源校验失败');
+    }
+    if(fileDigestSync(source.path)!=digest)throw StateError('原 EPUB 在处理期间发生变化');
+    check();
+    final bytes=await output.length();
+    final report=IncrementalEpubReport(original,added,duplicates,unlocated,all-processed,bytes,
+        conflicts:conflicts,verified:Map.unmodifiable(audit.metrics));
+    final outputDigest=fileDigestSync(output.path);
+    return (report,outputDigest,digest);
+  };
 }

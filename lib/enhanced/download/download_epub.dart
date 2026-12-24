@@ -247,6 +247,22 @@ List<String?> downloadVolumeLabels(Book book, Map<String, String> chapters, Down
   return result;
 }
 
+/// A render closure contains only the publication inputs. Never capture a
+/// source, progress listener, widget or database in an isolate request.
+typedef EpubRender = DownloadEpubResult Function(EpubWriter writer);
+
+EpubRender downloadRender(Book book, Map<String, String> chapters, {
+  required DownloadEpubOptions options, DownloadReviewData reviews = const DownloadReviewData(),
+  List<int>? cover, DateTime? modified,
+  Map<String, List<EpubIllustration>> chapterImages = const {},
+  List<Review> preservedReviews = const [],
+  PreservedEpubMedia preservedMedia = PreservedEpubMedia.empty,
+  bool verifyRecovery = false,
+}) => (writer) => buildDownloadEpub(book, chapters, options: options, reviews: reviews,
+  cover: cover, modified: modified, chapterImages: chapterImages,
+  preservedReviews: preservedReviews, preservedMedia: preservedMedia,
+  writer: writer, verifyRecovery: verifyRecovery);
+
 /// Pure bridge from acquired, authorized chapter text to the same EPUB3 engine
 /// used for local export. Missing or blank chapters must never count as success.
 DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
@@ -495,6 +511,7 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
   PreservedEpubMedia preservedMedia = PreservedEpubMedia.empty,
   EpubWriter writer = memoryEpub,
   bool verifyRecovery = false,
+  Future<DownloadEpubResult> Function(EpubRender)? background,
   (int, int)? collectionRange,
 }) async {
   options.validate();
@@ -544,8 +561,9 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
     throw StateError(data.sourceWarnings.join('；'));
   }
   onStatus?.call('正在生成 EPUB3...');
-  final result = buildDownloadEpub(book, chapters, options: options, reviews: data, cover: cover,
-    preservedReviews: preservedReviews, preservedMedia: preservedMedia, writer: writer, verifyRecovery: verifyRecovery);
+  final render = downloadRender(book, chapters, options: options, reviews: data, cover: cover,
+    preservedReviews: preservedReviews, preservedMedia: preservedMedia, verifyRecovery: verifyRecovery);
+  final result = background == null ? render(writer) : await background(render);
   ReviewDiagnostics.record('epub.result', {'bookRows': result.bookReviewCount, 'paragraphRows': result.paragraphReviewCount, 'bytes': result.length, 'warningCount': result.warnings.length});
   return result.withWarnings({...result.warnings, ...data.sourceWarnings});
 }

@@ -102,16 +102,17 @@ Future<void> runTrial(Directory dir, bool heavy, bool body) async {
   if (body) {
     final stage = StagedPublication(dir);
     try {
-      final result = buildDownloadEpub(
-        book,
-        chapters,
-        writer: stage.write,
-        options: const DownloadEpubOptions(
-          bookReviews: false,
-          paragraphReviews: false,
+      final result = await stage.render(
+        downloadRender(
+          book,
+          chapters,
+          options: const DownloadEpubOptions(
+            bookReviews: false,
+            paragraphReviews: false,
+          ),
+          cover: image.bytes,
+          chapterImages: art,
         ),
-        cover: image.bytes,
-        chapterImages: art,
       );
       if (result.warnings.isNotEmpty) throw StateError('Invalid book');
       await stage.commit('${dir.path}/body.epub');
@@ -149,31 +150,38 @@ Future<void> runTrial(Directory dir, bool heavy, bool body) async {
     );
     final stage = StagedPublication(dir);
     try {
-      final b = buildDownloadEpub(
-        book,
-        chapters,
-        writer: stage.write,
-        options: const DownloadEpubOptions(
-          paragraphReviewLimit: 2,
-          bookReviewLimit: 2,
+      final b = await stage.render(
+        downloadRender(
+          book,
+          chapters,
+          options: const DownloadEpubOptions(
+            paragraphReviewLimit: 2,
+            bookReviewLimit: 2,
+          ),
+          cover: round == 1 ? image.bytes : null,
+          chapterImages: round == 1 ? art : const {},
+          reviews: DownloadReviewData(
+            bookComplete: true,
+            paragraphComplete: true,
+            reviews: [score, bookReview, ...next, next.last],
+            images: {
+              if (round == 1) bookReview: [image],
+              for (var i = 0; i < n; i += 10)
+                next[i]: [heavy ? picture(n * round + i) : image],
+            },
+          ),
+          preservedReviews: prior,
+          preservedMedia: media,
         ),
-        cover: round == 1 ? image.bytes : null,
-        chapterImages: round == 1 ? art : const {},
-        reviews: DownloadReviewData(
-          bookComplete: true,
-          paragraphComplete: true,
-          reviews: [score, bookReview, ...next, next.last],
-          images: {
-            if (round == 1) bookReview: [image],
-            for (var i = 0; i < n; i += 10)
-              next[i]: [heavy ? picture(n * round + i) : image],
-          },
-        ),
-        preservedReviews: prior,
-        preservedMedia: media,
       );
-      await stage.commit('${dir.path}/round$round.epub');
-      final recovered = EpubReviewRecovery.readData(b.data, book);
+      final path = '${dir.path}/round$round.epub';
+      final digest = await stage.commit(path);
+      final recovered = await FileEpub.verified(
+        File(path),
+        digest,
+        (data) => EpubReviewRecovery.readData(data, book),
+        background: true,
+      );
       EpubReviewRecovery.verifyPreserved(recovered, prior, media: media);
       if (recovered.rows.length != 2 + n * round ||
           recovered.media.chapterCount != 40 ||

@@ -256,6 +256,10 @@ class FanqieNovelBundle {
     return (supplied == null ? bundle.withReviewFile(input) : bundle,baseline);
   }
 
+  EpubRender renderEpub(DownloadEpubOptions defaults, int first, int last,
+      {EpubReviewRecovery? baseline}) => (writer) =>
+          exportEpub(defaults, first, last, baseline: baseline, writer: writer);
+
   DownloadEpubResult exportEpub(DownloadEpubOptions defaults, int first, int last,
       {EpubReviewRecovery? baseline, EpubWriter writer = memoryEpub}) {
     final selected = selectBook(first, last);

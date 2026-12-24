@@ -29,7 +29,8 @@ class EpubSnapshotReader {
   Future<EpubReviewRecovery> readReviews() async {
     final file = File(_sourcePath);
     if (await file.length() > EpubReviewRecovery.maxFileBytes) throw StateError('原 EPUB 超过补评读取上限');
-    return FileEpub.verified(file, _digest, (data) => EpubReviewRecovery.readData(data, book));
+    final selected = book;
+    return FileEpub.verified(file, _digest, (data) => EpubReviewRecovery.readData(data, selected), background: true);
   }
   Future<EpubSourceSnapshot> readRange(int first,int last) async {
     if (first<1 || last<first || last>book.catalog.length) throw RangeError('Invalid chapter range');
