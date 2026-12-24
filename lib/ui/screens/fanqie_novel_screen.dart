@@ -11,7 +11,8 @@ import '../../enhanced/download/download_settings.dart';
 import '../../enhanced/download/download_paths.dart';
 import '../../enhanced/download/download_history.dart';
 import '../../enhanced/txt_exporter.dart';
-import '../widgets/book_review_summary.dart';
+import 'book_review_preview_screen.dart';
+import '../../enhanced/reviews/review.dart';
 
 class FanqieNovelScreen extends StatefulWidget {
   const FanqieNovelScreen({super.key});
@@ -152,22 +153,11 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     if (confirmed != true || !mounted) return;
     final report = await service.previewBookReviews(book.bookId, settings.bookReviewLimit);
     if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (context) => Scaffold(
-      appBar: AppBar(title: const Text('番茄书评测试')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        Text(book.title, style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 12),
-        BookReviewSummary(textCount: report.textCount, ratingCount: report.ratingCount,
-          target: report.requested, status: report.statusLabel, pages: report.pages,
-          rejected: report.rejected),
-        const SizedBox(height: 12),
-        for (final row in report.rows) Card(child: ListTile(
-          title: Text(row['nickname'] as String? ?? '匿名'),
-          subtitle: Text((row['body'] as String?)?.trim().isNotEmpty == true
-            ? row['body'] as String : '来源评分：${row['rating']}'),
-        )),
-      ]),
-    )));
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (context) =>
+      BookReviewPreviewScreen(title: book.title, source: '番茄', status: report.statusLabel,
+        rows: report.rows.map(Review.fromJson).toList(growable: false),
+        target: report.requested, pages: report.pages,
+        rejected: report.rejected, duplicates: report.duplicates)));
     if (mounted) setState(() => _status = '书评测试：${report.rows.length} 条 · ${report.statusLabel}');
   }
 

@@ -6,6 +6,7 @@ import '../../enhanced/reviews/review.dart';
 import '../../enhanced/reviews/review_exporter.dart';
 import '../../models/book.dart';
 import '../../providers/book_provider.dart';
+import '../widgets/book_review_summary.dart';
 
 class QimaoEvaluationScreen extends ConsumerStatefulWidget {
   const QimaoEvaluationScreen({super.key, required this.book});
@@ -173,6 +174,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
       if (row.rating != null) Text('来源评价等级：${row.rating!.toStringAsFixed(0)}'),
       Text(row.isRatingOnly ? '仅评分（无文字正文）' : row.body ?? '', maxLines: 5, overflow: TextOverflow.ellipsis),
       if (row.likes != null) Text('点赞 ${row.likes}'),
+      if (row.time != null) Text('发布时间：${row.time!.toUtc().toIso8601String()}'),
       TextButton(onPressed: () => showDialog<void>(context: context, builder: (dialogContext) =>
         AlertDialog(title: Text(row.nickname ?? '匿名'), content: SingleChildScrollView(child: SelectableText(row.isRatingOnly ? '仅评分 · ${row.evaluationLabel}（无文字正文）' : row.body ?? '')),
           actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('关闭'))])),
@@ -224,7 +226,16 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
               ])),
           const Text('来源统计与已载入数量不同；评价人数可能是近似展示值。'),
           const Divider(),
-          Text('已载入书评：${session?.bookReviews?.reviews.length ?? 0} 条'),
+          if (session?.bookReviews case final observed?)
+            BookReviewSummary(textCount: observed.reviews.where((r) => !r.isRatingOnly).length,
+              ratingCount: observed.reviews.where((r) => r.isRatingOnly).length,
+              reportedTotal: observed.evaluation.commentCount,
+              pages: observed.pagesRead, rejected: observed.skippedRows,
+              knownLikes: observed.reviews.where((r) => r.likes != null).length,
+              knownTimes: observed.reviews.where((r) => r.time != null).length,
+              status: observed.cursorInvalid ? '分页异常，保留有效记录' : '本次会话观察')
+          else
+            const Text('尚未载入书评'),
           Wrap(spacing: 8, children: [
             ChoiceChip(label: const Text('来源最新'), selected: !_hot, onSelected: enabled ? (_) =>
               setState(() { _hot = false; _onlineBookCursor = null; _seenBookCursors.clear(); }) : null),
@@ -293,7 +304,10 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
               ChoiceChip(label: const Text('点赞排序'), selected: _displaySort == ReviewSort.hot,
                 onSelected: (_) => setState(() { _displaySort = ReviewSort.hot; _visible = 10; })),
             ]),
-            const Text('发布时间的时区未确认，保留来源顺序，不伪造本地时间排序。'),
+            if (filtered.any((row) => row.time != null))
+              ChoiceChip(label: const Text('已知发布时间'), selected: _displaySort == ReviewSort.newest,
+                onSelected: (_) => setState(() { _displaySort = ReviewSort.newest; _visible = 10; })),
+            const Text('仅对有明确时区的发布时间排序；未知时间保持原顺序并置后。'),
             TextField(onChanged: (v) => setState(() { _search = v.trim().toLowerCase(); _visible = 10; }),
               decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: '搜索已载入评论')),
             Text('匹配 ${filtered.length} 条'),

@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 /// records are independent; neither represents audited EPUB output.
 class BookReviewSummary extends StatelessWidget {
   const BookReviewSummary({super.key, required this.textCount, required this.ratingCount,
-    required this.status, this.target, this.reportedTotal, this.pages, this.rejected});
+    required this.status, this.target, this.reportedTotal, this.pages, this.rejected,
+    this.duplicates, this.knownLikes, this.knownTimes});
   final int textCount, ratingCount;
-  final int? target, reportedTotal, pages, rejected;
+  final int? target, reportedTotal, pages, rejected, duplicates, knownLikes, knownTimes;
   final String status;
 
   @override
@@ -38,8 +39,15 @@ class BookReviewSummary extends StatelessWidget {
         if (reportedTotal != null) '来源报告 $reportedTotal',
         if (pages != null) '请求 $pages 页',
         if (rejected != null && rejected! > 0) '异常 $rejected 条',
+        if (duplicates != null && duplicates! > 0) '重复 $duplicates 条',
         status,
       ].join(' · '), style: theme.textTheme.bodySmall),
+      if (knownLikes != null || knownTimes != null) ...[
+        const SizedBox(height: 6),
+        Text([if (knownLikes != null) '已知点赞 $knownLikes/$total',
+          if (knownTimes != null) '已知发布时间 $knownTimes/$total'].join(' · '),
+          style: theme.textTheme.bodySmall),
+      ],
     ]);
   }
 

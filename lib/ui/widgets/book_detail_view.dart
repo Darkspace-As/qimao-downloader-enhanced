@@ -458,6 +458,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
             textCount: reviews.reviews.where((row) => !row.isRatingOnly).length,
             ratingCount: reviews.reviews.where((row) => row.isRatingOnly).length,
             reportedTotal: reviews.evaluation.commentCount,
+            pages: reviews.pagesRead, rejected: reviews.skippedRows,
             status: reviewStatus ?? '当前会话取得的评价',
           )
         else
