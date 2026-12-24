@@ -2,17 +2,20 @@
 import 'dart:convert';
 import '../../models/book.dart';
 import '../reviews/review.dart';
+import '../epub3_exporter.dart' show EpubIllustration;
+import 'book_review_images.dart';
 import 'download_epub.dart';
 
 /// Explicitly authorized local data, not an upstream API response.
 class FanqieNovelBundle {
   FanqieNovelBundle._(this.book, this.chapters, this.reviews, {this.bookReviewsComplete = false,
-    this.websiteVisible = false, this.sourceWarnings = const []});
+    this.websiteVisible = false, this.sourceWarnings = const [], this.reviewImages = const {}});
   final bool bookReviewsComplete, websiteVisible;
   final List<String> sourceWarnings;
+  final Map<Review, List<EpubIllustration>> reviewImages;
   FanqieNovelBundle withSourceResult(bool complete, {List<String> warnings = const []}) =>
       FanqieNovelBundle._(book, chapters, reviews, bookReviewsComplete: complete,
-        websiteVisible: true, sourceWarnings: List.unmodifiable(warnings));
+        websiteVisible: true, sourceWarnings: List.unmodifiable(warnings), reviewImages: reviewImages);
   final Book book;
   final Map<String, String> chapters;
   final List<Review> reviews;
@@ -63,7 +66,8 @@ class FanqieNovelBundle {
     final book = Book(bookId: bookId, title: field(root, 'title', 500), author: field(root, 'author', 500),
       intro: root['intro'] == null ? '' : field(root, 'intro', 10000), wordsNum: words, tags: '', imgUrl: '',
       catalog: List.unmodifiable(catalog));
-    return FanqieNovelBundle._(book, Map.unmodifiable(chapters), List.unmodifiable(reviews));
+    final images = BookReviewImages.parse(root['reviewImages'], reviews, source: 'fanqie', bookId: bookId);
+    return FanqieNovelBundle._(book, Map.unmodifiable(chapters), List.unmodifiable(reviews), reviewImages: images);
   }
 
   /// Import an existing UTF-8 novel export. Keep the original text, including
@@ -154,13 +158,22 @@ class FanqieNovelBundle {
   /// that every chapter/source page has been queried.
   FanqieNovelBundle withReviewFile(String input) {
     if (utf8.encode(input).length > maxBytes) throw const FormatException('评论文件过大');
-    final data = ReviewBatch.importJson(input);
+    final root = jsonDecode(input);
+    if (root is! Map<String, dynamic> || root.keys.any((k) => !const {'version', 'reviews', 'reviewImages'}.contains(k))) {
+      throw const FormatException('评论 JSON 格式无效');
+    }
+    final data = ReviewBatch.importJson(jsonEncode({'version': root['version'], 'reviews': root['reviews']}));
     if (data.issues.isNotEmpty || data.reviews.length > 10000) {
       throw const FormatException('评论 JSON 不完整或超限');
     }
     final originalId = book.bookId.substring('fanqie:'.length);
-    return FanqieNovelBundle._(book, chapters, _mergeReviews(originalId, chapters, reviews, data.reviews),
-      bookReviewsComplete: bookReviewsComplete, websiteVisible: websiteVisible, sourceWarnings: sourceWarnings);
+    final merged = _mergeReviews(originalId, chapters, reviews, data.reviews);
+    final images = root.containsKey('reviewImages')
+      ? BookReviewImages.parse(root['reviewImages'], merged, source: 'fanqie', bookId: book.bookId)
+      : BookReviewImages.rebind(reviewImages, merged);
+    return FanqieNovelBundle._(book, chapters, merged,
+      bookReviewsComplete: bookReviewsComplete, websiteVisible: websiteVisible, sourceWarnings: sourceWarnings,
+      reviewImages: images);
   }
 
   DownloadEpubResult exportEpub(DownloadEpubOptions defaults, int first, int last) {
@@ -176,7 +189,8 @@ class FanqieNovelBundle {
       row.type == ReviewType.book || ids.contains(row.chapterId)).toList();
     final result = buildDownloadEpub(selected, chapters,
       options: DownloadEpubOptions.fromJson(settings, allowWithoutReviews: true),
-      reviews: DownloadReviewData(reviews: selectedReviews, bookComplete: bookReviewsComplete));
+      reviews: DownloadReviewData(reviews: selectedReviews, bookComplete: bookReviewsComplete,
+        images: BookReviewImages.rebind(reviewImages, selectedReviews)));
     return result.withWarnings({
       ...result.warnings, ...sourceWarnings,
       if (websiteVisible) '正文仅为官网可见范围，不保证与 App 全文一致',

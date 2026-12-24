@@ -4,6 +4,8 @@ import '../reviews/review.dart';
 import 'download_epub.dart';
 import 'review_diagnostics.dart';
 import 'review_source_fields.dart';
+import '../epub3_exporter.dart' show EpubIllustration;
+import 'book_review_images.dart';
 
 /// Parses live API responses and previously supported imported response files.
 class BookEvaluation {
@@ -430,19 +432,23 @@ class QimaoReviewImport {
       if (total > 10000) throw const FormatException('评论数量超限');
       result = result.withParagraph(chapter, id, parsed);
     }
-    return result;
+    final images = BookReviewImages.parse(root['reviewImages'], result.bookReviews?.reviews ?? const [],
+      source: 'qimao-response', bookId: current.bookId);
+    return QimaoReviewSession(bookReviews: result.bookReviews, paragraphs: result.paragraphs, reviewImages: images);
   }
 }
 
 /// Explicitly imported data, scoped to the selected book. First-page response
 /// examples do not prove pagination or complete paragraph coverage.
 class QimaoReviewSession {
-  const QimaoReviewSession({this.bookReviews, this.paragraphs = const {}});
+  const QimaoReviewSession({this.bookReviews, this.paragraphs = const {}, this.reviewImages = const {}});
+  final Map<Review, List<EpubIllustration>> reviewImages;
   final QimaoBookReviews? bookReviews;
   final Map<(String, String), QimaoParagraphReviews> paragraphs;
-  QimaoReviewSession withBook(QimaoBookReviews value) => QimaoReviewSession(bookReviews: value, paragraphs: paragraphs);
+  QimaoReviewSession withBook(QimaoBookReviews value) => QimaoReviewSession(bookReviews: value, paragraphs: paragraphs,
+    reviewImages: BookReviewImages.rebind(reviewImages, value.reviews));
   QimaoReviewSession withParagraph(String chapterId, String paragraphId, QimaoParagraphReviews value) =>
-    QimaoReviewSession(bookReviews: bookReviews, paragraphs: Map.unmodifiable({...paragraphs, (chapterId, paragraphId): value}));
+    QimaoReviewSession(bookReviews: bookReviews, paragraphs: Map.unmodifiable({...paragraphs, (chapterId, paragraphId): value}), reviewImages: reviewImages);
   DownloadReviewData toDownload(Book book) {
     final ids = book.catalog.map((c) => c.id).toSet();
     return DownloadReviewData(
@@ -451,6 +457,7 @@ class QimaoReviewSession {
         for (final entry in paragraphs.entries)
           if (ids.contains(entry.key.$1)) ...entry.value.reviews,
       ]),
+      images: reviewImages,
       evaluationFields: bookReviews?.evaluation.fields ?? const {},
       bookComplete: false, paragraphComplete: false,
     );

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../enhanced/download/qimao_review_client.dart';
 import '../../enhanced/download/qimao_review_data.dart';
+import '../../enhanced/download/book_review_images.dart';
 import '../../enhanced/reviews/review.dart';
 import '../../enhanced/reviews/review_exporter.dart';
 import '../../models/book.dart';
@@ -148,7 +149,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
     _save(result);
     _onlineBookCursor = null;
     _seenBookCursors.clear();
-    setState(() => _message = '已载入书评与 ${result.paragraphs.length} 个段落的评论；未验证全量覆盖。');
+    setState(() => _message = '已载入书评、${BookReviewImages.count(result.reviewImages)} 张书评图片与 ${result.paragraphs.length} 个段落的评论；未验证全量覆盖。');
   });
 
   Widget _field(TextEditingController controller, String label, {int lines = 1}) => Padding(
@@ -247,6 +248,9 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
             OutlinedButton(onPressed: enabled ? () => _book(online: true, more: true) : null,
               child: Text('加载下一页书评（$_bookPages/10）')),
           OutlinedButton(onPressed: enabled ? () => _book(online: false) : null, child: const Text('导入 / 追加书评 JSON（支持多页）')),
+          if (session != null && session.reviewImages.isNotEmpty)
+            Text('本次会话书评图片：${BookReviewImages.count(session.reviewImages)} 张'),
+          OutlinedButton(onPressed: enabled ? _bulk : null, child: const Text('导入书评与图片资料')),
         ]))),
         const SizedBox(height: 12),
         Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

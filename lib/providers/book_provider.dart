@@ -18,6 +18,7 @@ import '../enhanced/download/paragraph_coverage.dart';
 import '../enhanced/download/continuous_review_workspace.dart';
 import '../enhanced/download/continuous_review_scheduler.dart';
 import '../enhanced/download/review_diagnostics.dart';
+import '../enhanced/download/book_review_images.dart';
 
 // API Client 的单例 Provider
 final apiClientProvider = Provider((ref) => ApiClient());
@@ -551,6 +552,10 @@ final downloadProvider =
     continuousSource: (workspace,snapshot,status) async {
       final authorized=await DownloadSettings.loadReviewConsent();
       final book=snapshot.book, original=snapshot.options;
+      if (original.commentImages && original.bookReviews &&
+          (ref.read(qimaoReviewSessionsProvider)[book.bookId]?.reviewImages.isNotEmpty ?? false)) {
+        throw const ContinuousReviewPending('已导入书评图片，请使用单轮模式完整导出；连续工作区尚不保存图片');
+      }
       var bookDone=workspace.bookComplete;
       var evaluation=workspace.evaluation;
       final preview=ref.read(verifiedPreviewProvider)[book.bookId];
@@ -600,7 +605,8 @@ final downloadProvider =
         ...result.reviews.where((r) => r.chapterId != null),
         if (!liveParagraph && !result.paragraphComplete)
           ...(imported?.reviews.where((r) => r.chapterId != null) ?? const []),
-      ]), evaluationFields: {...?imported?.evaluationFields, ...result.evaluationFields},
+      ]), images: {...result.images, ...BookReviewImages.rebind(imported?.images ?? const {}, bookRows)},
+        evaluationFields: {...?imported?.evaluationFields, ...result.evaluationFields},
         bookComplete: result.bookComplete, paragraphComplete: result.paragraphComplete,
         paragraphSourceCounts: result.paragraphSourceCounts,
         sourceWarnings: result.sourceWarnings);

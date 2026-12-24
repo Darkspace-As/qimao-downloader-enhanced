@@ -1,0 +1,81 @@
+import 'dart:convert';
+import '../epub3_exporter.dart';
+import '../reviews/review.dart';
+
+/// Local, authorized book-review pictures. No URL fetching, arbitrary files,
+/// script execution or cross-source attachment matching.
+class BookReviewImages {
+  static const maxImageBytes = 5 * 1024 * 1024;
+  static const maxTotalBytes = 8 * 1024 * 1024;
+
+  static bool supportedBytes(List<int> bytes) {
+    const png = [137, 80, 78, 71, 13, 10, 26, 10];
+    return (bytes.length >= 8 && List.generate(8, (i) => bytes[i] == png[i]).every((v) => v)) ||
+      (bytes.length >= 4 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255 &&
+        bytes[bytes.length - 2] == 255 && bytes.last == 217);
+  }
+
+  /// Envelope array: [{reviewId: stable ID, images: [base64 PNG/JPEG]}].
+  /// Each ID must identify exactly one book review from the selected source.
+  static Map<Review, List<EpubIllustration>> parse(Object? raw, Iterable<Review> rows,
+      {required String source, required String bookId}) {
+    if (raw == null) return const {};
+    if (raw is! List || raw.length > 100) throw const FormatException('书评图片资料格式无效或超限');
+    final byId = <String, List<Review>>{};
+    for (final row in rows) {
+      if (row.type == ReviewType.book && row.source == source && row.bookId == bookId && row.id != null) {
+        (byId[row.id!] ??= []).add(row);
+      }
+    }
+    final result = <Review, List<EpubIllustration>>{};
+    var total = 0;
+    for (final value in raw) {
+      if (value is! Map<String, dynamic> || value.length != 2 ||
+          value['reviewId'] is! String || value['images'] is! List) {
+        throw const FormatException('书评图片记录无效');
+      }
+      final matches = byId[value['reviewId']];
+      final images = value['images'] as List;
+      if (matches == null || matches.length != 1 || result.containsKey(matches.single) ||
+          images.isEmpty || images.length > 20) {
+        throw const FormatException('图片必须绑定唯一且已取得的本书书评 ID');
+      }
+      final decoded = <EpubIllustration>[];
+      for (final encoded in images) {
+        if (encoded is! String || encoded.length > ((maxImageBytes + 2) ~/ 3) * 4 ||
+            encoded.isEmpty || encoded.length % 4 != 0 ||
+            !RegExp(r'^[A-Za-z0-9+/]+={0,2}$').hasMatch(encoded)) {
+          throw const FormatException('图片仅接受有界 PNG/JPEG Base64 字节');
+        }
+        final bytes = base64Decode(encoded);
+        if (bytes.length > maxImageBytes || total + bytes.length > maxTotalBytes ||
+            !supportedBytes(bytes)) throw const FormatException('图片格式或容量无效');
+        total += bytes.length;
+        decoded.add(EpubIllustration(bytes: bytes, alt: '书评图片'));
+      }
+      result[matches.single] = List.unmodifiable(decoded);
+    }
+    return Map.unmodifiable(result);
+  }
+
+  static (String?, String?, String?, String?, double?) _key(Review row) =>
+    (row.source, row.bookId, row.id, row.body, row.rating);
+
+  /// Bind to the actual Review objects passed to the renderer. Mutable likes
+  /// or nickname do not change identity; changed text or rating does.
+  static Map<Review, List<EpubIllustration>> rebind(
+      Map<Review, List<EpubIllustration>> images, Iterable<Review> rows) {
+    if (images.isEmpty) return const {};
+    final indexed = {for (final entry in images.entries) _key(entry.key): entry.value};
+    final result = <Review, List<EpubIllustration>>{};
+    for (final row in rows) {
+      if (row.type != ReviewType.book || row.id == null) continue;
+      final matched = indexed[_key(row)];
+      if (matched != null) result[row] = matched;
+    }
+    return Map.unmodifiable(result);
+  }
+
+  static int count(Map<Review, List<EpubIllustration>> images) =>
+    images.values.fold(0, (n, list) => n + list.length);
+}
