@@ -576,7 +576,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     final pendingContinuous=record['rc19Continuous']==true&&!exists&&!finalized;
     final pendingCommit = record['status'] == '待确认文件' && (
         (record['source'] == 'fanqie' && record['outputCommitVersion'] == 1) ||
-        (record['source'] == 'qimao' && record['format'] == 'epub' && record['outputCommitVersion'] == 2));
+        (record['source'] == 'qimao' && record['format'] == 'epub' && record['outputCommitVersion'] == 2) ||
+        (record['rc17Incremental'] == true && record['format'] == 'epub' && record['outputCommitVersion'] == 3));
     final large=record['rc17Incremental']==true;
     final fanqie = record['source']=='fanqie' && record['format']=='epub' && !large;
     final bookId = record['bookId'];
@@ -708,6 +709,10 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
               if (large) TextButton.icon(onPressed:manageable&&exists?()=>_openLargeReview(record):null,
                 icon:const Icon(Icons.book_outlined),label:const Text('继续大容量补评')),
               if (large) const Text('通过大容量处理区续采；保留最初的正文快照'),
+              if (large && metrics is Map && metrics['rc17BookTexts'] is int) ...[
+                Text('副本核验 · 文字书评 ${metrics['rc17BookTexts']} · 仅评分 ${metrics['rc17Ratings']} · 段评 ${metrics['rc17ParagraphRows']}'),
+                Text('书评图 ${metrics['rc17BookImages']} · 段评图 ${metrics['rc17ParagraphImages']} · 旧版未分类 ${metrics['rc17Legacy']}'),
+              ],
               if (large && metrics is Map) Text('本轮未定位 ${metrics['rc17Unlocated'] ?? '—'} · 冲突 ${metrics['rc17Conflicts'] ?? '—'}'),
               if (record['warnings'] case final List warnings)
                 for (final warning in warnings.whereType<String>().take(8)) Text(warning),

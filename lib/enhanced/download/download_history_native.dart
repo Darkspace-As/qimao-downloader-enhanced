@@ -162,12 +162,17 @@ class DownloadHistory {
     if (version is! int || record['outputSha256'] is! String) return false;
     if (version == 1) return record['source'] == 'fanqie';
     final metrics = record['metrics'];
+    if (version == 3) {
+      return record['rc17Incremental'] == true && record['format'] == 'epub' &&
+          record['rc19Continuous'] != true && ['local','qimao','fanqie'].contains(record['source']) &&
+          metrics is Map && metrics['outputEpubSha256'] == record['outputSha256'];
+    }
     return version == 2 && record['source'] == 'qimao' && record['format'] == 'epub' &&
         record['rc19Continuous'] != true && metrics is Map &&
         metrics['outputEpubSha256'] == record['outputSha256'];
   }
 
-  /// Single-pass Qimao and Fanqie exports write a bounded commit intent before
+  /// Single-pass and incremental exports write a bounded commit intent before
   /// moving its verified staging file. Recover only an already present final
   /// file. Never promote staging, overwrite, delete or fetch a new book here.
   static Future<bool> recoverPreparedOutput(String id, {Directory? supportDirectory}) async {
