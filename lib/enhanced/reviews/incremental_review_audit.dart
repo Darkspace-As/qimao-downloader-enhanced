@@ -121,6 +121,7 @@ class IncrementalReviewAudit {
               !linked.add(ref)) {
             throw StateError('成品段评双向链接不一致');
           }
+          ReviewMarkerAudit.group(foot, ref);
           return locations[ref.parentElement] ?? -1;
         });
         if (groupIndex != located) throw StateError('成品段评入口与原文位置不符');

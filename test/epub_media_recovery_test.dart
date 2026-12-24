@@ -788,6 +788,78 @@ void main() {
     },
   );
 
+  for (final source in ['qimao-response', 'fanqie']) {
+    test(
+      '$source rejects mismatched labels, marker counts and footnote semantics',
+      () {
+        final input = initial(source).bytes;
+        const page = 'EPUB/text/chapter-2.xhtml';
+        for (final (from, to) in [
+          ('查看本段已收录的 1 条段评', '查看本段已收录的 2 条段评'),
+          ('本段评论（1 条）', '本段评论（2 条）'),
+          (
+            'aria-labelledby="review-group-1-heading"',
+            'aria-labelledby="missing"',
+          ),
+          ('epub:type="noteref"', 'epub:type="other"'),
+          ('role="doc-footnote"', 'role="doc-endnote"'),
+        ]) {
+          final bytes = change(input, page, from, to);
+          expect(
+            () => EpubReviewRecovery.read(bytes, book),
+            throwsStateError,
+            reason: from,
+          );
+        }
+        final note = row(source, 'two', chapter: 'one');
+        final second = row(source, 'three', chapter: 'one');
+        final anchor = note.anchor!;
+        for (final count in [0, 1, 5]) {
+          final result = buildDownloadEpub(
+            book,
+            text,
+            options: const DownloadEpubOptions(
+              bookReviews: false,
+              paragraphCountMode: ParagraphCountMode.source,
+              allowWithoutReviews: true,
+            ),
+            reviews: DownloadReviewData(
+              paragraphComplete: true,
+              reviews: [note, second],
+              paragraphSourceCounts: {
+                ('one', anchor.index, anchor.hash): count,
+              },
+            ),
+          );
+          final recovered = EpubReviewRecovery.read(result.bytes, book);
+          expect(recovered.rows, hasLength(2));
+          expect(
+            result.warnings.join(),
+            count < 2 ? contains('总数矛盾') : isEmpty,
+          );
+          final zip = ZipDecoder().decodeBytes(result.bytes);
+          expect(
+            zip.findFile(
+              'EPUB/images/comment-marker-${count < 2 ? 2 : count}.svg',
+            ),
+            isNotNull,
+          );
+          if (count == 5) {
+            final bytes = change(
+              result.bytes,
+              'EPUB/text/chapter-1.xhtml',
+              '来源 5 条',
+              '来源 6 条',
+            );
+            expect(
+              () => EpubReviewRecovery.read(bytes, book),
+              throwsStateError,
+            );
+          }
+        }
+      },
+    );
+  }
   test(
     'invalid image ownership, manifest, dimensions and return paths reject a merge',
     () {

@@ -62,7 +62,7 @@ void main(){
     // Corruption in an untouched group must fail as well. Repack to keep
     // ZIP CRCs valid, then retry with an empty local collection.
     await store.deleteBook(book.bookId);
-    for (final broken in ['link','picture','visible','bubble']) {
+    for (final broken in ['link','picture','visible','bubble','label','heading']) {
       final modified=Archive();
       for(final entry in ZipDecoder().decodeBytes(await output.readAsBytes()).files){
         if (broken=='bubble' && entry.name=='EPUB/images/comment-marker-2.svg'){
@@ -71,6 +71,8 @@ void main(){
           final current=utf8.decode(entry.content);
           final updated=broken=='link'
               ? current.replaceFirst('href="#review-group-1-ref"', 'href="#missing"')
+              : broken=='label' ? current.replaceFirst('已收录的 2 条','已收录的 9 条')
+              : broken=='heading' ? current.replaceFirst('本段评论（2 条）','本段评论（9 条）')
               : current.replaceFirst('新增文字评论','成品正文被替换');
           expect(updated,isNot(current));
           modified.add(ArchiveFile.string(entry.name,updated));
@@ -84,6 +86,13 @@ void main(){
       final rejected=File('${dir.path}/rejected-$broken.epub');
       await expectLater(IncrementalReviewEpub.merge(store,reader,damaged,rejected),throwsStateError);
       expect(await rejected.exists(),isFalse);
+      if(broken=='heading'){
+        await store.add([Review(type:ReviewType.paragraph,bookId:'pictures',chapterId:'c',id:'third',
+          body:'不能用第三次补评掩盖标题错误',anchor:old.anchor)]);
+        await expectLater(IncrementalReviewEpub.merge(store,reader,damaged,rejected),throwsStateError);
+        expect(await rejected.exists(),isFalse);
+        await store.deleteBook(book.bookId);
+      }
     }
     final a=await BoundedEpubZip.open(source),b=await BoundedEpubZip.open(output);
     for(final e in a.entries.where((e)=>e.name.startsWith('EPUB/images/'))){

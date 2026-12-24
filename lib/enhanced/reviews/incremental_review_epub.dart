@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import '../download/file_digest.dart';
+import '../download/review_marker_audit.dart';
 import 'dart:isolate';
 import 'incremental_pages.dart';
 import 'package:xml/xml.dart';
@@ -381,6 +382,10 @@ class IncrementalReviewEpub {
                   if(href==null||!href.startsWith('#'))throw StateError('原段评入口无效');
                   group=elements[href.substring(1)];
                   if(group==null||!_css(group,'review-footnote'))throw StateError('原段评目标缺失');
+                  if(!touched.containsKey(group)){
+                    ReviewMarkerAudit().reference(ref);
+                    ReviewMarkerAudit.group(group,ref);
+                  }
                   final refId=ref.getAttribute('id');
                   if(refId==null||!group.childElements.any((e)=>_css(e,'review-backlink')&&e.getAttribute('href')=='#$refId')){
                     throw StateError('原段评返回链接不完整');

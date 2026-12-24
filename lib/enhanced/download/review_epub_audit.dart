@@ -204,6 +204,11 @@ class ReviewEpubAudit {
         } on StateError {
           warnings.add('段评标记图片路径或说明无效');
         }
+        try {
+          ReviewMarkerAudit.group(foot, ref);
+        } on StateError {
+          warnings.add('段评脚注标题、数量或辅助说明与内容不一致');
+        }
         linked.add(ref);
         final articles = foot.childElements.where(review);
         if (articles.isEmpty) warnings.add('段评脚注缺少评论');

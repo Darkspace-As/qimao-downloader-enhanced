@@ -251,7 +251,7 @@ class ReviewEpubExporter {
             final anchor = review.anchor;
             if (anchor != null && review.chapterId != null) {
               final reported = paragraphSourceCounts[(review.chapterId!, anchor.index, anchor.hash)];
-              if (reported != null && reported > 0) {
+              if (reported != null) {
                 groupSourceCounts.putIfAbsent(key, () => <int>{}).add(reported);
               }
             }
@@ -270,7 +270,12 @@ class ReviewEpubExporter {
           final exported = entry.value.childElements
               .where((e) => e.name.local == 'article').length;
           final candidates = groupSourceCounts[entry.key];
-          final sourceCount = candidates?.length == 1 ? candidates!.single : null;
+          final reported = candidates?.length == 1 ? candidates!.single : null;
+          final sourceCount = reported != null && reported >= exported ? reported : null;
+          if (candidates != null && sourceCount == null) {
+            const warning = '段评来源总数矛盾，入口改用实际写入数量';
+            if (!warnings.contains(warning)) warnings.add(warning);
+          }
           final count = preferSourceCount ? sourceCount ?? exported : exported;
           final ref = groupReferences[entry.key]!;
           if (downloadMarker == 'bubble') {
