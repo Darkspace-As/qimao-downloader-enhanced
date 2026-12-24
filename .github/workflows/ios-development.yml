@@ -1,7 +1,7 @@
 name: MaoFan iOS 26 development candidate
 on:
   push:
-    branches: ['dev/maofan-v3']
+    branches: ['dev/maofan-v3', 'dev/maofan-v3-codex-unified']
     paths:
       - '.github/workflows/ios-development.yml'
       - 'ios/**'
@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   native_candidate:
-    if: ${{ github.ref == 'refs/heads/dev/maofan-v3' }}
+    if: ${{ github.ref == 'refs/heads/dev/maofan-v3' || github.ref == 'refs/heads/dev/maofan-v3-codex-unified' }}
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
@@ -46,6 +46,16 @@ jobs:
           plutil -lint ios/Runner/Info.plist
       - name: Compile actual native bridge and unsigned device app
         run: flutter build ios --release --no-codesign
+      - name: Verify compiled alternate icons
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          with open('build/ios/iphoneos/Runner.app/Info.plist', 'rb') as f:
+              data = plistlib.load(f)
+          for key in ('CFBundleIcons', 'CFBundleIcons~ipad'):
+              names = data.get(key, data['CFBundleIcons'])['CFBundleAlternateIcons']
+              assert {'MaoFanMono', 'MaoFanTeal', 'MaoFanOcean'} <= names.keys(), key
+          PY
       - name: Verify and package unsigned candidate
         run: sh tool/package_ios_candidate.sh
       - uses: actions/upload-artifact@v4

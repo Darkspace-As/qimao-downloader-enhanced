@@ -17,12 +17,30 @@ Future<void> saveAppearanceWithFeedback(BuildContext context,WidgetRef ref) asyn
   catch(_){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('外观设置未能保存')));}
 }
 
+const _icons = {'':'曜石黑','MaoFanMono':'象牙白','MaoFanTeal':'松石绿','MaoFanOcean':'雾霭蓝'};
+final _activeIcon = StateProvider<String>((ref) => '');
+String _asset(String name) => 'assets/icons/${name.isEmpty ? 'AppIcon' : name}.png';
+const _channel=MethodChannel('maofan/appearance');
+Future<String?> _readIcon() async {
+  try {
+    final reply = await _channel.invokeMapMethod<String,dynamic>('currentIcon');
+    final name=reply?['name'];
+    if(reply?['supported']==true && name is String && _icons.containsKey(name))return name;
+  } catch (_) { /* Platform unavailable. */ }
+  return null;
+}
+Future<void> restoreAppIcon(WidgetRef ref) async {
+  if (kIsWeb || defaultTargetPlatform!=TargetPlatform.iOS) return;
+  final context=ref.context;
+  final current=await _readIcon();
+  if (current!=null && context.mounted)ref.read(_activeIcon.notifier).state=current;
+}
 class AppBrandIcon extends ConsumerWidget {
   const AppBrandIcon({super.key,this.size=40});
   final double size;
   @override Widget build(BuildContext context,WidgetRef ref){
     final image=ref.watch(customIconProvider);
-    Widget content=Image.asset('assets/logo.png',fit:BoxFit.contain);
+    Widget content=Image.asset(_asset(ref.watch(_activeIcon)),fit:BoxFit.contain);
     if(image!=null){
       try{content=Image.memory(base64Decode(image),fit:BoxFit.cover,errorBuilder:(_,_,_)=>Image.asset('assets/logo.png'));}
       catch(_){}
@@ -36,7 +54,17 @@ class AppearanceControls extends ConsumerStatefulWidget {
   @override ConsumerState<AppearanceControls> createState()=>_AppearanceControlsState();
 }
 class _AppearanceControlsState extends ConsumerState<AppearanceControls>{
-  static const _channel=MethodChannel('maofan/appearance');
+  bool _supported=false;
+  @override void initState(){
+    super.initState();
+    if (!kIsWeb && defaultTargetPlatform==TargetPlatform.iOS) {
+      _readIcon().then((name){
+        if(!mounted || name==null)return;
+        ref.read(_activeIcon.notifier).state=name;
+        setState(()=>_supported=true);
+      });
+    }
+  }
   bool _busy=false;
   String? _status;
   Future<void> _perform(Future<void> Function() action) async{
@@ -86,7 +114,11 @@ class _AppearanceControlsState extends ConsumerState<AppearanceControls>{
   }
   Future<void> _systemIcon(String? name) async{
     await _channel.invokeMethod<void>('setIcon',{'name':name});
-    if(mounted)setState(()=>_status='桌面图标已切换');
+    final current=await _readIcon();
+    if(!mounted)return;
+    if(current!=(name??''))throw StateError('图标尚未切换');
+    ref.read(_activeIcon.notifier).state=current!;
+    setState(()=>_status='已切换为${_icons[current]}');
   }
   @override Widget build(BuildContext context){
     final custom=ref.watch(customIconProvider);
@@ -103,11 +135,13 @@ class _AppearanceControlsState extends ConsumerState<AppearanceControls>{
       ]),
       if(!kIsWeb&&defaultTargetPlatform==TargetPlatform.iOS)...[
         const SizedBox(height:12),const Text('iOS 桌面图标'),
-        Wrap(spacing:8,children:[
-          for(final entry in const <String?,String>{null:'原版','MaoFanMono':'黑白','MaoFanOcean':'海蓝'}.entries)
-            OutlinedButton(onPressed:_busy?null:()=>_perform(()=>_systemIcon(entry.key)),child:Text(entry.value)),
-        ]),
-        const Text('iOS 仅允许切换随安装包提供的桌面图标。任意照片可用作应用内图标；桌面照片图标可通过快捷指令添加。'),
+        for(final e in _icons.entries)
+          ListTile(contentPadding:EdgeInsets.zero, leading:ClipRRect(borderRadius:BorderRadius.circular(10),
+              child:Image.asset(_asset(e.key),width:44,height:44,excludeFromSemantics:true)),
+              title:Text(e.value),selected:ref.watch(_activeIcon)==e.key,
+              trailing:ref.watch(_activeIcon)==e.key?const Icon(Icons.check_rounded):null,
+              onTap:_busy||!_supported||ref.watch(_activeIcon)==e.key?null:()=>_perform(()=>_systemIcon(e.key.isEmpty?null:e.key))),
+        if(!_supported)const Text('当前系统或安装方式暂不支持切换桌面图标。'),
       ],
       if(_status!=null)Text(_status!),
     ]);

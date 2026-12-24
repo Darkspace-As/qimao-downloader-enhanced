@@ -51,6 +51,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
   int _page = 0;
 
   @override
+  void initState() {
+    super.initState();
+    restoreAppIcon(ref);
+  }
+
+  @override
   void dispose() {
     _tabMotion.dispose();
     searchController.dispose();

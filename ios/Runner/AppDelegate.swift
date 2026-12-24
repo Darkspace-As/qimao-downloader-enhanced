@@ -102,6 +102,11 @@ private final class MaoFanBookExport: NSObject, UIDocumentPickerDelegate, UIAdap
       let appearance = FlutterMethodChannel(name: "maofan/appearance", binaryMessenger: controller.binaryMessenger)
       appearanceChannel = appearance
       appearance.setMethodCallHandler { call, reply in
+        if call.method == "currentIcon" {
+          reply(["supported": UIApplication.shared.supportsAlternateIcons,
+                 "name": UIApplication.shared.alternateIconName ?? ""])
+          return
+        }
         guard call.method == "setIcon" else {
           reply(FlutterMethodNotImplemented)
           return
@@ -114,7 +119,7 @@ private final class MaoFanBookExport: NSObject, UIDocumentPickerDelegate, UIAdap
         let raw = args["name"]
         let name = raw as? String
         guard (raw is NSNull || raw == nil || name != nil),
-              name == nil || ["MaoFanMono", "MaoFanOcean"].contains(name!) else {
+              name == nil || ["MaoFanMono", "MaoFanOcean", "MaoFanTeal"].contains(name!) else {
           reply(FlutterError(code: "invalid_icon", message: "未知图标", details: nil))
           return
         }
