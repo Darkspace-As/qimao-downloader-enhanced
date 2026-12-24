@@ -288,7 +288,7 @@ class FanqieServiceClient {
   Future<FanqieBookReviewResult> _collectBookReviews(String bookId, int limit, FanqieRead get, {
     void Function(String)? onStatus, bool preview = false,
   }) async {
-    final texts = <Map<String, dynamic>>[], ratings = <Map<String, dynamic>>[];
+    final accepted = <Map<String, dynamic>>[];
     final seen = <String, String>{}, cursors = <String>{};
     String? cursor;
     var pages = 0, rejected = 0, duplicates = 0, received = 0;
@@ -328,11 +328,7 @@ class FanqieServiceClient {
             continue;
           }
           seen[id] = signature;
-          if ((row['body'] as String?)?.trim().isNotEmpty == true) {
-            texts.add(row);
-          } else {
-            ratings.add(row);
-          }
+          accepted.add(row);
         }
         // Reaching a configured cap does not prove source completeness;
         // contradictory counts are always visible, even at that cap.
@@ -345,7 +341,7 @@ class FanqieServiceClient {
           break;
         }
         if (response.hasMore == false && reportedTotal != null &&
-            seen.length < reportedTotal && texts.length + ratings.length < limit) {
+            seen.length < reportedTotal && seen.length < limit) {
           stopReason = 'source_count_gap';
           break;
         }
@@ -383,7 +379,11 @@ class FanqieServiceClient {
         break;
       }
     }
-    final rows = [...texts, ...ratings];
+    // Only the preview is grouped. A later export can have a lower cap.
+    bool hasText(Map<String, dynamic> row) => (row['body'] as String?)?.trim().isNotEmpty == true;
+    final rows = preview
+        ? [...accepted.where(hasText), ...accepted.where((row) => !hasText(row))]
+        : accepted;
     if (limit > 0) onStatus?.call('已接受书评 ${rows.length}/$limit');
     if (rejected > 0 && (stopReason == 'target' || stopReason == 'source_end')) stopReason = 'invalid_rows';
     final report = FanqieBookReviewResult(List.unmodifiable(rows), limit, pages, rejected, stopReason,

@@ -5,6 +5,7 @@ import '../reviews/review.dart';
 import '../epub3_exporter.dart' show EpubIllustration;
 import 'book_review_images.dart';
 import 'download_epub.dart';
+import 'review_source_fields.dart';
 
 /// Explicitly authorized local data, not an upstream API response.
 class FanqieNovelBundle {
@@ -113,7 +114,7 @@ class FanqieNovelBundle {
     for (final row in incoming) {
       final rid = row.id;
       if (row.source != 'fanqie' || row.bookId != id || rid == null ||
-          rid.trim().isEmpty || rid.length > 200 ||
+          ReviewSourceFields.stableId(rid) == null ||
           (row.body?.length ?? 0) > 20000 || (row.nickname?.length ?? 0) > 500 ||
           (row.body?.trim().isNotEmpty != true && !row.isRatingOnly)) {
         throw const FormatException('评论必须属于当前番茄书籍且具有真实身份及内容');
@@ -163,18 +164,31 @@ class FanqieNovelBundle {
     if (root is! Map<String, dynamic> || root.keys.any((k) => !const {'version', 'reviews', 'reviewImages'}.contains(k))) {
       throw const FormatException('评论 JSON 格式无效');
     }
-    final data = ReviewBatch.importJson(jsonEncode({'version': root['version'], 'reviews': root['reviews']}));
-    if (data.issues.isNotEmpty || data.reviews.length > 10000) {
+    final raw = root['reviews'];
+    if (root['version'] is! int || root['version'] != 1 || raw is! List || raw.length > 10000) {
       throw const FormatException('评论 JSON 不完整或超限');
     }
     final originalId = book.bookId.substring('fanqie:'.length);
-    final merged = _mergeReviews(originalId, chapters, reviews, data.reviews);
-    final images = root.containsKey('reviewImages')
-      ? BookReviewImages.parse(root['reviewImages'], merged, source: 'fanqie', bookId: book.bookId)
-      : BookReviewImages.rebind(reviewImages, merged);
+    final merged = _mergeReviews(originalId, chapters, reviews, raw.map((item) {
+      if (item is! Map<String, dynamic>) throw const FormatException('评论格式无效');
+      try {
+        return Review.fromJson(item);
+      } on ArgumentError {
+        throw const FormatException('评论字段无效');
+      }
+    }));
+    // A later attachment replaces pictures only for its own exact matches.
+    final images = {
+      ...BookReviewImages.rebind(reviewImages, merged),
+      ...BookReviewImages.parse(root['reviewImages'], merged, source: 'fanqie', bookId: book.bookId),
+    };
+    if (images.length > 100 || images.values.expand((v) => v)
+        .fold<int>(0, (n, image) => n + image.bytes.length) > BookReviewImages.maxTotalBytes) {
+      throw const FormatException('合并评论图片超限');
+    }
     return FanqieNovelBundle._(book, chapters, merged,
       reviewMetrics: reviewMetrics, bookReviewsComplete: bookReviewsComplete, websiteVisible: websiteVisible, sourceWarnings: sourceWarnings,
-      reviewImages: images);
+      reviewImages: Map.unmodifiable(images));
   }
 
   DownloadEpubResult exportEpub(DownloadEpubOptions defaults, int first, int last) {

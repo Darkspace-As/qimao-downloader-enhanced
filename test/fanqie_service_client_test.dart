@@ -189,6 +189,26 @@ void main() {
     expect(report.stopReason, 'target');
   });
 
+  test('lower export limit still selects the first accepted rating after text-first preview', () async {
+    final service = FanqieServiceClient((path, _) async => switch (path) {
+      '/api/detail' => {'book_id': '123', 'book_name': '原创', 'author': '作者'},
+      '/api/book' => {'book_id': '123', 'total': 1, 'has_more': false,
+        'chapters': [{'item_id': '456', 'title': '第一章'}]},
+      '/api/chapter' => {'book_id': '123', 'item_id': '456', 'content': '原创正文',
+        'completeness': 'website_visible_content'},
+      '/api/comment' => {'book_id': '123', 'scope': 'book_reviews', 'has_more': false,
+        'comments': [{'comment_id': 'v', 'score': 1}, {'comment_id': 't', 'text': '后来'}]},
+      _ => throw StateError('unexpected route'),
+    });
+    final preview = await service.previewBookReviews('123', 2, interval: Duration.zero);
+    expect(preview.rows.map((r) => r['id']), ['t', 'v']);
+    final bundle = await service.download(await service.detail('123'), 1, 1, reviewLimit: 2);
+    expect(bundle.reviews.map((r) => r.id), ['v', 't']);
+    final result = bundle.exportEpub(const DownloadEpubOptions(bookReviewLimit: 1), 1, 1);
+    expect(result.bookRatingOnlyCount, 1);
+    expect(result.bookTextCount, 0);
+  });
+
   test('download retains accepted ratings on later request failure and exports them', () async {
     final statuses = <String>[], counts = <String>[];
     final service = FanqieServiceClient((path, query) async {

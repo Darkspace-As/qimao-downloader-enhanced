@@ -163,7 +163,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
     _save(result);
     _onlineBookCursor = null;
     _seenBookCursors.clear();
-    setState(() => _message = '已载入书评、${BookReviewImages.count(result.reviewImages)} 张书评图片与 ${result.paragraphs.length} 个段落的评论；未验证全量覆盖。');
+    setState(() => _message = '已载入书评、${BookReviewImages.count(result.reviewImages)} 张评论图片与 ${result.paragraphs.length} 个段落的评论；未验证全量覆盖。');
   });
 
   Widget _field(TextEditingController controller, String label, {int lines = 1}) => Padding(
@@ -265,7 +265,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
               child: Text('加载下一页书评（$_bookPages/10）')),
           OutlinedButton(onPressed: enabled ? () => _book(online: false) : null, child: const Text('导入 / 追加书评 JSON（支持多页）')),
           if (session != null && session.reviewImages.isNotEmpty)
-            Text('本次会话书评图片：${BookReviewImages.count(session.reviewImages)} 张'),
+            Text('本次会话评论图片：${BookReviewImages.count(session.reviewImages)} 张'),
           OutlinedButton(onPressed: enabled ? _bulk : null, child: const Text('导入书评与图片资料')),
         ]))),
         const SizedBox(height: 12),

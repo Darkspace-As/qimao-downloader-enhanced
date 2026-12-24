@@ -28,6 +28,28 @@ final paragraphResponse = <String, dynamic>{'data': {
 }};
 
 void main() {
+  test('authorized imports reject cross-page ID conflicts and impossible totals', () {
+    Map<String, dynamic> page(String body, int total) => {'data': {
+      'evaluates_info': {'eval_comment_count': total},
+      'list': [{'comment_id': 'x', 'content': body}]
+    }};
+    expect(() => QimaoReviewImport.bookPages('123', [page('甲', 1), page('乙', 1)]), throwsFormatException);
+    expect(() => QimaoReviewImport.bookInput('123', page('甲', 0)), throwsFormatException);
+    expect(QimaoReviewImport.bookPages('123', [page('甲', 1), page('甲', 1)]).reviews.length, 1);
+  });
+
+  test('Qimao chapter-scoped paragraph attachments survive local EPUB export', () {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5XkAAAAASUVORK5CYII=';
+    final result = QimaoReviewImport.bundle(book, {'bookId': '123', 'paragraphs': [
+      {'chapterId': 'c1', 'paragraphId': 'p1', 'index': 0, 'text': '正文',
+       'response': {'data': {'comment_list': [{'comment_id': 'x', 'content': '段评'}]}}}
+    ], 'reviewImages': [{'chapterId': 'c1', 'reviewId': 'x', 'images': [png]}]});
+    final out = buildDownloadEpub(book, {'c1': '正文'}, reviews: result.toDownload(book),
+      options: const DownloadEpubOptions(allowWithoutReviews: true));
+    expect(out.paragraphImageCount, 1);
+    expect(out.bookImageCount, 0);
+  });
+
   test('numeric source cursor follows next page and invalid cursor preserves rows', () async {
     final calls = <String?>[];
     final (result, warning) = await QimaoReviewImport.loadBookPreview('123', 2, (cursor) async {

@@ -66,6 +66,18 @@ void main() {
       {'reviewId': 'r1', 'images': [png]},
     ]}));
     expect(bundle.reviewImages.length, 1);
+    final row = {'type': 'paragraph', 'source': 'fanqie', 'bookId': '123', 'id': 'r1',
+      'chapterId': '2', 'body': '原创段评', 'anchor': ReviewAnchor(index: 0, text: '原创第二段').toJson()};
+    String attachment(String chapter) => jsonEncode({'version': 1, 'reviews': [row], 'reviewImages': [
+      {'chapterId': chapter, 'reviewId': 'r1', 'images': [png]},
+    ]});
+    expect(() => bundle.withReviewFile(attachment('1')), throwsFormatException);
+    final added = bundle.withReviewFile(attachment('2'));
+    final all = added.exportEpub(const DownloadEpubOptions(), 1, 2);
+    expect(all.bookImageCount, 1);
+    expect(all.paragraphImageCount, 1);
+    expect(added.exportEpub(const DownloadEpubOptions(), 1, 1).paragraphImageCount, 0);
+    expect(added.exportEpub(const DownloadEpubOptions(commentImages: false), 1, 2).paragraphImageCount, 0);
     expect(bundle.exportEpub(const DownloadEpubOptions(paragraphReviews: false), 1, 2).bookImageCount, 1);
     expect(bundle.exportEpub(const DownloadEpubOptions(commentImages: false), 1, 2).bookImageCount, 0);
     expect(() => FanqieNovelBundle.parse(jsonEncode({...data, 'reviewImages': [

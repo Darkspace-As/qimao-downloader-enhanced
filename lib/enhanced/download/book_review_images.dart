@@ -2,7 +2,7 @@ import 'dart:convert';
 import '../epub3_exporter.dart';
 import '../reviews/review.dart';
 
-/// Local, authorized book-review pictures. No URL fetching, arbitrary files,
+/// Local, authorized book and paragraph review pictures. No URL fetching, arbitrary files,
 /// script execution or cross-source attachment matching.
 class BookReviewImages {
   static const maxImageBytes = 5 * 1024 * 1024;
@@ -15,32 +15,36 @@ class BookReviewImages {
         bytes[bytes.length - 2] == 255 && bytes.last == 217);
   }
 
-  /// Envelope array: [{reviewId: stable ID, images: [base64 PNG/JPEG]}].
-  /// Each ID must identify exactly one book review from the selected source.
+  /// Existing records bind to book reviews. An explicit chapterId instead
+  /// requires a unique anchored paragraph review in that exact chapter.
   static Map<Review, List<EpubIllustration>> parse(Object? raw, Iterable<Review> rows,
       {required String source, required String bookId}) {
     if (raw == null) return const {};
     if (raw is! List || raw.length > 100) {
-      throw const FormatException('书评图片资料格式无效或超限');
+      throw const FormatException('评论图片资料格式无效或超限');
     }
-    final byId = <String, List<Review>>{};
+    final byId = <(String?, String), List<Review>>{};
     for (final row in rows) {
-      if (row.type == ReviewType.book && row.source == source && row.bookId == bookId && row.id != null) {
-        (byId[row.id!] ??= []).add(row);
+      if (row.source != source || row.bookId != bookId || row.id == null) continue;
+      if (row.type == ReviewType.book ||
+          (row.type == ReviewType.paragraph && row.chapterId != null && row.anchor != null)) {
+        (byId[(row.chapterId, row.id!)] ??= []).add(row);
       }
     }
     final result = <Review, List<EpubIllustration>>{};
     var total = 0;
     for (final value in raw) {
-      if (value is! Map<String, dynamic> || value.length != 2 ||
+      if (value is! Map<String, dynamic> ||
+          value.keys.any((k) => !const {'reviewId', 'images', 'chapterId'}.contains(k)) ||
+          (value.containsKey('chapterId') && value['chapterId'] is! String) ||
           value['reviewId'] is! String || value['images'] is! List) {
-        throw const FormatException('书评图片记录无效');
+        throw const FormatException('评论图片记录无效');
       }
-      final matches = byId[value['reviewId']];
+      final matches = byId[(value['chapterId'] as String?, value['reviewId'] as String)];
       final images = value['images'] as List;
       if (matches == null || matches.length != 1 || result.containsKey(matches.single) ||
           images.isEmpty || images.length > 20) {
-        throw const FormatException('图片必须绑定唯一且已取得的本书书评 ID');
+        throw const FormatException('图片必须绑定本书对应范围内唯一且已取得的评论 ID');
       }
       final decoded = <EpubIllustration>[];
       for (final encoded in images) {
@@ -55,15 +59,16 @@ class BookReviewImages {
           throw const FormatException('图片格式或容量无效');
         }
         total += bytes.length;
-        decoded.add(EpubIllustration(bytes: bytes, alt: '书评图片'));
+        decoded.add(EpubIllustration(bytes: bytes, alt: matches.single.type == ReviewType.book ? '书评图片' : '段评图片'));
       }
       result[matches.single] = List.unmodifiable(decoded);
     }
     return Map.unmodifiable(result);
   }
 
-  static (String?, String?, String?, String?, double?) _key(Review row) =>
-    (row.source, row.bookId, row.id, row.body, row.rating);
+  static Object _key(Review row) =>
+    (row.source, row.bookId, row.type, row.chapterId, row.anchor?.hash,
+      row.anchor?.index, row.id, row.body, row.rating);
 
   /// Bind to the actual Review objects passed to the renderer. Mutable likes
   /// or nickname do not change identity; changed text or rating does.
@@ -73,7 +78,7 @@ class BookReviewImages {
     final indexed = {for (final entry in images.entries) _key(entry.key): entry.value};
     final result = <Review, List<EpubIllustration>>{};
     for (final row in rows) {
-      if (row.type != ReviewType.book || row.id == null) continue;
+      if (row.id == null) continue;
       final matched = indexed[_key(row)];
       if (matched != null) result[row] = matched;
     }

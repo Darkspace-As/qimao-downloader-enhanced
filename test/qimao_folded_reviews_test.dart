@@ -114,7 +114,10 @@ void main() {
     final result = await collector.collect(book, {}, const DownloadEpubOptions(
       authorizedOnlineReviews: true, bookReviewLimit: 20, paragraphReviews: false), null);
     expect(result.reviews.length, 7);
-    expect(result.reviews.last.isRatingOnly, isTrue);
+    expect(result.reviews.map((r) => r.id), preview.inSourceOrder.map((r) => r.id));
+    expect(result.reviews[5].isRatingOnly, isTrue);
+    expect(result.reviews.last.id, '6');
+    expect(QimaoReviewImport.selectBookEvaluations(result.reviews, limit: 20).last.isRatingOnly, isTrue);
     expect(result.bookComplete, isTrue);
     expect(events.last['bookCompletion'], 'source');
   });

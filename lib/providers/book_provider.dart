@@ -561,7 +561,7 @@ final downloadProvider =
       final preview=ref.read(verifiedPreviewProvider)[book.bookId];
       if(authorized&&!bookDone && preview!=null && preview.$2==original.sort && DateTime.now().difference(preview.$1)<const Duration(minutes:10) &&
           (preview.$3.reviews.length>=original.bookReviewLimit || preview.$3.sourceExhausted)) {
-        await workspace.persist(QimaoReviewImport.selectBookEvaluations(preview.$3.inSourceOrder,limit:original.bookReviewLimit));
+        await workspace.persist(QimaoReviewImport.mergePages(preview.$3.inSourceOrder,limit:original.bookReviewLimit));
         evaluation={...evaluation,...preview.$3.evaluation.fields};
         bookDone=true;
       }
@@ -595,21 +595,23 @@ final downloadProvider =
       final liveParagraph = result.reviews.any((r) => r.chapterId != null);
       // Keep valid same-book preview rows when a later task obtains fewer.
       // Do not infer completeness from mixed snapshots.
-      final bookRows = QimaoReviewImport.selectBookEvaluations([
+      final bookRows = QimaoReviewImport.mergePages([
         ...result.reviews.where((r) => r.chapterId == null),
-        if (!result.bookComplete || (options.commentImages && (imported?.images.isNotEmpty ?? false)))
+        if (!result.bookComplete)
           ...(imported?.reviews.where((r) => r.chapterId == null) ?? const []),
       ], limit: options.bookReviewLimit);
-      return DownloadReviewData(reviews: List.unmodifiable([
+      final selected = <Review>[
         ...bookRows,
         ...result.reviews.where((r) => r.chapterId != null),
         if (!liveParagraph && !result.paragraphComplete)
           ...(imported?.reviews.where((r) => r.chapterId != null) ?? const []),
-      ]), images: {...result.images, ...BookReviewImages.rebind(imported?.images ?? const {}, bookRows)},
+      ];
+      return DownloadReviewData(reviews: List.unmodifiable(selected),
+        images: {...result.images, ...BookReviewImages.rebind(imported?.images ?? const {}, selected)},
         evaluationFields: {...?imported?.evaluationFields, ...result.evaluationFields},
         bookComplete: result.bookComplete, paragraphComplete: result.paragraphComplete,
         paragraphSourceCounts: result.paragraphSourceCounts,
-        sourceWarnings: result.sourceWarnings);
+        sourceWarnings: [...result.sourceWarnings, if (!result.bookComplete || !result.paragraphComplete) ...?imported?.sourceWarnings]);
     },
     evaluationSource: (book) => {
       ...?ref.read(qimaoEvaluationCacheProvider)[book.bookId],

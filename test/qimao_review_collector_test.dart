@@ -65,11 +65,49 @@ void main() {
     expect(data.bookComplete, isTrue);
     expect(preview.received, 4);
     expect(preview.reviews.map((r) => r.id), ['t', 'v']);
-    expect(data.reviews.map((r) => r.id), ['t', 'v']);
+    expect(data.reviews.map((r) => r.id), ['v', 't']);
+    expect(QimaoReviewImport.selectBookEvaluations(data.reviews, limit: 2).map((r) => r.id), ['t', 'v']);
     final result = buildDownloadEpub(book, chapters, options: settings, reviews: data);
     expect(result.bookReviewCount, 2);
     expect(result.bookTextCount, 1);
     expect(result.bookRatingOnlyCount, 1);
+    final smaller = buildDownloadEpub(book, chapters, options: const DownloadEpubOptions(
+      paragraphReviews: false, bookReviewLimit: 1), reviews: data);
+    expect(smaller.bookRatingOnlyCount, 1);
+    expect(smaller.bookTextCount, 0);
+  });
+
+  test('paragraph conflicts and contradictory totals preserve first rows without claiming completion', () async {
+    for (final mode in ['same', 'changed', 'score', 'total', 'invalid', 'clean']) {
+      var calls = 0;
+      final collector = QimaoReviewCollector(minimumInterval: Duration.zero,
+        bookPage: (_, _, _) async => bookPage(null),
+        bubbles: (_, _, _) async => bubbleResponse([{'p': pid('另一段'), 'c': 2}]),
+        paragraphPage: (_, _, _, cursor, _) async {
+          calls++;
+          return {'data': {
+            'comment_count': mode == 'invalid' ? 'bad' : cursor != null && mode == 'total' ? 3 : 2,
+            'comment_list': [
+              {'comment_id': 'a', 'content': cursor != null && mode == 'changed' ? '改写' : '首条',
+                'eval_rating': cursor != null && mode == 'score' ? 2 : 1},
+              if (mode == 'same') {'comment_id': 'a', 'content': '冲突'},
+              if (cursor != null || mode == 'same') {'comment_id': 'b', 'content': '另条'},
+            ],
+            if (cursor == null) 'next_id': 'next',
+          }};
+        });
+      const settings = DownloadEpubOptions(authorizedOnlineReviews: true, bookReviews: false,
+        paragraphReviewLimit: 2, allowWithoutReviews: true);
+      final result = await collector.collect(book, chapters, settings, null);
+      expect(result.paragraphComplete, mode == 'clean', reason: mode);
+      expect(result.reviews.first.body, '首条');
+      expect(result.reviews.first.rating, 1);
+      expect(result.reviews.length, mode == 'invalid' ? 1 : 2);
+      expect(calls, mode == 'invalid' || mode == 'same' ? 1 : 2);
+      if (mode != 'clean') expect(result.sourceWarnings, isNotEmpty);
+      expect(buildDownloadEpub(book, chapters, options: settings, reviews: result).paragraphReviewCount,
+        result.reviews.length);
+    }
   });
 
   test('preview and real collection flag inconsistent counts and changed ratings', () async {
@@ -94,8 +132,9 @@ void main() {
             paragraphReviews: false, bookReviewLimit: 2), null);
       expect(data.bookComplete, isFalse);
       expect(data.sourceWarnings, contains(warning));
-      expect(data.reviews.map((r) => r.id), ['t', 'v']);
-      expect(data.reviews.last.rating, 1);
+      expect(data.reviews.map((r) => r.id), ['v', 't']);
+      expect(QimaoReviewImport.selectBookEvaluations(data.reviews, limit: 2).map((r) => r.id), ['t', 'v']);
+      expect(data.reviews.first.rating, 1);
     }
   });
 

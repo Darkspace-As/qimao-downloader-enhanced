@@ -522,11 +522,8 @@ class QimaoReviewCollector {
     }
     }
     // All accepted rows, including ratings, are persisted once by collectPages.
-    if (options.bookReviews) {
-      final sorted = QimaoReviewImport.selectBookEvaluations(rows, limit: options.bookReviewLimit);
-      rows.removeWhere((r) => r.chapterId == null);
-      rows.addAll(sorted);
-    }
+    // Keep provider order for later quota changes. Only the preview and
+    // renderer group text and rating rows after selecting their prefix.
     final reportedBookTotal = evaluation.commentCount;
     if (options.bookReviews && bookPagesComplete && bookRows < options.bookReviewLimit &&
         reportedBookTotal != null && bookRows < reportedBookTotal) {
@@ -688,6 +685,19 @@ class QimaoReviewCollector {
           continue;
         }
         final paragraphCursors = <String>{};
+        final firstById = <String, Review>{};
+        String? issueFor(QimaoParagraphReviews page) {
+          if (page.totalInvalid || (page.scopeTotal != null && page.scopeTotal != match.count)) {
+            return '段评总数无效或与气泡数量不一致';
+          }
+          for (final row in page.reviews) {
+            final first = firstById[row.id];
+            if (first != null && (first.body != row.body || first.rating != row.rating)) {
+              return '同一段评 ID 正文或评分冲突，保留首次记录';
+            }
+          }
+          return null;
+        }
         // Uncached scopes cannot start after budget exhaustion. Cached scopes
         // remain eligible so a supplemental EPUB never drops earlier valid pages.
         if ((requests >= requestLimit || clock.elapsed >= durationLimit) &&
@@ -708,10 +718,19 @@ class QimaoReviewCollector {
               () => paragraphPage(book.bookId, chapter.id, match.id, cursor, options.sort),
               (raw) => QimaoReviewImport.paragraph(book: book, chapterId: chapter.id,
                 paragraphId: match.id, anchor: match.anchor, preferTimeZone: options.sort == ReviewSort.newest, root: raw),
-              (parsed) => !parsed.cursorInvalid && parsed.skippedRows == 0 &&
+              (parsed) => !parsed.cursorInvalid && parsed.skippedRows == 0 && issueFor(parsed) == null &&
                 (parsed.nextId == null || !paragraphCursors.contains(parsed.nextId)), allowNetwork: allowNetwork,
               revalidateCached:(parsed)=>parsed.nextId==null&&
                 {...existingIds,...parsed.reviews.map((r)=>r.id).whereType<String>()}.length<limit);
+            final issue = issueFor(parsed);
+            if (issue != null) {
+              scopeIssue = true;
+              note(issue);
+            }
+            for (final row in parsed.reviews) {
+              if (firstById.length >= limit) break;
+              if (row.id != null && !existingIds.contains(row.id)) firstById.putIfAbsent(row.id!, () => row);
+            }
             if (parsed.nextId != null) paragraphCursors.add(parsed.nextId!);
             if (parsed.cursorInvalid) { scopeIssue = true; paragraphComplete = false; note('部分段评分页游标格式异常'); }
             if (parsed.skippedRows > 0) {
@@ -719,7 +738,7 @@ class QimaoReviewCollector {
               malformedCount += parsed.skippedRows;
               paragraphComplete = false;
             }
-            return (parsed.reviews, parsed.nextId);
+            return (parsed.reviews, issue == null ? parsed.nextId : null);
           }, retain: true, expectedCount: () => match.count, freshPageLimit: fairLimit, existingIds: existingIds,paragraphScope:true);
           if (complete && !scopeIssue) {
             completedParagraphScopes++;

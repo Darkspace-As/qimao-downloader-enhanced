@@ -138,10 +138,13 @@ class QimaoBookPaging {
 }
 
 class QimaoParagraphReviews {
-  const QimaoParagraphReviews(this.reviews, this.reportedCount, {this.nextId, this.skippedRows = 0, this.cursorInvalid = false});
+  const QimaoParagraphReviews(this.reviews, this.reportedCount, {this.scopeTotal, this.totalInvalid = false, this.nextId, this.skippedRows = 0, this.cursorInvalid = false});
   final bool cursorInvalid;
   final List<Review> reviews;
   final int? reportedCount;
+  // Only top-level counts cover the entire paragraph. Hot/time zones overlap.
+  final int? scopeTotal;
+  final bool totalInvalid;
   final int skippedRows;
   final String? nextId;
 }
@@ -244,7 +247,7 @@ class QimaoReviewImport {
       if (id != null) {
         final first = ids.putIfAbsent(id, () => review);
         if (!identical(first, review)) {
-          if (chapterId == null && (first.body != review.body || first.rating != review.rating)) {
+          if (first.body != review.body || first.rating != review.rating) {
             onInvalidRow?.call();
           }
           continue;
@@ -305,7 +308,7 @@ class QimaoReviewImport {
   static QimaoBookReviews bookPages(String bookId, List<dynamic> pages) {
     if (pages.isEmpty || pages.length > 100) throw const FormatException('书评资料页数必须为 1–100');
     var evaluation = const BookEvaluation();
-    final rows = <Review>[];
+    final window = QimaoBookWindow(10000);
     var skipped = 0;
     for (final page in pages) {
       final parsed = book(bookId, object(page));
@@ -319,20 +322,19 @@ class QimaoReviewImport {
       if (evaluation.commentCount == null && parsed.evaluation.commentCount != null) {
         evaluation = evaluation.withTotal(parsed.evaluation.commentCount!);
       }
-      rows.addAll(parsed.sourceRows);
+      window.add(parsed);
+      if (window.issue != null) throw FormatException(window.issue!);
+      if (window.truncated) throw const FormatException('书评资料数量超限');
       skipped += parsed.skippedRows;
-      if (rows.length > 10000) throw const FormatException('书评资料数量超限');
     }
-    final combined = mergePages(rows);
+    final combined = window.rows;
     return QimaoBookReviews(evaluation, combined, skippedRows: skipped,
       ratingOnlyRows: combined.where((r) => r.isRatingOnly).length);
   }
 
   static QimaoBookReviews bookInput(String bookId, Map<String, dynamic> root) {
     if (!root.containsKey('bookResponses')) {
-      final parsed = book(bookId, root);
-      return QimaoBookReviews(parsed.evaluation, parsed.sourceRows,
-        totalInvalid: parsed.totalInvalid, skippedRows: parsed.skippedRows, ratingOnlyRows: parsed.ratingOnlyRows);
+      return bookPages(bookId, [root]);
     }
     if (root['bookId']?.toString() != bookId || root.containsKey('bookResponse')) {
       throw const FormatException('多页书评资料的书籍身份或结构不正确');
@@ -379,7 +381,9 @@ class QimaoReviewImport {
       paragraphId: paragraphId, anchor: anchor, onInvalidRow: () => skipped++);
     final (next, invalid) = _safeCursor(time is Map<String, dynamic> ? time['next_id'] ?? data['next_id'] : data['next_id']);
     ReviewDiagnostics.record('paragraph.parse', { 'rows': parsed.length, 'skipped': skipped, 'cursor': invalid ? 'invalid' : next == null ? 'missing' : 'present'});
-    return QimaoParagraphReviews(parsed, timeCount ?? hotCount ?? BookEvaluation._count(data['comment_count']),
+    final total = BookEvaluation._count(data['comment_count']);
+    return QimaoParagraphReviews(parsed, total ?? timeCount ?? hotCount,
+      scopeTotal: total, totalInvalid: data['comment_count'] != null && total == null,
       nextId: next, cursorInvalid: invalid, skippedRows: skipped);
   }
   /// Read only source-provided cursors, within the configured preview limit.
@@ -503,7 +507,8 @@ class QimaoReviewImport {
       if (total > 10000) throw const FormatException('评论数量超限');
       result = result.withParagraph(chapter, id, parsed);
     }
-    final images = BookReviewImages.parse(root['reviewImages'], result.bookReviews?.reviews ?? const [],
+    final images = BookReviewImages.parse(root['reviewImages'], [
+        ...?result.bookReviews?.inSourceOrder, for (final p in result.paragraphs.values) ...p.reviews],
       source: 'qimao-response', bookId: current.bookId);
     return QimaoReviewSession(bookReviews: result.bookReviews, paragraphs: result.paragraphs, reviewImages: images);
   }
@@ -517,7 +522,8 @@ class QimaoReviewSession {
   final QimaoBookReviews? bookReviews;
   final Map<(String, String), QimaoParagraphReviews> paragraphs;
   QimaoReviewSession withBook(QimaoBookReviews value) => QimaoReviewSession(bookReviews: value, paragraphs: paragraphs,
-    reviewImages: BookReviewImages.rebind(reviewImages, value.reviews));
+    reviewImages: BookReviewImages.rebind(reviewImages, [
+      ...value.inSourceOrder, for (final p in paragraphs.values) ...p.reviews]));
   QimaoReviewSession withParagraph(String chapterId, String paragraphId, QimaoParagraphReviews value) =>
     QimaoReviewSession(bookReviews: bookReviews, paragraphs: Map.unmodifiable({...paragraphs, (chapterId, paragraphId): value}), reviewImages: reviewImages);
   DownloadReviewData toDownload(Book book) {
@@ -529,6 +535,12 @@ class QimaoReviewSession {
           if (ids.contains(entry.key.$1)) ...entry.value.reviews,
       ]),
       images: reviewImages,
+      sourceWarnings: [
+        if ((bookReviews?.skippedRows ?? 0) > 0) '导入书评含无效或冲突的记录',
+        if (paragraphs.values.any((p) => p.skippedRows > 0 || p.totalInvalid ||
+            p.cursorInvalid || (p.scopeTotal != null && p.reviews.length > p.scopeTotal!)))
+          '导入段评存在数量、游标或记录异常',
+      ],
       evaluationFields: bookReviews?.evaluation.fields ?? const {},
       bookComplete: false, paragraphComplete: false,
     );
