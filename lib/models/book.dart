@@ -24,7 +24,7 @@ class Book {
   final String tags;
   final String imgUrl;
   final List<BookChapter> catalog;
-  final String? category, publishedDate, publicationStatus;
+  final String? category, publishedDate, publicationStatus, scoreText, evaluationCount;
 
   Book({
     required this.bookId,
@@ -35,8 +35,14 @@ class Book {
     required this.tags,
     required this.imgUrl,
     this.catalog = const [],
-    this.category, this.publishedDate, this.publicationStatus,
+    this.category, this.publishedDate, this.publicationStatus, this.scoreText, this.evaluationCount,
   });
+
+  static String? displayField(Object? value){
+    if (value is! String && value is! num) return null;
+    final s = value.toString().trim();
+    return s.isEmpty || s.length>120 ? null : s;
+  }
 
   factory Book.fromJson(Map<String, dynamic> json) {
     var bookData = json['data']['book'];
@@ -52,6 +58,10 @@ class Book {
       wordsNum: _parseInt(bookData['words_num']),
       tags: tagList.map((tag) => tag['title']).join(', '),
       imgUrl: bookData['image_link'] ?? '',
+      scoreText: displayField(bookData['score']),
+      evaluationCount: displayField(bookData['score_count']),
+      category: displayField(bookData['category_name']),
+      publishedDate: displayField(bookData['publish_date']),
       // Only interpret the existing known is_over flag when explicitly present.
       publicationStatus: switch (bookData['is_over']?.toString()) {
         '1' => '完结', '0' => '连载', _ => null,
@@ -67,7 +77,7 @@ class Book {
       intro: intro,
       wordsNum: wordsNum,
       tags: tags,
-      imgUrl: imgUrl,
+      imgUrl: imgUrl, scoreText:scoreText, evaluationCount:evaluationCount,
       catalog: catalog ?? this.catalog,
       category: category ?? this.category, publishedDate: publishedDate ?? this.publishedDate,
       publicationStatus: publicationStatus ?? this.publicationStatus,

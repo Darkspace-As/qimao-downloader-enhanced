@@ -299,7 +299,20 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     }
   }
 
+  Future<void> runPublication(Future<String> Function(void Function(String)) task) async {
+    if (state.isDownloading) throw StateError('已有任务正在下载');
+    state=DownloadState(isDownloading:true,status:'正在准备文件');
+    try{
+      final result=await task((message)=>state=state.copyWith(status:message));
+      state=DownloadState(status:result,progress:1);
+    }catch(_){
+      state=DownloadState(status:'当前任务未完成，请在任务记录中查看');
+      rethrow;
+    }
+  }
+
   Future<void> startDownload({
+    String? reservedId, String? taskKind,
     required Book book,
     required DownloadFormat format,
     required String savePath,
@@ -317,6 +330,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     var pending = false;
     ReviewDiagnostics.record('task.route',{'revision':'rc22','entry':'download','selectedBudget':epubOptions.continuousRequests,'mode':continuous?'continuous':'single'});
     final record = <String, dynamic>{
+      if(taskKind!=null)...{'taskKind':taskKind,'source':'qimao'},
       if(format==DownloadFormat.epub&&epubOptions.paragraphReviews&&epubOptions.authorizedOnlineReviews&&!kIsWeb) 'reviewTaskBudget':epubOptions.continuousRequests,
       if (continuous) 'rc19Continuous':true,
       'title': book.title, 'author': book.author, 'bookId': book.bookId, 'format': format.name,
@@ -327,7 +341,12 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     String? historyId;
     if (!kIsWeb) {
       try {
-        historyId = await DownloadHistory.begin(record);
+        if(reservedId!=null){
+          await DownloadHistory.update(reservedId,record);
+          historyId=reservedId;
+        }else{
+          historyId=await DownloadHistory.begin(record);
+        }
       } catch (error) {
         state = DownloadState(status: '无法保存下载历史：$error');
         return;

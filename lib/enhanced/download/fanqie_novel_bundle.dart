@@ -11,19 +11,32 @@ import 'epub_review_recovery.dart';
 
 /// Explicitly authorized local data, not an upstream API response.
 class FanqieNovelBundle {
-  FanqieNovelBundle._(this.book, this.chapters, this.reviews, {this.bookReviewsComplete = false,
+  FanqieNovelBundle._(this.book, this.chapters, this.reviews, {this.bookReviewsComplete = false, this.paragraphsComplete=false,
     this.reviewMetrics = const {}, this.websiteVisible = false, this.sourceWarnings = const [], this.reviewImages = const {}});
-  final bool bookReviewsComplete, websiteVisible;
+  final bool paragraphsComplete, bookReviewsComplete, websiteVisible;
   final Map<String, Object?> reviewMetrics;
   final List<String> sourceWarnings;
   final Map<Review, List<EpubIllustration>> reviewImages;
   FanqieNovelBundle withSourceResult(bool complete, {List<String> warnings = const [], Map<String, Object?> metrics = const {}}) =>
-      FanqieNovelBundle._(book, chapters, reviews, bookReviewsComplete: complete,
+      FanqieNovelBundle._(book, chapters, reviews, bookReviewsComplete: complete, paragraphsComplete:paragraphsComplete,
         reviewMetrics: Map.unmodifiable(metrics), websiteVisible: true, sourceWarnings: List.unmodifiable(warnings), reviewImages: reviewImages);
   final Book book;
   final Map<String, String> chapters;
   final List<Review> reviews;
   static const maxBytes = 20 * 1024 * 1024;
+
+  // The transport has validated chapter identity and scope already. Avoid a
+  // second whole-book JSON encoding and keep the actual detail metadata.
+  static FanqieNovelBundle fromVerified(Book source, Map<String,String> chapters,
+      int units,List<Map<String,dynamic>> rows) {
+    final book=Book(bookId:'fanqie:${source.bookId}',title:source.title,author:source.author,
+        intro:source.intro,wordsNum:source.wordsNum>0?source.wordsNum:units,
+        imgUrl:source.imgUrl,tags:source.tags,category:source.category,
+        publicationStatus:source.publicationStatus, scoreText:source.scoreText,
+        evaluationCount:source.evaluationCount, catalog:List.unmodifiable(source.catalog));
+    return FanqieNovelBundle._(book,Map.unmodifiable(chapters),
+        List.unmodifiable(_mergeReviews(source.bookId,chapters,const [],rows.map(Review.fromJson))));
+  }
 
   static FanqieNovelBundle parse(String input) {
     if (utf8.encode(input).length > maxBytes) throw const FormatException('小说资料超过 20 MiB');
@@ -158,6 +171,32 @@ class FanqieNovelBundle {
     return List.unmodifiable(merged.values);
   }
 
+  FanqieNovelBundle withSourceNotes(DownloadReviewData data){
+    final id=book.bookId.substring('fanqie:'.length);
+    if(data.reviews.any((r)=>r.type!=ReviewType.paragraph)){
+      throw const FormatException('段评数据类型错误');
+    }
+    final rows=_mergeReviews(id,chapters,reviews,data.reviews);
+    final byId={for(final row in rows)(row.type,row.chapterId,row.id):row};
+    final images=Map<Review,List<EpubIllustration>>.of(BookReviewImages.rebind(reviewImages,rows));
+    final owners=data.reviews.toSet();
+    for(final entry in data.images.entries){
+      final r=entry.key;
+      final row=byId[(r.type,r.chapterId,r.id)];
+      if(!owners.contains(r)||row==null||images.containsKey(row)){
+        throw const FormatException('段评图片归属冲突');
+      }
+      images[row]=List.unmodifiable(entry.value);
+    }
+    if(images.length>100 || images.values.expand((i)=>i).fold<int>(0,(n,i)=>n+i.bytes.length)>BookReviewImages.maxTotalBytes){
+      throw const FormatException('段评图片超限');
+    }
+    return FanqieNovelBundle._(book,chapters,rows,bookReviewsComplete:bookReviewsComplete,
+      paragraphsComplete:data.paragraphComplete,websiteVisible:websiteVisible,reviewImages:Map.unmodifiable(images),
+      reviewMetrics:{...reviewMetrics,'paragraphCollected':rows.where((r)=>r.type==ReviewType.paragraph).length},
+      sourceWarnings:[...sourceWarnings,...data.sourceWarnings]);
+  }
+
   /// A manually supplied authorized capture is temporary; it cannot prove
   /// that every chapter/source page has been queried.
   FanqieNovelBundle withReviewFile(String input) {
@@ -189,7 +228,7 @@ class FanqieNovelBundle {
       throw const FormatException('合并评论图片超限');
     }
     return FanqieNovelBundle._(book, chapters, merged,
-      reviewMetrics: reviewMetrics, bookReviewsComplete: bookReviewsComplete, websiteVisible: websiteVisible, sourceWarnings: sourceWarnings,
+      reviewMetrics: reviewMetrics, paragraphsComplete:paragraphsComplete,bookReviewsComplete: bookReviewsComplete, websiteVisible: websiteVisible, sourceWarnings: sourceWarnings,
       reviewImages: Map.unmodifiable(images));
   }
 
@@ -257,35 +296,35 @@ class FanqieNovelBundle {
   }
 
   FanqieNovelBundle _withImages(ReviewPhotos images) =>
-      FanqieNovelBundle._(book,chapters,reviews,reviewImages:images,bookReviewsComplete:bookReviewsComplete,
+      FanqieNovelBundle._(book,chapters,reviews,reviewImages:images,paragraphsComplete:paragraphsComplete,bookReviewsComplete:bookReviewsComplete,
         websiteVisible:websiteVisible,reviewMetrics:reviewMetrics,sourceWarnings:sourceWarnings);
 
   EpubRender renderEpub(DownloadEpubOptions defaults, int first, int last,
-      {EpubReviewRecovery? baseline}) {
+      {EpubReviewRecovery? baseline,List<int>? cover}) {
     final input = _withImages(const {});
     return EpubRender(reviewImages, (writer,images) =>
-        input._withImages(images).exportEpub(defaults, first, last, baseline: baseline, writer: writer),
+        input._withImages(images).exportEpub(defaults, first, last, baseline: baseline,cover:cover, writer: writer),
         chapterCount: last - first + 1);
   }
 
   DownloadEpubResult exportEpub(DownloadEpubOptions defaults, int first, int last,
-      {EpubReviewRecovery? baseline, EpubWriter writer = memoryEpub}) {
+      {EpubReviewRecovery? baseline,List<int>? cover, EpubWriter writer = memoryEpub}) {
     final selected = selectBook(first, last);
     final settings = defaults.toJson();
     final title = Map<String, dynamic>.from(defaults.titlePage.toJson());
     title['platform'] = '番茄小说';
-    title['tagBookId'] = null;
-    title['selectedTags'] = <String>[];
+    if(title['tagBookId']!=selected.bookId){title['tagBookId']=null;title['selectedTags']=<String>[];}
     settings['titlePage'] = title;
     final ids = selected.catalog.map((chapter) => chapter.id).toSet();
     final selectedReviews = reviews.where((row) =>
       row.type == ReviewType.book || ids.contains(row.chapterId)).toList();
-    final result = buildDownloadEpub(selected, chapters, writer: writer,
+    final result = buildDownloadEpub(selected, chapters,cover:cover, writer: writer,
       options: DownloadEpubOptions.fromJson(settings, allowWithoutReviews: true),
       preservedReviews: baseline?.rows ?? const [],
       preservedMedia: baseline?.media ?? PreservedEpubMedia.empty, verifyRecovery: baseline != null,
-      reviews: DownloadReviewData(reviews: selectedReviews, bookComplete: bookReviewsComplete,
-        evaluationFields: baseline?.evaluationFields ?? const {},
+      reviews: DownloadReviewData(reviews: selectedReviews,paragraphComplete:paragraphsComplete, bookComplete: bookReviewsComplete,
+        evaluationFields: {...?baseline?.evaluationFields,
+          '评分':?book.scoreText,'评价人数':?book.evaluationCount},
         images: BookReviewImages.rebind(reviewImages, selectedReviews)));
     return result.withWarnings({
       ...result.warnings, ...sourceWarnings,

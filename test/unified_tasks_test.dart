@@ -1,0 +1,206 @@
+import 'dart:io';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
+import 'package:swiftcat_downloader/enhanced/download/download_history.dart';
+import 'package:swiftcat_downloader/enhanced/download/download_settings.dart';
+import 'package:swiftcat_downloader/enhanced/download/fanqie_chapter_cache.dart';
+import 'package:swiftcat_downloader/enhanced/download/fanqie_service_client.dart';
+import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
+import 'package:swiftcat_downloader/providers/reader_tasks.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory root;
+  late FanqieServiceClient client;
+  late List<String> seen;
+  late int stopAt;
+  const channel = MethodChannel('plugins.flutter.io/path_provider');
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('maofan-queue-');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async => root.path);
+    seen = [];
+    stopAt = -1;
+    client = FanqieServiceClient(
+      (path, q) async {
+        switch (path) {
+          case '/api/detail':
+            return {
+              'book_id': '123',
+              'book_name': '山月',
+              'author': '测试',
+              'chapter_total': 121,
+              'category': '文学',
+              'score': '9.4',
+              'score_count': '76',
+            };
+          case '/api/book':
+            final start = int.parse(q['offset']!);
+            final end = start == 0 ? 80 : 121;
+            return {
+              'book_id': '123',
+              'total': 121,
+              'chapters': [
+                for (var i = start + 1; i <= end; i++)
+                  {'item_id': '$i', 'title': '第$i章'},
+              ],
+              'has_more': end != 121,
+              'next_offset': end,
+            };
+          case '/api/chapter':
+            final id = q['item_id']!;
+            if (seen.length == stopAt) throw const SocketException('offline');
+            seen.add(id);
+            return {
+              'book_id': '123',
+              'item_id': id,
+              'completeness': 'website_visible_content',
+              'content': '正文第$id段',
+            };
+          case '/api/comment':
+            return {
+              'book_id': '123',
+              'scope': 'book_reviews',
+              'has_more': false,
+              'total': 2,
+              'comments': [
+                {'comment_id': 'a', 'score': 2},
+                {'comment_id': 'b', 'text': '读后感'},
+              ],
+            };
+          default:
+            throw StateError(path);
+        }
+      },
+      interval: Duration.zero,
+      paragraphSource: (book, chapters) async => DownloadReviewData(
+        paragraphComplete: true,
+        reviews: [
+          Review(
+            type: ReviewType.paragraph,
+            source: 'fanqie',
+            bookId: book.bookId,
+            chapterId: '121',
+            id: 'p',
+            body: '段落感想',
+            anchor: ReviewAnchor(index: 0, text: '正文第121段'),
+          ),
+        ],
+      ),
+    );
+  });
+  tearDown(() async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+    await root.delete(recursive: true);
+  });
+  test(
+    '121 chapters resume after 63, refetch only damaged cache, retain ratings and last footnote',
+    () async {
+      final book = await client.detail('123');
+      expect(book.scoreText, '9.4');
+      expect(book.catalog.length, 121);
+      final cache = await FanqieChapterCache.open(root, 't', book);
+      await expectLater(
+        client.download(
+          book,
+          1,
+          121,
+          reviewLimit: 2,
+          checkpoint: cache.save,
+          cancelled: () => seen.length >= 63,
+        ),
+        throwsA(isA<FanqiePaused>()),
+      );
+      expect(seen.length, 63);
+      final file = (await cache.dir.list().first) as File;
+      await file.writeAsBytes([1, 2, 3]);
+      final again = await FanqieChapterCache.open(root, 't', book);
+      final bundle = await client.download(
+        book,
+        1,
+        121,
+        reviewLimit: 2,
+        checkpoint: again.save,
+        restore: again.read,
+        includeParagraphs: true,
+      );
+      expect(seen.length, 122);
+      expect(seen.toSet().length, 121);
+      expect(seen.last, '121');
+      final out = bundle.exportEpub(
+        const DownloadEpubOptions(bookReviews: true, paragraphReviews: true),
+        1,
+        121,
+      );
+      expect(out.bookReviewCount, 2);
+      expect(out.paragraphReviewCount, 1);
+      final recovered = EpubReviewRecovery.read(out.bytes, bundle.book);
+      expect(recovered.rows.singleWhere((row) => row.isRatingOnly).id, 'a');
+      expect(
+        recovered.rows
+            .singleWhere((row) => row.type == ReviewType.paragraph)
+            .chapterId,
+        '121',
+      );
+      expect(recovered.rows.map((row) => row.id), containsAll(['a', 'b', 'p']));
+      await FanqieChapterCache.remove(root, 't');
+      expect(cache.dir.existsSync(), false);
+    },
+  );
+  test(
+    'one tap, persistent retry and separate reviews use real history receipts',
+    () async {
+      await DownloadSettings.saveReviewConsent(true);
+      final book = await client.detail('123');
+      ProviderContainer create() => ProviderContainer(
+        overrides: [fanqieContentProvider.overrideWithValue(client)],
+      );
+      Future<void> done(ProviderContainer c) async {
+        for (
+          var n = 0;
+          n < 1000 && c.read(readerTasksProvider).isNotEmpty;
+          n++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        expect(c.read(readerTasksProvider), isEmpty);
+      }
+
+      final first = create();
+      stopAt = 63;
+      await first
+          .read(readerTasksProvider.notifier)
+          .enqueue(ReaderSite.fanqie, book, ReaderAction.epub);
+      await done(first);
+      first.dispose();
+      final record = (await DownloadHistory.list()).single;
+      expect(record['status'], '失败');
+      expect(seen.length, 63);
+      stopAt = -1;
+      final c = create();
+      addTearDown(c.dispose);
+      final queue = c.read(readerTasksProvider.notifier);
+      await queue.retry(record);
+      await queue.enqueue(ReaderSite.fanqie, book, ReaderAction.bookReviews);
+      await done(c);
+      expect(seen.length, 121);
+      final records = await DownloadHistory.list();
+      expect(records.length, 2);
+      for (final row in records) {
+        expect(row['status'], anyOf('完成', '部分完成'), reason: row.toString());
+        expect(await DownloadHistory.verifiedPath(row['recordId']), isNotNull);
+        if (row['taskKind'] == 'bookReviews') {
+          expect(row['metrics']['writtenBook'], 2);
+          expect(row['completedChapters'], 0);
+        } else {
+          expect(row['completedChapters'], 121);
+          expect(row['recordId'], record['recordId']);
+        }
+      }
+    },
+  );
+}

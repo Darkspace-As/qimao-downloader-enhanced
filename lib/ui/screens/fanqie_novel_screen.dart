@@ -96,8 +96,8 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     setState(() {
       _onlineBook = book; _onlineResults = [];
       _first.text = '1';
-      _last.text = '${book.catalog.length > FanqieServiceClient.maxChapters ? FanqieServiceClient.maxChapters : book.catalog.length}';
-      _status = '目录 ${book.catalog.length} 章；每次最多 60 章，仅官网可见范围。';
+      _last.text = '${book.catalog.length}';
+      _status = '目录 ${book.catalog.length} 章；仅官网可见范围。';
     });
   }
 
@@ -123,7 +123,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     final selection=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
       title:Text('已获取 ${books.length} 本小说'),
       content:SizedBox(width:420,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-        const Text('可选择单本查看，或确认仅下载有权保存的官网可见正文；每本前60章（不足60章则全部），来源拒绝即停止。'),
+        const Text('可选择单本查看，或确认仅下载有权保存的官网可见正文；来源拒绝即停止。'),
         for(final b in books)ListTile(title:Text(b.title),subtitle:Text('${b.author} · ${b.catalog.length} 章'),onTap:()=>Navigator.pop(ctx,b.bookId)),
       ]))),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('取消')),
@@ -135,7 +135,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     final settings=await DownloadSettings.load();
     for(final book in books){
       if(!mounted)return;
-      final last=book.catalog.length>FanqieServiceClient.maxChapters?FanqieServiceClient.maxChapters:book.catalog.length;
+      final last=book.catalog.length;
       if(last==0)throw StateError('无可用章节');
       final bundle=await service.download(book,1,last,reviewLimit:settings.bookReviews?settings.bookReviewLimit:0,
         onStatus:(s){if(mounted)setState(()=>_status='${book.title} · $s');});
@@ -180,9 +180,8 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     }
     final book = _onlineBook!;
     final first = int.tryParse(_first.text) ?? 0, last = int.tryParse(_last.text) ?? 0;
-    if (first < 1 || last < first || last > book.catalog.length ||
-        last - first + 1 > FanqieServiceClient.maxChapters) {
-      throw const FormatException('请填写有效章节范围，每次最多 60 章');
+    if (first < 1 || last < first || last > book.catalog.length) {
+      throw const FormatException('请填写有效章节范围');
     }
     final settings = await DownloadSettings.load();
     if (!mounted) return;
@@ -321,7 +320,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
         Text(_onlineBook!.title, style: Theme.of(context).textTheme.titleLarge),
         Text('${_onlineBook!.author} · ${_onlineBook!.catalog.length} 章'),
         TextField(controller: _first, enabled: !_busy, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '起始章')),
-        TextField(controller: _last, enabled: !_busy, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '结束章（最多 60 章）')),
+        TextField(controller: _last, enabled: !_busy, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: '结束章')),
         if (_service == null) ...[
           OutlinedButton.icon(onPressed: _busy ? null : () => _run(_connect),
             icon: const Icon(Icons.link), label: const Text('连接下载服务')),
