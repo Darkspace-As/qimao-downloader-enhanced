@@ -237,9 +237,18 @@ List<String?> downloadVolumeLabels(Book book, Map<String, String> chapters, Down
   }
   var volume = 1, count = 0, units = 0;
   final result = <String>[];
+  final whitespace = RegExp(r'\s+');
   for (final chapter in book.catalog) {
-    final size = options.unvolumedMode == UnvolumedBookMode.byCharacters
-      ? (chapters[chapter.id] ?? '').replaceAll(RegExp(r'\s'), '').runes.length : 0;
+    var size = 0;
+    if (options.unvolumedMode == UnvolumedBookMode.byCharacters) {
+      // Count code points, including supplementary characters, without
+      // making a second copy of a large chapter with its spaces removed.
+      final text = chapters[chapter.id] ?? '';
+      size = text.runes.length;
+      for (final match in whitespace.allMatches(text)) {
+        size -= match.end - match.start;
+      }
+    }
     final split = count > 0 && (options.unvolumedMode == UnvolumedBookMode.byChapters
       ? count >= options.chaptersPerVolume : units + size > options.charactersPerVolume);
     if (split) { volume++; count = 0; units = 0; }

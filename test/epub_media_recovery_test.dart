@@ -132,6 +132,70 @@ DownloadEpubResult _interrupted(EpubWriter writer, ReviewPhotos photos) {
 }
 
 void main() {
+  test(
+    'chapter illustrations are borrowed one at a time and rechecked after restart',
+    () async {
+      final task = await Directory.systemTemp.createTemp('chapter-slices-');
+      addTearDown(() => task.delete(recursive: true));
+      final images = [for (var i = 0; i < 33; i++) picture(200 + i)];
+      final stage = StagedPublication(task);
+      addTearDown(stage.dispose);
+      final file = File('${task.path}/original.epub');
+      const opts = DownloadEpubOptions(
+        bookReviews: false,
+        paragraphReviews: false,
+      );
+      await stage.render(
+        downloadRender(
+          book,
+          text,
+          options: opts,
+          chapterImages: {'two': images},
+        ),
+      );
+      final digest = await stage.commit(file.path);
+      final recovered = await FileEpub.verified(
+        file,
+        digest,
+        (data) => EpubReviewRecovery.readData(data, book),
+        background: true,
+      );
+      expect(
+        recovered.media.chapters['two']!.map((image) => image.storage),
+        everyElement(isA<FilePhoto>()),
+      );
+      final snapshot = await WorkspaceEpubMedia.save(task, recovered.media);
+      final media = await WorkspaceEpubMedia.load(task, snapshot);
+      recovered.media.verifyIn(media);
+      final chapter = media.chapters['two']!;
+      expect(
+        chapter.map((image) => image.storage),
+        everyElement(isA<FilePhoto>()),
+      );
+      final next = buildDownloadEpub(
+        book,
+        text,
+        options: opts,
+        preservedMedia: media,
+      );
+      final restored = EpubReviewRecovery.read(next.bytes, book);
+      for (var i = 0; i < images.length; i++) {
+        expect(restored.media.chapters['two']![i].bytes, images[i].bytes);
+      }
+      final ref = chapter.last.storage! as FilePhoto;
+      final pack = File(ref.path);
+      final data = await pack.readAsBytes();
+      data.last ^= 1;
+      await pack.writeAsBytes(data);
+      expect(
+        () =>
+            buildDownloadEpub(book, text, options: opts, preservedMedia: media),
+        throwsA(isA<EpubPhotoChanged>()),
+      );
+      expect(fileDigestSync(file.path), digest);
+    },
+  );
+
   for (final source in ['qimao-response', 'fanqie']) {
     test(
       '$source restores a packed snapshot across two illustrated appends',

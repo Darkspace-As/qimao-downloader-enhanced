@@ -32,6 +32,26 @@ class PhotoBuffer {
   }
 }
 
+/// Magic-byte sniffing only, not a complete image decoder or CRC validator.
+String? epubImageExtension(List<int>? bytes) {
+  if (bytes == null ||
+      (bytes is! Uint8List && bytes.any((b) => b < 0 || b > 255))) {
+    return null;
+  }
+  const png = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (bytes.length >= png.length &&
+      List.generate(png.length, (i) => bytes[i] == png[i]).every((v) => v)) {
+    return 'png';
+  }
+  if (bytes.length >= 3 &&
+      bytes[0] == 0xff &&
+      bytes[1] == 0xd8 &&
+      bytes[2] == 0xff) {
+    return 'jpg';
+  }
+  return null;
+}
+
 class StoredPhotoEntry extends ArchiveFile {
   StoredPhotoEntry(String path, this.ref) : super(path, ref.length, const []);
   final EpubImageRef ref;
@@ -123,6 +143,11 @@ void writeEpubZip(
     final bytes = file is StoredPhotoEntry && photoBuffer != null
         ? file.ref.read(photoBuffer)
         : file.content;
+    if (file is StoredPhotoEntry &&
+        (bytes.length != file.ref.length ||
+            epubImageExtension(bytes) != (file.ref.png ? 'png' : 'jpg'))) {
+      throw EpubPhotoChanged();
+    }
     final mime = file.name == 'mimetype';
     if (mime && utf8.decode(bytes) != 'application/epub+zip') {
       throw StateError('Invalid EPUB mimetype');

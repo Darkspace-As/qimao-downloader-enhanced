@@ -246,6 +246,8 @@ void main() {
     expect(downloadVolumeLabels(book, text, byChapter), ['第 1 卷', '第 1 卷', '第 2 卷', '第 2 卷', '第 3 卷']);
     const byCharacters = DownloadEpubOptions(unvolumedMode: UnvolumedBookMode.byCharacters, charactersPerVolume: 1000);
     expect(downloadVolumeLabels(book, text, byCharacters), ['第 1 卷', '第 2 卷', '第 3 卷', '第 4 卷', '第 5 卷']);
+    final spaced = {for (var i = 0; i < 5; i++) '$i': '𠀀 \r\n\t\u3000' * 500};
+    expect(downloadVolumeLabels(book, spaced, byCharacters), ['第 1 卷', '第 1 卷', '第 2 卷', '第 2 卷', '第 3 卷']);
     final restored = DownloadEpubOptions.fromJson(byChapter.toJson());
     expect(restored.chaptersPerVolume, 2);
     expect(restored.unvolumedMode, UnvolumedBookMode.byChapters);

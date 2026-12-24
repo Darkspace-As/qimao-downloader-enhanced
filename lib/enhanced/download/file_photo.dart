@@ -41,7 +41,7 @@ class FilePhoto implements EpubImageRef {
         raw.compressedSize != bytes.length ||
         file.size != bytes.length ||
         !RegExp(
-          r'^EPUB/images/(?:review-\d+-\d+|rc18-[0-9a-f]{64})\.(png|jpg)$',
+          r'^EPUB/images/(?:(?:review|illustration)-\d+-\d+|rc18-[0-9a-f]{64})\.(png|jpg)$',
         ).hasMatch(file.name)) {
       return null;
     }

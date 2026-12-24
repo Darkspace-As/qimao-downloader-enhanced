@@ -61,7 +61,7 @@ class EpubReviewRecovery {
         throw StateError('原 EPUB 解压容量超限或存在重复资源');
       }
       if (file.name.endsWith('.xhtml') && file.size > maxMetadataBytes) throw StateError('评论章节过大');
-      files[file.name] = file;
+      if (file.name.startsWith('EPUB/images/')) files[file.name] = file;
     }
     final images = EpubMediaReader(files, data: data, reuse: reuse, expectedPhotos: expectedPhotos);
     var manifest = <String,String>{};

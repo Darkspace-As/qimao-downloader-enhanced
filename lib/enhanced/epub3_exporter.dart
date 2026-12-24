@@ -227,7 +227,7 @@ a { text-decoration: none; }
       if (config.showIllustrations) {
         for (final image in chapter.illustrations) {
           _validateXml(image.alt, 'illustration.alt');
-          if (_coverExtension(image.bytes) == null) {
+          if (image.storage == null && epubImageExtension(image.bytes) == null) {
             throw ArgumentError('Illustrations require local PNG/JPEG bytes');
           }
           if ((image.width == null) != (image.height == null) ||
@@ -243,7 +243,7 @@ a { text-decoration: none; }
 
     final timestamp = '${time.toIso8601String().split('.').first}Z';
     final cover = book.coverBytes;
-    final extension = _coverExtension(cover);
+    final extension = epubImageExtension(cover);
     final archive = Archive();
     // archive 4.0.7: noCompress sets compression = CompressionType.none.
     // Setting compressionLevel to 0 alone would still use ZIP method DEFLATE.
@@ -370,10 +370,13 @@ a { text-decoration: none; }
       if (config.showIllustrations) {
         for (var j = 0; j < chapter.illustrations.length; j++) {
           final image = chapter.illustrations[j];
-          final ext = _coverExtension(image.bytes)!;
+          final ref = deferChapters ? image.storage : null;
+          final ext = ref == null ? epubImageExtension(image.bytes)! : ref.png ? 'png' : 'jpg';
           final imageId = 'illustration-${i + 1}-${j + 1}';
           final path = 'images/$imageId.$ext';
-          yield ArchiveFile.bytes('EPUB/$path', image.bytes);
+          yield ref == null
+              ? ArchiveFile.bytes('EPUB/$path', image.bytes)
+              : StoredPhotoEntry('EPUB/$path', ref);
           manifest.write(_item(imageId, path,
               ext == 'png' ? 'image/png' : 'image/jpeg'));
           images.add(_element('figure', {'class': 'illustration'}, [
@@ -577,20 +580,5 @@ body { font-family: sans-serif; color: #292929; background: #ffffff; font-size: 
         throw ArgumentError('$field contains an invalid XML 1.0 character.');
       }
     }
-  }
-
-  /// Magic-byte sniffing only, not a complete image decoder or CRC validator.
-  static String? _coverExtension(List<int>? bytes) {
-    if (bytes == null || bytes.any((b) => b < 0 || b > 255)) return null;
-    const png = [137, 80, 78, 71, 13, 10, 26, 10];
-    if (bytes.length >= png.length &&
-        List.generate(png.length, (i) => bytes[i] == png[i]).every((v) => v)) {
-      return 'png';
-    }
-    if (bytes.length >= 3 && bytes[0] == 0xff &&
-        bytes[1] == 0xd8 && bytes[2] == 0xff) {
-      return 'jpg';
-    }
-    return null;
   }
 }

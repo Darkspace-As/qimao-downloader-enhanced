@@ -266,9 +266,10 @@ class EpubMediaReader {
         return int.tryParse(value) ?? (throw StateError('正文插图尺寸无效'));
       }
 
+      final href = src!.substring(3);
       images.add(
         _read(
-          src!.substring(3),
+          href,
           manifest,
           alt: img.getAttribute('alt') ?? '',
           prior: reuse.chapters[id]?.elementAtOrNull(images.length),
@@ -276,13 +277,16 @@ class EpubMediaReader {
           height: dimension('height'),
         ),
       );
+      // Canonical illustration paths belong to one chapter and ordinal.
+      // The retained object has its own bytes or a digest-checked slice.
+      files['EPUB/$href']!.clear();
     }
     if (images.isNotEmpty) _chapters[id] = images;
   }
 
   PreservedEpubMedia finish(Map<String, String> manifest) {
     final paths = {
-      ...manifest.keys,
+      for (final href in manifest.keys) if (href.startsWith('images/')) href,
       for (final path in files.keys)
         if (path.startsWith('EPUB/images/')) path.substring(5),
     };

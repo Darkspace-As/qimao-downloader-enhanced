@@ -30,7 +30,7 @@ class WorkspaceEpubMedia {
     }
     // Preserve the original loose layout for small batches. A larger batch
     // needs a single flush for all pixels and one for its immutable index.
-    final packed = media.reviewCount >= 32;
+    final packed = media.reviewCount + media.chapterCount >= 32;
     final pending = root.createTempSync('.writing-');
     final buffer = PhotoBuffer();
     final offsets = <String, int>{};
@@ -248,7 +248,7 @@ class WorkspaceEpubMedia {
         if (pixels == null) {
           final defer =
               (packed || size >= FilePhoto.threshold) &&
-              record['scope'] == 'review';
+              record['scope'] != 'cover';
           FilePhoto ref(bool png) => packed
               ? FilePhoto.slice(
                   pack.path,
