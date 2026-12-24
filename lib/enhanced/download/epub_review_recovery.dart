@@ -74,14 +74,10 @@ class EpubReviewRecovery {
     var packageVerified = false;
     var description = '';
     final chapters = <int>{};
-    final audit = ReviewEpubAudit.inspectArchive(archive, releaseContents: true, onPackage: (package) {
-      final identifier = package.descendants.whereType<XmlElement>().where((e) =>
-          e.name.local == 'identifier' && e.getAttribute('id') == 'book-id');
-      description = package.descendants.whereType<XmlElement>()
-          .where((e) => e.name.local == 'description').firstOrNull?.innerText ?? '';
-      packageVerified = identifier.length == 1 && identifier.single.innerText == book.bookId &&
-          package.rootElement.getAttribute('unique-identifier') == 'book-id';
-    }, onDocument: (file, document, resources) {
+    final audit = ReviewEpubAudit.inspectArchive(archive, releaseContents: true, onIndex: (index) {
+      description = index.description;
+      packageVerified = index.identifier == book.bookId;
+    }, onRecovery: (file, document, resources, checks) {
       manifest = resources;
       final match = RegExp(r'^EPUB/text/chapter-(\d+)\.xhtml$').firstMatch(file.name);
       final index = match == null ? null : int.parse(match[1]!) - 1;
@@ -120,14 +116,14 @@ class EpubReviewRecovery {
         }
         units += encoded.length;
         if (units > maxMetadataBytes) throw StateError('原评论超过补评容量');
-        final row = Review.fromJson(jsonDecode(utf8.decode(base64Decode(encoded))) as Map<String, dynamic>);
-        if (row.bookId != book.bookId ||
+        final row = checks.record(article);
+        if (row == null || row.bookId != book.bookId ||
             (index == null ? row.type != ReviewType.book :
               row.type != ReviewType.paragraph || row.chapterId != book.catalog[index].id || row.anchor == null)) {
           throw StateError('原评论身份或定位信息无效');
         }
         if (!seen.add(identity(row))) throw StateError('原 EPUB 评论身份重复，无法安全合并');
-        images.article(article, row, manifest);
+        images.article(article, row, manifest, checks);
         rows.add(row);
       }
     });

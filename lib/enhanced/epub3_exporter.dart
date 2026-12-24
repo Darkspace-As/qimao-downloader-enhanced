@@ -18,6 +18,33 @@ class _ChapterEntry extends ArchiveFile {
   Uint8List get content => utf8.encode(render());
 }
 
+/// Only for app-generated indexes. Keep the insertion points at the time
+/// of serialization, so adding reviews never reparses a book-sized tree.
+/// The original entry is immutable and can still be used for rollback.
+class EpubIndexEntry extends ArchiveFile {
+  EpubIndexEntry._(String name, this._start, this._front, this._chapters, this._end)
+      : super(name, 0, const []);
+
+  final String _start, _front, _chapters, _end;
+
+  @override
+  Uint8List get content => utf8.encode('$_start$_front$_chapters$_end');
+
+  ArchiveFile withReviews(Iterable<XmlElement> assets, XmlElement? reference,
+      {required bool beforeChapters}) {
+    final result = StringBuffer(_start);
+    for (final asset in assets) {
+      result.write(asset.toXmlString());
+    }
+    result.write(_front);
+    if (reference != null && beforeChapters) result.write(reference);
+    result.write(_chapters);
+    if (reference != null && !beforeChapters) result.write(reference);
+    result.write(_end);
+    return ArchiveFile.string(name, result.toString());
+  }
+}
+
 // A typed copy must not silently wrap invalid integers into a valid header.
 Uint8List? _imageCopy(List<int>? bytes) {
   if (bytes == null || (bytes is! Uint8List && bytes.any((b) => b < 0 || b > 255))) return null;
@@ -141,7 +168,7 @@ a { text-decoration: none; }
     String? css,
     EpubConfiguration? configuration,
   }) {
-    return encodeEpubZip(buildArchive(book, modified: modified, css: css, configuration: configuration, deferChapters: true));
+    return memoryEpub(entries(book, modified: modified, css: css, configuration: configuration)).bytes;
   }
 
   /// Assemble the publication before ZIP compression. The review exporter
@@ -152,6 +179,32 @@ a { text-decoration: none; }
     String? css,
     EpubConfiguration? configuration,
   }) {
+    final result = Archive();
+    for (final entry in entries(book, modified: modified, css: css,
+        configuration: configuration, deferChapters: deferChapters)) {
+      result.addFile(entry);
+    }
+    return result;
+  }
+
+  /// Ordinary downloads can feed the writer directly. Only the front matter
+  /// and serialized indexes survive the chapter loop.
+  Iterable<ArchiveFile> entries(EpubBook book, {
+    bool deferChapters = true,
+    DateTime? modified,
+    String? css,
+    EpubConfiguration? configuration,
+  }) sync* {
+    final time = (modified ?? DateTime.now()).toUtc();
+    final seconds = time.millisecondsSinceEpoch ~/ 1000;
+    for (final entry in _entries(book, time, css, configuration, deferChapters)) {
+      entry.lastModTime = seconds;
+      yield entry;
+    }
+  }
+
+  Iterable<ArchiveFile> _entries(EpubBook book, DateTime time, String? css,
+      EpubConfiguration? configuration, bool deferChapters) sync* {
     final config = configuration ?? const EpubConfiguration();
     config.validate();
     _required(book.identifier, 'identifier');
@@ -188,7 +241,6 @@ a { text-decoration: none; }
       }
     }
 
-    final time = (modified ?? DateTime.now()).toUtc();
     final timestamp = '${time.toIso8601String().split('.').first}Z';
     final cover = book.coverBytes;
     final extension = _coverExtension(cover);
@@ -285,6 +337,10 @@ a { text-decoration: none; }
     if (config.showCopyright && book.copyright != null && book.copyright!.trim().isNotEmpty) {
       addFrontMatter('copyright', '版权', book.copyright!);
     }
+    yield* archive.files;
+    final spineFront = spine.toString(), linksFront = links.toString();
+    spine.clear();
+    links.clear();
     String? previousVolume;
     var volumeOpen = false;
     for (var i = 0; i < book.chapters.length; i++) {
@@ -317,7 +373,7 @@ a { text-decoration: none; }
           final ext = _coverExtension(image.bytes)!;
           final imageId = 'illustration-${i + 1}-${j + 1}';
           final path = 'images/$imageId.$ext';
-          archive.addFile(ArchiveFile.bytes('EPUB/$path', image.bytes));
+          yield ArchiveFile.bytes('EPUB/$path', image.bytes);
           manifest.write(_item(imageId, path,
               ext == 'png' ? 'image/png' : 'image/jpeg'));
           images.add(_element('figure', {'class': 'illustration'}, [
@@ -365,17 +421,18 @@ a { text-decoration: none; }
         return (page..write('</section></body></html>')).toString();
       }
       if (deferChapters) {
-        archive.addFile(_ChapterEntry('EPUB/$href', renderChapter));
+        yield _ChapterEntry('EPUB/$href', renderChapter);
       } else {
-        addText('EPUB/$href', renderChapter());
+        yield ArchiveFile.string('EPUB/$href', renderChapter());
       }
     }
     if (volumeOpen) links.write('</ol></li>');
+    ArchiveFile indexFile(EpubIndexEntry index) =>
+        deferChapters ? index : ArchiveFile.bytes(index.name, index.content);
     final nav = _startPage(book, '目录', 'styles/book.css')
-      ..write('<nav epub:type="toc" id="toc"><h1>目录</h1><ol>')
-      ..write(links)
-      ..write('</ol></nav></body></html>');
-    addText('EPUB/nav.xhtml', nav.toString());
+      ..write('<nav epub:type="toc" id="toc"><h1>目录</h1><ol>');
+    yield indexFile(EpubIndexEntry._('EPUB/nav.xhtml', nav.toString(), linksFront,
+        links.toString(), '</ol></nav></body></html>'));
     final metadata =
       _element('metadata', {'xmlns:dc': 'http://purl.org/dc/elements/1.1/'}, [
         _element('dc:identifier', {'id': 'book-id'}, [XmlText(book.identifier)]),
@@ -388,15 +445,10 @@ a { text-decoration: none; }
           _element('dc:rights', {}, [XmlText(book.copyright!)]),
         _element('meta', {'property': 'dcterms:modified'}, [XmlText(timestamp)]),
       ]);
-    addText('EPUB/package.opf', '$_declaration<package xmlns="http://www.idpf.org/2007/opf" '
-        'version="3.0" unique-identifier="book-id">$metadata'
-        '<manifest>$manifest</manifest><spine>$spine</spine></package>');
-    // Use the supplied publication time for every ZIP entry as well as OPF.
-    // archive 4.7 uses seconds since the Unix epoch.
-    for (final file in archive.files) {
-      file.lastModTime = time.millisecondsSinceEpoch ~/ 1000;
-    }
-    return archive;
+    yield indexFile(EpubIndexEntry._('EPUB/package.opf',
+        '$_declaration<package xmlns="http://www.idpf.org/2007/opf" '
+        'version="3.0" unique-identifier="book-id">$metadata<manifest>$manifest',
+        '</manifest><spine>$spineFront', spine.toString(), '</spine></package>'));
   }
 
 

@@ -8,6 +8,7 @@ import '../epub3_exporter.dart';
 import '../epub_zip.dart';
 import '../reviews/review.dart';
 import 'book_review_images.dart';
+import 'review_epub_audit.dart';
 
 /// Physical images recovered from a verified app EPUB. Keys survive object
 /// reconstruction and changes in chapter numbering, but never a changed row.
@@ -163,6 +164,7 @@ class EpubMediaReader {
     int? width,
     int? height,
     EpubIllustration? prior,
+    ReviewDocumentChecks? checks,
   }) {
     final file = files['EPUB/$href'];
     final png = href.endsWith('.png');
@@ -183,12 +185,13 @@ class EpubMediaReader {
           }
           if (prior != null) {
             final digest = prior.storage?.digest ?? sha256.convert(prior.bytes).toString();
-            if (prior.byteLength != bytes.length || digest != sha256.convert(bytes).toString()) {
+            if (prior.byteLength != bytes.length ||
+                digest != (checks?.digest(file) ?? sha256.convert(bytes).toString())) {
               throw StateError('成品图片与预期内容不一致');
             }
             return prior;
           }
-          final ref = data.retainPhoto(file, bytes);
+          final ref = data.retainPhoto(file, bytes, digest: checks?.digest(file));
           if (ref != null) return EpubIllustration.stored(ref, alt: alt, width: width, height: height);
           return EpubIllustration(
             bytes: bytes,
@@ -200,7 +203,7 @@ class EpubMediaReader {
         .withMetadata(alt, width, height);
   }
 
-  void article(XmlElement article, Review row, Map<String, String> manifest) {
+  void article(XmlElement article, Review row, Map<String, String> manifest, ReviewDocumentChecks checks) {
     final images = <EpubIllustration>[];
     late final owner = PreservedEpubMedia.owner(row);
     late final existing = reuse.reviews[owner] ?? expectedPhotos[owner];
@@ -230,6 +233,7 @@ class EpubMediaReader {
           manifest,
           alt: element.getAttribute('alt') ?? '',
           prior: existing?.elementAtOrNull(images.length),
+          checks: checks,
         ),
       );
     }

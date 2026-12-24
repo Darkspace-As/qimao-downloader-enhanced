@@ -46,7 +46,11 @@ abstract class EpubData {
   Uint8List get bytes;
   InputStream open();
 
-  EpubImageRef? retainPhoto(ArchiveFile file, Uint8List bytes) => null;
+  EpubImageRef? retainPhoto(
+    ArchiveFile file,
+    Uint8List bytes, {
+    String? digest,
+  }) => null;
 
   T inspect<T>(T Function(Archive archive) visit) {
     final input = open();
@@ -96,7 +100,10 @@ void writeEpubZip(
     write(bytes);
   }
 
-  final central = BytesBuilder(copy: false);
+  // Compact central records as we go. The file-backed sink consumes both
+  // temporary photo and DEFLATE buffers synchronously.
+  final central = BytesBuilder();
+  final scratch = photoBuffer == null ? null : OutputMemoryStream(size: 8192);
   final names = <String>{};
   for (final file in files) {
     if ((names.isEmpty && file.name != 'mimetype') || names.length >= 65534) {
@@ -123,7 +130,9 @@ void writeEpubZip(
         file.name.endsWith('.png') ||
         file.name.endsWith('.jpg') ||
         file.name.endsWith('.jpeg');
-    final payload = stored ? bytes : deflateEpubEntry(bytes);
+    final (payload, crc) = stored
+        ? (bytes, getCrc32(bytes))
+        : deflateEpubPayload(bytes, scratch);
     final offset = length;
     if (name.length > 65535 ||
         bytes.length >= 0xffffffff ||
@@ -138,7 +147,6 @@ void writeEpubZip(
     final year = time.year.clamp(1980, 2107).toInt();
     final dosDate = ((year - 1980) << 9) | (time.month << 5) | time.day;
     final dosTime = (time.hour << 11) | (time.minute << 5) | (time.second ~/ 2);
-    final crc = getCrc32(bytes);
     void common(ByteData h, int i) {
       h.setUint16(i, 20, Endian.little);
       h.setUint16(i + 2, 0x800, Endian.little);
@@ -152,10 +160,11 @@ void writeEpubZip(
       // extra length = 0, including mimetype's local and central headers.
     }
 
-    final lh = ByteData(30)..setUint32(0, 0x04034b50, Endian.little);
+    final lh = ByteData(30 + name.length)
+      ..setUint32(0, 0x04034b50, Endian.little);
     common(lh, 4);
+    lh.buffer.asUint8List(30).setAll(0, name);
     append(lh.buffer.asUint8List());
-    append(name);
     append(payload is Uint8List ? payload : Uint8List.fromList(payload));
     final ch = ByteData(46)
       ..setUint32(0, 0x02014b50, Endian.little)

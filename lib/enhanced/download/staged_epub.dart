@@ -18,8 +18,13 @@ class FileEpub extends EpubData {
   FileEpub(this._file, this.length, {this.deferPhotos = false});
   final bool deferPhotos;
   @override
-  EpubImageRef? retainPhoto(ArchiveFile file, Uint8List bytes) =>
-      deferPhotos ? FilePhoto.fromZip(_file.path, length, file, bytes) : null;
+  EpubImageRef? retainPhoto(
+    ArchiveFile file,
+    Uint8List bytes, {
+    String? digest,
+  }) => deferPhotos
+      ? FilePhoto.fromZip(_file.path, length, file, bytes, digest: digest)
+      : null;
   File _file;
   @override
   final int length;

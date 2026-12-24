@@ -6,6 +6,7 @@ import 'package:xml/xml.dart';
 import '../download/book_review_images.dart';
 import '../download/review_epub_audit.dart';
 import '../download/review_photo_binding.dart';
+import '../download/epub_package_index.dart';
 import '../download/review_marker_audit.dart';
 import 'bounded_epub_zip.dart';
 import 'review.dart';
@@ -192,14 +193,16 @@ class IncrementalReviewAudit {
       zip.require('EPUB/package.opf'),
       limit: 4 * 1024 * 1024,
     );
-    final types = <String, String>{};
-    for (final item in XmlDocument.parse(
-      utf8.decode(opf),
-    ).findAllElements('item')) {
-      final path = 'EPUB/${item.getAttribute('href')}';
-      if (types.containsKey(path)) throw StateError('清单资源重复');
-      types[path] = item.getAttribute('media-type') ?? '';
-    }
+    final index = EpubPackageIndex.parse(utf8.decode(opf));
+    if (index.identifier != bookId) throw StateError('成品书籍身份不匹配');
+    index.verifyContents(
+      chapterIds.length,
+      zip.entries.any((e) => e.name == 'EPUB/reviews.xhtml'),
+    );
+    final nav = await zip.bytes(zip.require('EPUB/nav.xhtml'), limit: limit);
+    index.verifyNavigation(utf8.decode(nav));
+    String? media(String path) =>
+        path.startsWith('EPUB/') ? index.media[path.substring(5)] : null;
     for (final e in zip.entries) {
       check();
       final name = e.name;
@@ -212,7 +215,7 @@ class IncrementalReviewAudit {
           ReviewMarkerAudit.isMarker(name.substring(5))) {
         _markers.asset(
           name.substring(5),
-          types[name],
+          media(name),
           await zip.bytes(e, limit: 256 * 1024),
         );
       } else if (photo != null) {
@@ -221,23 +224,26 @@ class IncrementalReviewAudit {
         final hash = sha256.convert(bytes).toString();
         if (!BookReviewImages.supportedBytes(bytes) ||
             png != (bytes.first == 137) ||
-            types[name] != (png ? 'image/png' : 'image/jpeg') ||
+            media(name) != (png ? 'image/png' : 'image/jpeg') ||
             photo[3] != null && hash != photo[3]) {
           throw StateError('成品配图清单、类型或摘要不一致');
         }
         _actualHashes[name] = hash;
       } else if (chapterIds.containsKey(name) ||
           name == 'EPUB/reviews.xhtml' ||
+          name == 'EPUB/nav.xhtml' ||
           expectedXml.containsKey(name)) {
         final bytes = name == 'EPUB/package.opf'
             ? opf
+            : name == 'EPUB/nav.xhtml'
+            ? nav
             : await zip.bytes(e, limit: limit);
         if (expectedXml.containsKey(name) &&
             sha256.convert(bytes).toString() != expectedXml[name]) {
           throw StateError('成品文档摘要不匹配');
         }
         if (chapterIds.containsKey(name) || name == 'EPUB/reviews.xhtml') {
-          if (types[name] != 'application/xhtml+xml') {
+          if (media(name) != 'application/xhtml+xml') {
             throw StateError('成品章节清单不匹配');
           }
           _inspect(

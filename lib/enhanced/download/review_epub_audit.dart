@@ -2,10 +2,72 @@ import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:xml/xml.dart';
+import 'package:xml/xml_events.dart';
+import 'epub_package_index.dart';
 import '../reviews/review.dart';
 import 'book_review_images.dart';
 import 'review_marker_audit.dart';
 import 'review_photo_binding.dart';
+
+/// This cache lives for one document only. Nothing is reused across files
+/// or rounds. Both consumers check the same decoded record and actual bytes.
+class ReviewDocumentChecks {
+  final _rows = Map<XmlElement, Review?>.identity();
+  final _digests = Map<ArchiveFile, String>.identity();
+
+  Review? record(XmlElement article) =>
+      _rows.putIfAbsent(article, () => ReviewEpubAudit._record(article));
+
+  String digest(ArchiveFile file) =>
+      _digests.putIfAbsent(file, () => sha256.convert(file.content).toString());
+}
+
+// Bounded managed inflation avoids one native decompressor per short chapter.
+// Check every output path before a write, then both ZIP CRCs before parsing.
+class _ChapterBuffer extends OutputMemoryStream {
+  _ChapterBuffer() : super(size: 8192);
+  int limit = 0;
+  void _accept(int n) {
+    if (n < 0 || length + n > limit) throw StateError('章节解压长度超限');
+  }
+  @override
+  void writeByte(int value) {
+    _accept(1);
+    super.writeByte(value);
+  }
+  @override
+  void writeBytes(List<int> bytes, {int? length}) {
+    _accept(length ?? bytes.length);
+    super.writeBytes(bytes, length: length);
+  }
+  @override
+  void writeStream(InputStream stream) {
+    _accept(stream.length);
+    super.writeStream(stream);
+  }
+  @override
+  void writeBackReference(int distance, int count) {
+    _accept(count);
+    super.writeBackReference(distance, count);
+  }
+  String decode(ArchiveFile file) {
+    final raw = file.rawContent;
+    if (file.size > 65536 || raw is! ZipFile || raw.compressionMethod != CompressionType.deflate ||
+        raw.flags & 1 != 0 || raw.compressedSize > 65536 || raw.header == null) {
+      return utf8.decode(file.content);
+    }
+    clear();
+    limit = file.size;
+    final src = raw.getStream(decompress: false).toUint8List();
+    if (src.length != raw.compressedSize) throw StateError('章节压缩数据不完整');
+    final bytes = Inflate(src, output: this, throwOnError: true).getBytes();
+    final crc = getCrc32(bytes);
+    if (length != limit || crc != raw.crc32 || crc != raw.header!.crc32) {
+      throw StateError('章节解压校验失败');
+    }
+    return utf8.decode(bytes);
+  }
+}
 
 class ReviewEpubAudit {
   const ReviewEpubAudit(this.bookRows, this.paragraphRows, this.warnings, {
@@ -77,6 +139,8 @@ class ReviewEpubAudit {
   static ReviewEpubAudit inspectArchive(Archive archive, {
     void Function(ArchiveFile, XmlDocument, Map<String,String>)? onDocument,
     void Function(XmlDocument)? onPackage,
+    void Function(EpubPackageIndex)? onIndex,
+    void Function(ArchiveFile, XmlDocument, Map<String,String>, ReviewDocumentChecks)? onRecovery,
     bool releaseContents = false,
   }) {
     final warnings = <String>{};
@@ -85,21 +149,31 @@ class ReviewEpubAudit {
     final resources = {for (final file in archive.files) file.name: file};
     // Ordinary and incremental exports share the same local manifest rules.
     // Incremental image names also encode their content digest.
-    final manifest = <String, String>{};
+    var manifest = <String, String>{};
     final opf = resources['EPUB/package.opf'];
-    if (opf != null && opf.size <= 4 * 1024 * 1024) {
-      final doc = XmlDocument.parse(utf8.decode(opf.content));
+    final chapterPath = RegExp(r'^EPUB/text/chapter-\d+\.xhtml$');
+    if (opf != null) {
+      if (opf.size > 4 * 1024 * 1024) throw StateError('清单超出核验容量');
+      final xml = utf8.decode(opf.content);
       if (releaseContents) opf.clear();
-      onPackage?.call(doc);
-      for (final item in doc.descendants.whereType<XmlElement>().where((e) => e.name.local == 'item')) {
-        final href = item.getAttribute('href'), media = item.getAttribute('media-type');
-        if (href != null && media != null) {
-          if (manifest.containsKey(href)) warnings.add('清单存在重复资源');
-          manifest[href] = media;
+      onPackage?.call(XmlDocument.parse(xml));
+      final index = EpubPackageIndex.parse(xml);
+      index.verifyContents(resources.keys.where(chapterPath.hasMatch).length,
+          resources.containsKey('EPUB/reviews.xhtml'));
+      final nav = resources['EPUB/nav.xhtml'];
+      if (nav == null || nav.size > 16 * 1024 * 1024) throw StateError('目录缺失或超限');
+      index.verifyNavigation(utf8.decode(nav.content));
+      if (releaseContents) nav.clear();
+      for (var i = 1; i <= index.chapterCount; i++) {
+        if (!resources.containsKey('EPUB/text/chapter-$i.xhtml')) {
+          throw StateError('清单所列章节缺失');
         }
       }
+      manifest = index.media;
+      onIndex?.call(index);
     }
     final markers = ReviewMarkerAudit();
+    ReviewDocumentChecks? checks;
     final checkedImages = <String, String>{};
     bool validImage(String src, String? expected) {
       final actual = checkedImages.putIfAbsent(src, () {
@@ -113,11 +187,14 @@ class ReviewEpubAudit {
           return '';
         }
         final bytes = asset.content;
-        if (releaseContents) asset.clear();
-        if (!BookReviewImages.supportedBytes(bytes)) return '';
-        if ((ext == 'png') != (bytes.first == 137)) return '';
-        final digest = sha256.convert(bytes).toString();
-        return incremental == null || digest == incremental.group(1) ? digest : '';
+        try {
+          if (!BookReviewImages.supportedBytes(bytes)) return '';
+          if ((ext == 'png') != (bytes.first == 137)) return '';
+          final digest = checks?.digest(asset) ?? sha256.convert(bytes).toString();
+          return incremental == null || digest == incremental.group(1) ? digest : '';
+        } finally {
+          if (releaseContents) asset.clear();
+        }
       });
       return actual.isNotEmpty && (expected == null || actual == expected);
     }
@@ -147,11 +224,21 @@ class ReviewEpubAudit {
       return count;
     }
 
+    final buffer = _ChapterBuffer();
     for (final file in archive.files) {
-      if (file.name != 'EPUB/reviews.xhtml' && !RegExp(r'^EPUB/text/chapter-\d+\.xhtml$').hasMatch(file.name)) continue;
-      final doc = XmlDocument.parse(utf8.decode(file.content));
-      onDocument?.call(file, doc, manifest);
+      if (file.name != 'EPUB/reviews.xhtml' && !chapterPath.hasMatch(file.name)) continue;
+      final xml = buffer.decode(file);
       if (releaseContents) file.clear();
+      if (onDocument == null && onRecovery == null && file.name != 'EPUB/reviews.xhtml' &&
+          _plainChapter(xml)) {
+        continue;
+      }
+      final doc = XmlDocument.parse(xml);
+      onDocument?.call(file, doc, manifest);
+      if (onRecovery != null) {
+        checks = ReviewDocumentChecks();
+        onRecovery(file, doc, manifest, checks);
+      }
       final elements = doc.descendants.whereType<XmlElement>().toList();
       if (file.name == 'EPUB/reviews.xhtml') {
         for (final article in elements.where((e) => review(e) &&
@@ -159,7 +246,7 @@ class ReviewEpubAudit {
           books++;
           bookImages += images(article, note: false);
           if (article.getAttribute('data-maofan-review') == null) continue;
-          final row = _record(article);
+          final row = checks == null ? _record(article) : checks.record(article);
           if (row == null || row.type != ReviewType.book || !matches(article, row)) {
             warnings.add('书评内容与恢复记录不一致');
           } else if (row.isRatingOnly) {
@@ -221,7 +308,7 @@ class ReviewEpubAudit {
         if (articles.isEmpty) warnings.add('段评脚注缺少评论');
         for (final article in articles) {
           if (article.getAttribute('data-maofan-review') != null) {
-            final row = _record(article);
+            final row = checks == null ? _record(article) : checks.record(article);
             if (row == null || row.type != ReviewType.paragraph || row.anchor == null || !matches(article, row)) {
               warnings.add('段评内容与恢复记录不一致');
               continue;
@@ -260,5 +347,21 @@ class ReviewEpubAudit {
     return ReviewEpubAudit(books, paragraphs, List.unmodifiable(warnings),
       paragraphChapterCount: paragraphChapters, bookTextRows: bookTexts, bookRatingRows: bookRatings,
       bookImageRows: bookImages, paragraphImageRows: noteImages);
+  }
+
+  // Parse the complete document with the same XML validation as XmlDocument.
+  // Switch to the full link and anchor checks for any ID or review markup.
+  static bool _plainChapter(String xml) {
+    for (final event in parseEvents(xml, validateNesting: true, validateDocument: true)) {
+      if (event is! XmlStartElementEvent) continue;
+      if (event.localName == 'article' || event.localName == 'aside') return false;
+      for (final attr in event.attributes) {
+        if (attr.name == 'id' || attr.name == 'data-maofan-review' ||
+            attr.name == 'class' && attr.value.contains('review')) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 }

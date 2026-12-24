@@ -47,6 +47,10 @@ class ReviewEpubExporter {
       throw ArgumentError('Invalid marker style');
     }
     final exportTime = (modified ?? DateTime.now()).toUtc();
+    if (mode == ReviewEpubMode.disabled && engine.runtimeType == Epub3Exporter) {
+      return ReviewEpubResult.output(writer(engine.entries(book,
+          modified: exportTime, css: css, configuration: configuration)), const []);
+    }
     // Preserve injected engines' export contract. The built-in engine can
     // defer compression until notes and assets have been incorporated.
     final publication = engine.runtimeType == Epub3Exporter
@@ -84,12 +88,21 @@ class ReviewEpubExporter {
         });
       }
       final assets = <String, ArchiveFile>{};
+      final additions = <XmlElement>[];
+      XmlElement? appendixRef, appendixLink;
+      void register(XmlElement item) {
+        if (publication == null) {
+          _first(read('EPUB/package.opf'), 'manifest').children.add(item);
+        } else {
+          additions.add(item);
+        }
+      }
       var imageBytes = 0;
       void addAsset(String name, String media, List<int> bytes, {EpubImageRef? ref}) {
         if (assets.containsKey(name)) return;
         assets[name] = ref == null ? ArchiveFile.bytes('EPUB/images/$name', bytes) :
             StoredPhotoEntry('EPUB/images/$name', ref);
-        _first(read('EPUB/package.opf'), 'manifest').children.add(_el('item', {
+        register(_el('item', {
           'id': 'review-asset-${assets.length}', 'href': 'images/$name', 'media-type': media,
         }));
       }
@@ -347,28 +360,34 @@ class ReviewEpubExporter {
               _el('body', {}, [_el('h1', {}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]), ...bookNotes]),
             ]),
           ]);
-          final opf = read('EPUB/package.opf');
-          _first(opf, 'manifest').children.add(_el('item', {
+          register(_el('item', {
             'id': 'review-appendix', 'href': 'reviews.xhtml',
             'media-type': 'application/xhtml+xml',
           }));
-          final spine = _first(opf, 'spine');
-          final nav = read('EPUB/nav.xhtml');
-          final list = _first(nav, 'ol');
           final item = _el('itemref', {'idref': 'review-appendix'});
           final link = _el('li', {}, [
             _el('a', {'href': 'reviews.xhtml'}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]),
           ]);
-          if (downloadMarker == null) {
-            spine.children.add(item);
-            list.children.add(link);
+          if (publication != null) {
+            appendixRef = item;
+            appendixLink = link;
           } else {
-            final chapterRef = spine.childElements.firstWhere((e) =>
-                e.getAttribute('idref')?.startsWith('chapter-') == true, orElse: () => spine.childElements.first);
-            spine.children.insert(spine.children.indexOf(chapterRef), item);
-            final firstChapter = list.childElements.firstWhere((e) =>
-                e.descendants.whereType<XmlElement>().any((a) => a.getAttribute('href')?.startsWith('text/chapter-') == true), orElse: () => list.childElements.first);
-            list.children.insert(list.children.indexOf(firstChapter), link);
+            // Custom engines retain their own XML structure.
+            final spine = _first(read('EPUB/package.opf'), 'spine');
+            final list = _first(read('EPUB/nav.xhtml'), 'ol');
+            if (downloadMarker == null) {
+              spine.children.add(item);
+              list.children.add(link);
+            } else {
+              final chapterRef = spine.childElements.firstWhere((e) =>
+                  e.getAttribute('idref')?.startsWith('chapter-') == true, orElse: () => spine.childElements.first);
+              spine.children.insert(spine.children.indexOf(chapterRef), item);
+              final firstChapter = list.childElements.firstWhere((e) =>
+                  e.descendants.whereType<XmlElement>().any((a) => a.getAttribute('href')?.startsWith('text/chapter-') == true), orElse: () => list.childElements.first);
+              list.children.insert(list.children.indexOf(firstChapter), link);
+            }
+          }
+          if (downloadMarker != null) {
             if (source.findFile('EPUB/info.xhtml') != null) {
               final info = read('EPUB/info.xhtml');
               _first(info, 'body').children.add(_el('p', {'class': 'no-indent'}, [
@@ -382,6 +401,12 @@ class ReviewEpubExporter {
         }
         for (final file in source.files) {
           if (file.name == 'mimetype' || chapterPath.hasMatch(file.name)) continue;
+          if (file is EpubIndexEntry) {
+            final opf = file.name == 'EPUB/package.opf';
+            yield file.withReviews(opf ? additions : const <XmlElement>[],
+                opf ? appendixRef : appendixLink, beforeChapters: downloadMarker != null);
+            continue;
+          }
           final doc = replacements.remove(file.name);
           yield doc == null ? file : ArchiveFile.string(file.name, doc.toXmlString());
         }

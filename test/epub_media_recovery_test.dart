@@ -1066,6 +1066,15 @@ void main() {
       final source = initial('fanqie').bytes;
       for (final (file, from, to) in [
         (
+          'EPUB/nav.xhtml',
+          'href="text/chapter-1.xhtml"',
+          'href="text/chapter-2.xhtml"',
+        ),
+        ('EPUB/nav.xhtml', 'href="reviews.xhtml"', 'href="info.xhtml"'),
+        ('EPUB/package.opf', 'idref="chapter-1"', 'idref="chapter-2"'),
+        ('EPUB/package.opf', 'idref="review-appendix"', 'idref="book-info"'),
+        ('EPUB/package.opf', 'id="chapter-2"', 'id="chapter-1"'),
+        (
           'EPUB/reviews.xhtml',
           'images/review-1-1.png',
           'images/review-1-2.png',

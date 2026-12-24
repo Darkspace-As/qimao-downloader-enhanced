@@ -29,8 +29,9 @@ class FilePhoto implements EpubImageRef {
     String path,
     int size,
     ArchiveFile file,
-    Uint8List bytes,
-  ) {
+    Uint8List bytes, {
+    String? digest,
+  }) {
     final raw = file.rawContent;
     if (bytes.length < threshold ||
         raw is! ZipFile ||
@@ -56,7 +57,7 @@ class FilePhoto implements EpubImageRef {
       offset,
       bytes.length,
       bytes.first == 137,
-      sha256.convert(bytes).toString(),
+      digest ?? sha256.convert(bytes).toString(),
     );
   }
 
