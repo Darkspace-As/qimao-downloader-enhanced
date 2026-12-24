@@ -722,6 +722,13 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         if (!pendingCommit && !pendingContinuous && metrics is Map &&
             (metrics['writtenBook'] is int || metrics['writtenParagraph'] is int))
           Text('实际写入：书评 ${metrics['writtenBook'] ?? '—'} · 段评 ${metrics['writtenParagraph'] ?? '—'}'),
+        if(fanqie && !canSupplementFanqie && exists && kind!=ReaderAction.bookReviews && !_selecting)
+          TextButton.icon(icon:const Icon(Icons.info_outline),label:const Text('为何无法自动补评？'),
+            onPressed:()=>showAdaptiveDialog<void>(context:context,builder:(ctx)=>AlertDialog.adaptive(
+              title:const Text('补评条件'),content:Text(record['fanqieCatalog']==null?
+                '旧历史没有章节编号，无法逐章核对评论归属。已保留原书、图片和脚注。':
+                '本版本暂未接入获准的番茄评论服务。原文件可继续使用。'),
+              actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('关闭'))]))),
         if (canSupplementFanqie && exists && !_selecting)
           TextButton.icon(onPressed:manageable ? () => _supplementFanqie(record) : null,
             icon:const Icon(Icons.add_photo_alternate_outlined),label:const Text('自动补评并另存')),

@@ -109,21 +109,23 @@ void main() {
     });
   }
 
-  testWidgets('local Fanqie supplement stays separate from online Qimao at large text', (tester) async {
+  testWidgets('legacy Fanqie history explains missing IDs without manual imports or Qimao requests at large text', (tester) async {
     await pumpCenter(tester,const Size(320,650),() async => [{
       'recordId':'task-fanqie','source':'fanqie','format':'epub','title':'原创测试',
       'reviewFinalized':true,'status':'部分完成','existingPath':'/book.epub',
       'metrics':{'preservedReviewImages':2,'preservedChapterImages':1}
     }]);
-    await tester.scrollUntilVisible(find.text('从授权资料补评'),150,
+    await tester.scrollUntilVisible(find.text('为何无法自动补评？'),150,
       scrollable:find.byType(Scrollable).first);
     expect(find.text('继续采集评论'),findsNothing);
-    await tester.ensureVisible(find.text('从授权资料补评'));
+    expect(find.text('从授权资料补评'),findsNothing);
+    expect(find.text('自动补评并另存'),findsNothing);
+    await tester.ensureVisible(find.text('为何无法自动补评？'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('从授权资料补评'));
+    await tester.tap(find.text('为何无法自动补评？'));
     await tester.pumpAndSettle();
     expect(find.textContaining('旧历史没有章节编号'),findsOneWidget);
-    await tester.tap(find.text('取消'));
+    await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('收录与文件详情'));
     await tester.pumpAndSettle();
