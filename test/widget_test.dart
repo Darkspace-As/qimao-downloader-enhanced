@@ -64,6 +64,23 @@ void main() {
     expect(find.text('请输入小说ID、链接或关键词'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('compact landscape switches to rail and preserves the search draft on rotation', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(740,360);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(overrides:[
+      downloadHistoryLoaderProvider.overrideWithValue(() async => []),
+    ],child:const MyApp()));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('qimao-search-box')), '旋转后仍保留');
+    tester.view.physicalSize = const Size(360,740);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('旋转后仍保留'), findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
+
   for (final width in [390.0, 1024.0]) {
     testWidgets('Adaptive navigation and palette preserve draft at width $width', (tester) async {
       tester.view.devicePixelRatio = 1;

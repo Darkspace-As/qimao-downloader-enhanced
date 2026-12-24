@@ -9,6 +9,17 @@ class IosBookTransfer {
   static const _channel = MethodChannel('lingmao/book_transfer');
   static bool get supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
   static void Function(int, int)? _progress;
+  /// File URLs stay native. A cancellation is final, only an unavailable
+  /// bridge should fall back to the existing bounded byte-based save dialog.
+  static Future<bool?> exportCopy(String path) async {
+    if (!supported) return null;
+    try {
+      return await _channel.invokeMethod<bool>('exportCopy', {'path': path});
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   static Future<void> begin() async {
     if (!supported) return;
     _channel.setMethodCallHandler((call) async {

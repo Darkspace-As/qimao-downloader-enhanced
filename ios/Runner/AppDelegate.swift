@@ -1,6 +1,59 @@
 import Flutter
 import UIKit
 
+// Export a copy from the app's Documents container. The system owns the
+// destination picker and can copy large books without passing bytes to Dart.
+private final class MaoFanBookExport: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+  private var pending: FlutterResult?
+  private weak var active: UIDocumentPickerViewController?
+
+  func present(path: String, from presenter: UIViewController, reply: @escaping FlutterResult) {
+    guard pending == nil, presenter.presentedViewController == nil, presenter.view.window != nil else {
+      reply(FlutterError(code: "busy", message: "请先关闭其他窗口", details: nil))
+      return
+    }
+    let url = URL(fileURLWithPath: path).standardizedFileURL
+    guard let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+          url.resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path + "/"),
+          ["epub", "txt"].contains(url.pathExtension.lowercased()),
+          let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+          values.isRegularFile == true, values.isSymbolicLink != true else {
+      reply(FlutterError(code: "invalid_export", message: "未找到可导出的本地书籍", details: nil))
+      return
+    }
+    let picker: UIDocumentPickerViewController
+    if #available(iOS 14.0, *) {
+      picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+    } else {
+      picker = UIDocumentPickerViewController(url: url, in: .exportToService)
+    }
+    pending = reply
+    active = picker
+    picker.delegate = self
+    picker.modalPresentationStyle = .formSheet
+    picker.presentationController?.delegate = self
+    presenter.present(picker, animated: true)
+  }
+
+  private func finish(_ controller: UIViewController, saved: Bool) {
+    guard controller === active else { return }
+    let reply = pending
+    pending = nil
+    active = nil
+    reply?(saved)
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    finish(controller, saved: !urls.isEmpty)
+  }
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    finish(controller, saved: false)
+  }
+  func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    finish(presentationController.presentedViewController, saved: false)
+  }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate, URLSessionDownloadDelegate {
   private struct Transfer {
@@ -13,6 +66,7 @@ import UIKit
   private var transferErrors: [Int: String] = [:]
   private var backgroundEvents: (() -> Void)?
   private var channel: FlutterMethodChannel?
+  private let bookExport = MaoFanBookExport()
   private var appearanceChannel: FlutterMethodChannel?
   private var glassCapabilityChannel: FlutterMethodChannel?
   private var assertion: UIBackgroundTaskIdentifier = .invalid
@@ -86,6 +140,13 @@ import UIKit
           return
         }
         switch call.method {
+        case "exportCopy":
+          guard let presenter = self.window?.rootViewController,
+                let args = call.arguments as? [String: Any], let path = args["path"] as? String else {
+            reply(FlutterError(code: "unavailable", message: "无法打开文件选择器", details: nil))
+            return
+          }
+          self.bookExport.present(path: path, from: presenter, reply: reply)
         case "begin":
           self.beginAssertion()
           reply(nil)
@@ -229,9 +290,7 @@ private final class MaoFanGlassNavigation: NSObject, FlutterPlatformView {
 
   init(frame: CGRect, id: Int64, args: Any?, messenger: FlutterBinaryMessenger) {
     root = UIView(frame: frame)
-    let effect = UIGlassEffect(style: .regular)
-    effect.isInteractive = true
-    glass = UIVisualEffectView(effect: effect)
+    glass = UIVisualEffectView(effect: nil)
     channel = FlutterMethodChannel(name: "maofan/glass-navigation/\(id)", binaryMessenger: messenger)
     super.init()
     root.backgroundColor = .clear
@@ -265,6 +324,12 @@ private final class MaoFanGlassNavigation: NSObject, FlutterPlatformView {
       buttons.append(button)
       stack.addArrangedSubview(button)
     }
+    stack.shouldGroupAccessibilityChildren = true
+    NotificationCenter.default.addObserver(self, selector: #selector(refreshMaterial),
+      name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(refreshMaterial),
+      name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+    refreshMaterial()
     apply(args)
     channel.setMethodCallHandler { [weak self] call, reply in
       guard let self = self else { reply(FlutterMethodNotImplemented); return }
@@ -275,7 +340,22 @@ private final class MaoFanGlassNavigation: NSObject, FlutterPlatformView {
     }
   }
 
-  deinit { channel.setMethodCallHandler(nil) }
+  @objc private func refreshMaterial() {
+    if UIAccessibility.isReduceTransparencyEnabled {
+      glass.effect = nil
+      glass.contentView.backgroundColor = .secondarySystemBackground
+    } else {
+      let effect = UIGlassEffect(style: .regular)
+      effect.isInteractive = !UIAccessibility.isReduceMotionEnabled
+      glass.contentView.backgroundColor = .clear
+      glass.effect = effect
+    }
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+    channel.setMethodCallHandler(nil)
+  }
   func view() -> UIView { root }
 
   private func apply(_ raw: Any?) {

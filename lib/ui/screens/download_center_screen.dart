@@ -1,5 +1,6 @@
 import 'package:crypto/crypto.dart';
 import '../../core/book_downloader.dart';
+import '../../core/ios_book_transfer.dart';
 import '../../enhanced/download/epub_review_recovery.dart';
 import '../../enhanced/download/fanqie_novel_bundle.dart';
 import 'dart:io' show File, Platform, FileSystemEntity, FileSystemEntityType;
@@ -104,14 +105,25 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final source = await DownloadHistory.verifiedPath(id);
       if (source == null) throw StateError('原文件不存在或已变化');
       final file = File(source);
-      if (await file.length() > 100 * 1024 * 1024) throw StateError('文件超过 100 MiB，请从文件 App 中复制');
-      final bytes = await file.readAsBytes();
+      if (Platform.isIOS) {
+        final exported = await IosBookTransfer.exportCopy(source);
+        if (exported != null) {
+          if (exported) _notify('已另存副本');
+          return;
+        }
+      }
+      final mobilePicker = Platform.isIOS || Platform.isAndroid;
+      if (mobilePicker && await file.length() > 100 * 1024 * 1024) {
+        _notify('文件超过 100 MiB，请在系统文件管理器中复制');
+        return;
+      }
+      final bytes = mobilePicker ? await file.readAsBytes() : null;
       if (!mounted) return;
       final target = await FilePicker.platform.saveFile(dialogTitle: '另存电子书副本',
         fileName: p.basename(source), type: FileType.custom,
         allowedExtensions: [p.extension(source).substring(1)], bytes: bytes);
       if (target == null) return;
-      if (!Platform.isIOS && !Platform.isAndroid) {
+      if (!mobilePicker) {
         if (p.normalize(p.absolute(target)) == p.normalize(p.absolute(source))) {
           throw StateError('请选择不同的保存路径');
         }
@@ -119,10 +131,14 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           throw StateError('目标文件已存在，请选择新文件名');
         }
         final copy = await File(target).create(exclusive: true);
-        await copy.writeAsBytes(bytes, flush: true);
+        await file.openRead().pipe(copy.openWrite());
+        if (await copy.length() != await file.length() ||
+            await sha256.bind(copy.openRead()).first != await sha256.bind(file.openRead()).first) {
+          throw StateError('副本核验失败');
+        }
       }
       _notify('已另存副本');
-    } catch (e) { _notify('另存失败：$e'); }
+    } catch (_) { _notify('另存未完成，请检查可用空间和目标文件名。原书已保留'); }
     finally { if (mounted) setState(() => _busy = false); }
   }
 
@@ -139,15 +155,16 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     String? error;
     return showDialog<(int, int)>(context: context, builder: (dialogContext) =>
       StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
+        scrollable: true,
         title: Text(scan ? '扫描章节气泡' : mergeWhole ? '指定章节补评 · 全书副本' : '按章节范围补评并另存'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(scan ? '共 $total 章。本轮最多100章，仅核验气泡，不请求评论详情、不生成文件。' : mergeWhole ? '共 $total 章。仅采集选中范围（最多100章），输出完整小说新副本，不覆盖原 EPUB。'
             : '共 $total 章。选择连续范围，每个副本最多 100 章；不覆盖原 EPUB。'),
           if (suggested != null) const Text('已根据核验过的历史报告预填未完成范围。'),
-          TextFormField(initialValue: '$first', keyboardType: TextInputType.number,
+          TextFormField(initialValue: '$first', keyboardType: TextInputType.number, textInputAction: TextInputAction.next,
             decoration: const InputDecoration(labelText: '起始章节（序号）'),
             onChanged: (v) => first = int.tryParse(v) ?? 0),
-          TextFormField(initialValue: '$last', keyboardType: TextInputType.number,
+          TextFormField(initialValue: '$last', keyboardType: TextInputType.number, textInputAction: TextInputAction.done,
             decoration: const InputDecoration(labelText: '结束章节（序号）'),
             onChanged: (v) => last = int.tryParse(v) ?? 0),
           if (error != null) Text(error!),
@@ -790,7 +807,19 @@ class _TaskMetrics extends StatelessWidget {
   Widget row(String label, String detail, [double? progress]) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Text(label)), const SizedBox(width: 8), Flexible(child: Text(detail, textAlign: TextAlign.end))]),
+      LayoutBuilder(builder: (context, constraints) {
+        final stack = constraints.maxWidth < 360 || MediaQuery.textScalerOf(context).scale(14) > 19;
+        if (stack) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: Theme.of(context).textTheme.labelLarge),
+            const SizedBox(height: 2), Text(detail),
+          ]);
+        }
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Text(label)), const SizedBox(width: 8),
+          Flexible(child: Text(detail, textAlign: TextAlign.end)),
+        ]);
+      }),
       if (progress != null) ...[const SizedBox(height: 6), LinearProgressIndicator(value: progress.clamp(0.0, 1.0).toDouble())],
     ]));
   double? ratio(String numerator, String denominator) {
@@ -841,7 +870,12 @@ class _TaskMetrics extends StatelessWidget {
       ],
       if(metrics['rc19Exported']!=true) const Text('最终导出前不生成 EPUB；暂停后从原任务恢复。'),
     ],
-    row('实际 EPUB 写入', '书评 ${value('writtenBook')} · 段评 ${value('writtenParagraph')}'),
+    if (metrics['writtenBook'] is int || metrics['writtenParagraph'] is int)
+      row('实际 EPUB 写入', '书评 ${value('writtenBook')} · 段评 ${value('writtenParagraph')}'),
+    if (metrics['writtenBookImages'] is int || metrics['writtenParagraphImages'] is int)
+      row('实写配图', '书评 ${value('writtenBookImages')} · 段评 ${value('writtenParagraphImages')}'),
+    if (metrics['preservedReviewImages'] is int && metrics['preservedChapterImages'] is int)
+      row('原图核验通过', '配图 ${value('preservedReviewImages')} · 正文插图 ${value('preservedChapterImages')}'),
     if (metrics['writtenBookText'] is int && metrics['writtenBookRatings'] is int)
       row('实际写入文字 / 纯评分', '${value('writtenBookText')} / ${value('writtenBookRatings')} 条'),
     if (metrics['writtenBookUnclassified'] is int && (metrics['writtenBookUnclassified'] as int) > 0)

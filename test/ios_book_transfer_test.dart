@@ -8,6 +8,27 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('lingmao/book_transfer');
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  test('Files export sends only the file path and distinguishes cancel, missing and failure', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    });
+    const path='/Documents/书.epub';
+    final outcomes = [true,false];
+    messenger.setMockMethodCallHandler(channel,(call) async {
+      expect(call.method,'exportCopy');
+      expect(call.arguments,{'path':path});
+      if (outcomes.isEmpty) throw PlatformException(code:'busy');
+      return outcomes.removeAt(0);
+    });
+    expect(await IosBookTransfer.exportCopy(path),isTrue);
+    expect(await IosBookTransfer.exportCopy(path),isFalse);
+    await expectLater(IosBookTransfer.exportCopy(path),throwsA(isA<PlatformException>()));
+    messenger.setMockMethodCallHandler(channel,null);
+    expect(await IosBookTransfer.exportCopy(path),isNull);
+  });
+
   test('iOS transfer uses native bridge and verifies local file before completion', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     final dir = await Directory.systemTemp.createTemp('transfer-bridge-test-');

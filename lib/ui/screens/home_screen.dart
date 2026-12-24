@@ -388,7 +388,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 800;
+    final size = MediaQuery.sizeOf(context);
+    final safeWidth = size.width - MediaQuery.paddingOf(context).horizontal;
+    final wide = safeWidth >= 800 || (safeWidth >= 680 && size.height < 480);
     final pages = IndexedStack(index: _page, children: [
       _discover(), const FanqieNovelScreen(), _bookSettings(), _settings(),
     ]);
@@ -421,7 +423,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
       ])),
       bottomNavigationBar: wide ? null : NativeGlassNavigation(
         selectedIndex: _page, onSelected: _select,
-        fallback: Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:ClipRRect(borderRadius:BorderRadius.circular(32),child:BackdropFilter(filter:ImageFilter.blur(sigmaX:18,sigmaY:18),child:NavigationBar(
+        fallback: SafeArea(top:false, bottom:false, child: Padding(padding:const EdgeInsets.fromLTRB(12,0,12,8),child:ClipRRect(borderRadius:BorderRadius.circular(32),child:BackdropFilter(filter:ImageFilter.blur(sigmaX:18,sigmaY:18),child:NavigationBar(
         animationDuration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds:380),
         labelBehavior: MediaQuery.textScalerOf(context).scale(12) > 18
             ? NavigationDestinationLabelBehavior.onlyShowSelected : NavigationDestinationLabelBehavior.alwaysShow,
@@ -432,7 +434,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
             NavigationDestination(icon: Icon(_icons[i]),
               selectedIcon: Icon(_selectedIcons[i]), label: _labels[i]),
         ],
-      ))))),
+      )))))),
     );
   }
 }
