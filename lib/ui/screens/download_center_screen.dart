@@ -373,7 +373,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     if (!mounted || _busy || ref.read(downloadProvider).isDownloading) return;
     setState(() => _busy = true);
     try {
-      final path = await DownloadHistory.existingPath(id);
+      final path = await DownloadHistory.verifiedPath(id);
       if (path == null) throw StateError('已保存文件不存在或已变化');
       if (!mounted || ref.read(downloadProvider).isDownloading) return;
       final cleanup=ref.read(finishReviewExportProvider);

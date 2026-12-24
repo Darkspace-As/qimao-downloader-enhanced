@@ -1,6 +1,7 @@
 // SSLA v1.0 or later; non-commercial.
 import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -129,12 +130,33 @@ class DownloadHistory {
   static Future<String?> existingPath(String id, {Directory? supportDirectory}) async =>
     (await _output(id, supportDirectory))?.path;
 
+  /// Deliberately not used by the history list: hashing every book on each
+  /// refresh would be expensive. Require this check before destructive actions
+  /// and before discarding a resumable workspace.
+  static Future<String?> verifiedPath(String id, {Directory? supportDirectory}) async {
+    final record = await _read(id, supportDirectory);
+    final file = await _output(id, supportDirectory);
+    if (file == null) return null;
+    final metrics = record['metrics'];
+    final digest = metrics is Map ? metrics['outputEpubSha256'] : null;
+    if (digest != null) {
+      if (digest is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(digest)) return null;
+      if ((await sha256.bind(file.openRead()).first).toString() != digest) return null;
+      // Detect changes during the streamed read too.
+      if (await _output(id, supportDirectory) == null) return null;
+    }
+    return file.path;
+  }
+
   static Future<void> deleteOutput(String id, {Directory? supportDirectory}) async {
     final record = await _read(id, supportDirectory);
     final file = await _output(id, supportDirectory);
     if (file == null) throw StateError('文件不存在或已变化');
     // Old records lack a modification fingerprint. Do not delete such files automatically.
     if (record['outputModified'] == null) throw StateError('旧历史缺少文件身份校验，请在文件 App 中手动删除');
+    if (await verifiedPath(id, supportDirectory: supportDirectory) != file.path) {
+      throw StateError('文件内容已变化，拒绝删除');
+    }
     await file.delete();
   }
 

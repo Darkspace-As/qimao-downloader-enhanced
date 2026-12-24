@@ -208,6 +208,11 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
     final result = epub ? bundle.exportEpub(settings, first, last) : null;
     final bytes = result?.bytes ?? TxtExporter().merged(book, bundle.chapters);
     final dir = await bookDownloadDirectory(epub: epub);
+    // Best-effort reclaim on a subsequent export after a terminated process.
+    // Current task staging is not created yet; final books are excluded.
+    try { await purgeFanqieExportStaging(dir); } catch (_) {
+      if (mounted) setState(() => _status = '旧临时文件清理未完成；本次仍可导出。');
+    }
     final ext = epub ? 'epub' : 'txt';
     final path = await unusedBookPath(p.join(dir.path, '番茄-${safeBookFileName(book.title, book.bookId)}.$ext'));
     final record = <String, dynamic>{'source': 'fanqie', 'bookId': book.bookId, 'title': book.title, 'author': book.author,

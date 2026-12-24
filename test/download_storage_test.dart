@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
+import 'package:swiftcat_downloader/enhanced/download/download_paths.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
@@ -85,6 +88,45 @@ void main() {
     expect(await DownloadHistory.existingPath(second, supportDirectory: root), isNull);
     await expectLater(DownloadHistory.deleteOutput(second, supportDirectory: root), throwsStateError);
     expect(await file.exists(), isTrue);
+  });
+
+  test('verified digest rejects same-size replacement even with original modification time', () async {
+    final file = File(p.join(root.path, 'original.epub'));
+    await file.writeAsString('original');
+    final stamp = await file.lastModified();
+    final id = await DownloadHistory.begin({
+      'path': file.path, 'format': 'epub', 'status': '完成',
+      'bytes': await file.length(), 'outputModified': await DownloadHistory.outputModified(file.path),
+      'metrics': {'outputEpubSha256': sha256.convert(utf8.encode('original')).toString()},
+    }, supportDirectory: root);
+    expect(await DownloadHistory.verifiedPath(id, supportDirectory: root), file.path);
+    await file.writeAsString('modified');
+    await file.setLastModified(stamp);
+    expect(await DownloadHistory.verifiedPath(id, supportDirectory: root), isNull);
+    await expectLater(DownloadHistory.deleteOutput(id, supportDirectory: root), throwsStateError);
+    expect(await file.readAsString(), 'modified');
+  });
+
+  test('expired export staging cleanup leaves fresh staging, unknown files and finished books', () async {
+    final now = DateTime.now();
+    final expired = await root.createTemp('.fanqie-export-');
+    await File(p.join(expired.path, 'output.epub')).writeAsString('pending');
+    final fresh = await root.createTemp('.fanqie-export-');
+    await File(p.join(fresh.path, 'output.epub')).writeAsString('active');
+    final unknown = await root.createTemp('.fanqie-export-');
+    final unrelated = File(p.join(unknown.path, 'user-file.epub'));
+    await unrelated.writeAsString('user');
+    final finished = File(p.join(root.path, 'final.epub'));
+    await finished.writeAsString('finished');
+    // An injected clock avoids platform-specific directory mtime setters.
+    expect(await purgeFanqieExportStaging(root, now: now.add(const Duration(hours: 25))), 2);
+    expect(await expired.exists(), isFalse);
+    expect(await fresh.exists(), isFalse);
+    expect(await unrelated.exists(), isTrue);
+    expect(await finished.readAsString(), 'finished');
+    final active = await root.createTemp('.fanqie-export-');
+    expect(await purgeFanqieExportStaging(root), 0);
+    expect(await active.exists(), isTrue);
   });
 
   test('legacy history permits file presence checks but not unverified destructive deletion', () async {

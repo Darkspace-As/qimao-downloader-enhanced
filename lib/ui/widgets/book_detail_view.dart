@@ -173,12 +173,19 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
     if (!kIsWeb && _selectedFormat==DownloadFormat.epub && _epubOptions.authorizedOnlineReviews && _epubOptions.paragraphReviews) {
       final hasImages = _epubOptions.commentImages && _epubOptions.bookReviews &&
         (ref.read(qimaoReviewSessionsProvider)[book.bookId]?.reviewImages.isNotEmpty ?? false);
-      final budget = hasImages ? await showDialog<int>(context: context, builder: (ctx) => AlertDialog(
+      int? budget;
+      if (hasImages) {
+        if (!mounted) return;
+        budget = await showDialog<int>(context: context, builder: (ctx) => AlertDialog(
         title: const Text('书评图片使用单轮导出'),
         content: const Text('已导入书评图片。连续模式尚不保存图片，请使用单轮模式保留图片。'),
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
           FilledButton(onPressed: () => Navigator.pop(ctx, 0), child: const Text('单轮导出'))],
-      )) : await chooseReviewTaskBudget(context,initial:_epubOptions.continuousRequests,title:'确认本次下载采集额度');
+        ));
+      } else {
+        if (!mounted) return;
+        budget = await chooseReviewTaskBudget(context,initial:_epubOptions.continuousRequests,title:'确认本次下载采集额度');
+      }
       if(!mounted||budget==null)return;
       _epubOptions=_epubOptions.withContinuousBudget(budget);
     }

@@ -1,0 +1,56 @@
+name: MaoFan iOS 26 development candidate
+on:
+  push:
+    branches: ['dev/maofan-v3']
+    paths:
+      - '.github/workflows/ios-development.yml'
+      - 'ios/**'
+      - 'lib/ui/widgets/native_glass_navigation.dart'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: maofan-ios-development-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native_candidate:
+    if: ${{ github.ref == 'refs/heads/dev/maofan-v3' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require actual iOS 26 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          selected=""
+          for app in /Applications/Xcode_26*.app; do
+            [ -d "$app/Contents/Developer" ] || continue
+            if DEVELOPER_DIR="$app/Contents/Developer" xcrun --sdk iphoneos --show-sdk-version 2>/dev/null | grep -Eq '^26(\.|$)'; then
+              selected="$app/Contents/Developer"
+            fi
+          done
+          test -n "$selected" || { echo "iOS 26 SDK unavailable"; exit 1; }
+          sudo xcode-select -s "$selected"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun swiftc --version
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.38.3'
+      - run: flutter pub get --enforce-lockfile
+      - name: Parse native bridge
+        run: |
+          xcrun swiftc -frontend -parse ios/Runner/AppDelegate.swift
+          plutil -lint ios/Runner/Info.plist
+      - name: Compile actual native bridge and unsigned device app
+        run: flutter build ios --release --no-codesign
+      - name: Verify and package unsigned candidate
+        run: sh tool/package_ios_candidate.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maofan-dev-ios26-${{ github.run_id }}
+          path: dist/ios-candidate/
+          if-no-files-found: error
+          retention-days: 14

@@ -3,6 +3,7 @@ class DownloadHistory {
   static Future<void> update(String id, Map<String, dynamic> record) async {}
   static Future<List<Map<String, dynamic>>> list() async => [];
   static Future<String?> existingPath(String id) async => null;
+  static Future<String?> verifiedPath(String id) async => null;
   static Future<void> removeRecord(String id) async => throw UnsupportedError('Web history unavailable');
   static Future<void> deleteOutput(String id) async => throw UnsupportedError('Web history unavailable');
   static Future<void> deleteOutputAndRecord(String id) async => throw UnsupportedError('Web history unavailable');
