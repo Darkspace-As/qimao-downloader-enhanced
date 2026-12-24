@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/models/book.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
+import 'package:swiftcat_downloader/enhanced/download/review_epub_audit.dart';
 import 'package:swiftcat_downloader/enhanced/download/chapter_selection.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
@@ -23,6 +24,45 @@ final data = DownloadReviewData(bookComplete: true, paragraphComplete: true, rev
 String read(Archive archive, String path) => utf8.decode(archive.findFile(path)!.content);
 
 void main() {
+  test('actual EPUB book-review subtype counts require visible text and rating labels', () {
+    final rows = [
+      Review(type: ReviewType.book, bookId: 'sample', source: 'qimao-response',
+        id: 'text', body: '原创文字书评 <&>'),
+      Review(type: ReviewType.book, bookId: 'sample', source: 'qimao-response',
+        id: 'rating', rating: 2),
+    ];
+    final result = buildDownloadEpub(sample(), chapters,
+      options: const DownloadEpubOptions(paragraphReviews: false),
+      reviews: DownloadReviewData(bookComplete: true, reviews: rows));
+    expect(result.bookReviewCount, 2);
+    expect(result.bookTextCount, 1);
+    expect(result.bookRatingOnlyCount, 1);
+    expect(result.bookWriteMetrics['writtenBookUnclassified'], 0);
+    expect(result.withWarnings(['example']).bookWriteMetrics, result.bookWriteMetrics);
+
+    final archive = ZipDecoder().decodeBytes(result.bytes, verify: true);
+    final modified = Archive();
+    for (final file in archive.files) {
+      if (file.name != 'EPUB/reviews.xhtml') {
+        modified.addFile(file);
+        continue;
+      }
+      final doc = XmlDocument.parse(utf8.decode(file.content));
+      for (final element in doc.descendants.whereType<XmlElement>().toList()) {
+        if (element.name.local == 'p' && element.innerText == rows.first.body) {
+          element.children.clear();
+        }
+      }
+      modified.addFile(ArchiveFile.bytes(file.name, utf8.encode(doc.toXmlString())));
+    }
+    final audit = ReviewEpubAudit.inspectArchive(modified);
+    expect(audit.bookRows, 2);
+    expect(audit.bookTextRows, 0);
+    expect(audit.bookRatingRows, 1);
+    expect(audit.bookUnclassifiedRows, 1);
+  });
+
+
   test('RC15 scoped collection rebuilds full EPUB and retains outside reviews', () async {
     final book = sample().copyWith(catalog: [
       BookChapter(id: 'one', title: '第一章', sort: 1),

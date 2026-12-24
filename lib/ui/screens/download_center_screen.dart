@@ -491,7 +491,12 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         ],
         if (details.isNotEmpty) Text(details, style: Theme.of(context).textTheme.bodySmall),
         if(record['reviewTaskBudget'] is int) Text('采集模式：${record['reviewTaskBudget']==0?'单轮（上限见实际请求统计）':'连续 ${record['reviewTaskBudget']} 次总额度'}'),
-        if (record['metrics'] case final Map values) Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
+        if (record['metrics'] case final Map values) ...[
+          Text('实际写入：书评 ${values['writtenBook'] ?? '—'} · 段评 ${values['writtenParagraph'] ?? '—'}'),
+          if (values['writtenBookText'] is int && values['writtenBookRatings'] is int)
+            Text('文字书评 ${values['writtenBookText']} · 纯评分 ${values['writtenBookRatings']}'
+              '${(values['writtenBookUnclassified'] as int? ?? 0) > 0 ? ' · 未分类 ${values['writtenBookUnclassified']}' : ''}'),
+        ],
         if (coverage == null && metrics is Map && metrics['writtenParagraphChapters'] is int)
           Text('本 EPUB 含段评章节 ${metrics['writtenParagraphChapters']} / ${record['requestedChapters'] ?? '—'} 章（非来源完整率）'),
         if (coverage != null && metrics is Map) ...[
@@ -674,6 +679,10 @@ class _TaskMetrics extends StatelessWidget {
       if(metrics['rc19Exported']!=true) const Text('最终导出前不生成 EPUB；暂停后从原任务恢复。'),
     ],
     row('实际 EPUB 写入', '书评 ${value('writtenBook')} · 段评 ${value('writtenParagraph')}'),
+    if (metrics['writtenBookText'] is int && metrics['writtenBookRatings'] is int)
+      row('实际写入文字 / 纯评分', '${value('writtenBookText')} / ${value('writtenBookRatings')} 条'),
+    if (metrics['writtenBookUnclassified'] is int && (metrics['writtenBookUnclassified'] as int) > 0)
+      row('实际写入未分类书评', '${value('writtenBookUnclassified')} 条'),
     if (metrics['bookEnabled'] == true && metrics['bookComplete'] != null) row('书评完整性', metrics['bookCompletion'] == 'target' ? '达到收录上限' : metrics['bookCompletion'] == 'source' ? '来源可用范围已收录' : metrics['bookComplete'] == true ? '达到来源可用范围' : '部分收录'),
     if (metrics['bookEnabled'] == true && metrics['bookRatingOnlyRows'] != null) row('来源无文字评分记录', '${value('bookRatingOnlyRows')} 条'),
     if (metrics['bookRatingsCollected'] != null) row('收录文字 / 纯评分', '${value('bookTextCollected')} / ${value('bookRatingsCollected')} 条'),

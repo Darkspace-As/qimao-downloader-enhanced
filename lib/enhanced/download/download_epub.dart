@@ -190,10 +190,23 @@ typedef DownloadContextReviewSource = Future<DownloadReviewData> Function(
 
 class DownloadEpubResult {
   const DownloadEpubResult(this.bytes, this.warnings, this.bookReviewCount, this.paragraphReviewCount,
-    {this.paragraphChapterCount});
+    {this.paragraphChapterCount, this.bookTextCount, this.bookRatingOnlyCount});
   final Uint8List bytes;
   final List<String> warnings;
   final int bookReviewCount, paragraphReviewCount;
+  /// Null for legacy/other export paths without subtype evidence.
+  final int? bookTextCount, bookRatingOnlyCount;
+  Map<String, Object?> get bookWriteMetrics => {
+    'writtenBook': bookReviewCount,
+    if (bookTextCount != null) 'writtenBookText': bookTextCount,
+    if (bookRatingOnlyCount != null) 'writtenBookRatings': bookRatingOnlyCount,
+    if (bookTextCount != null && bookRatingOnlyCount != null)
+      'writtenBookUnclassified': bookReviewCount - bookTextCount! - bookRatingOnlyCount!,
+  };
+  DownloadEpubResult withWarnings(Iterable<String> values) => DownloadEpubResult(
+    bytes, List.unmodifiable(values), bookReviewCount, paragraphReviewCount,
+    paragraphChapterCount: paragraphChapterCount, bookTextCount: bookTextCount,
+    bookRatingOnlyCount: bookRatingOnlyCount);
   /// Chapters with at least one actually written, linked paragraph review.
   /// Not a measure of source completeness.
   final int? paragraphChapterCount;
@@ -332,14 +345,21 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
   }
   final audit = ReviewEpubAudit.inspect(result.bytes);
   warnings.addAll(audit.warnings);
-  final expectedBook = selected.where((r) => r.type == ReviewType.book).length;
+  final expectedBookRows = selected.where((r) => r.type == ReviewType.book);
+  final expectedBook = expectedBookRows.length;
+  final expectedText = expectedBookRows.where((r) => r.body?.trim().isNotEmpty == true).length;
+  final expectedRatings = expectedBookRows.where((r) => r.isRatingOnly).length;
   final expectedParagraph = selected.where((r) => r.type == ReviewType.paragraph).length;
   if (audit.bookRows != expectedBook || audit.paragraphRows != expectedParagraph) {
     warnings.add('实际写入：书评 ${audit.bookRows}/$expectedBook，已定位段评 ${audit.paragraphRows}/$expectedParagraph');
   }
+  if (audit.bookTextRows != expectedText || audit.bookRatingRows != expectedRatings) {
+    warnings.add('实际写入分类：文字书评 ${audit.bookTextRows}/$expectedText，纯评分 ${audit.bookRatingRows}/$expectedRatings');
+  }
   if (!options.allowWithoutReviews && warnings.isNotEmpty) throw StateError(warnings.join('；'));
   return DownloadEpubResult(result.bytes, List.unmodifiable(warnings), audit.bookRows, audit.paragraphRows,
-    paragraphChapterCount: audit.paragraphChapterCount);
+    paragraphChapterCount: audit.paragraphChapterCount, bookTextCount: audit.bookTextRows,
+    bookRatingOnlyCount: audit.bookRatingRows);
 }
 
 /// Shared metadata for the EPUB and the visual preview.
@@ -414,7 +434,5 @@ Future<DownloadEpubResult> prepareDownloadEpub(Book book, Map<String, String> ch
   final result = buildDownloadEpub(book, chapters, options: options, reviews: data, cover: cover,
     preservedReviews: preservedReviews);
   ReviewDiagnostics.record('epub.result', {'bookId': book.bookId, 'bookRows': result.bookReviewCount, 'paragraphRows': result.paragraphReviewCount, 'bytes': result.bytes.length, 'warningCount': result.warnings.length});
-  return DownloadEpubResult(result.bytes, List.unmodifiable({...result.warnings, ...data.sourceWarnings}),
-    result.bookReviewCount, result.paragraphReviewCount,
-    paragraphChapterCount: result.paragraphChapterCount);
+  return result.withWarnings({...result.warnings, ...data.sourceWarnings});
 }

@@ -177,11 +177,10 @@ class FanqieNovelBundle {
     final result = buildDownloadEpub(selected, chapters,
       options: DownloadEpubOptions.fromJson(settings, allowWithoutReviews: true),
       reviews: DownloadReviewData(reviews: selectedReviews, bookComplete: bookReviewsComplete));
-    return DownloadEpubResult(result.bytes, List.unmodifiable({
+    return result.withWarnings({
       ...result.warnings, ...sourceWarnings,
       if (websiteVisible) '正文仅为官网可见范围，不保证与 App 全文一致',
-    }), result.bookReviewCount, result.paragraphReviewCount,
-      paragraphChapterCount: result.paragraphChapterCount);
+    });
   }
 
   Book selectBook(int first, int last) {

@@ -239,7 +239,7 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       final warnings = result?.warnings ?? const <String>[];
       await DownloadHistory.update(id, {...record, 'status': warnings.isEmpty ? '完成' : '部分完成',
         'message': '番茄官网可见范围导出（自有服务）', 'progress': 1.0, 'completedChapters': book.catalog.length,
-        if (result != null) 'metrics': {'writtenBook': result.bookReviewCount,
+        if (result != null) 'metrics': {...result.bookWriteMetrics,
           'writtenParagraph': result.paragraphReviewCount,
           'writtenParagraphChapters': result.paragraphChapterCount,
           'bodyChapters': book.catalog.length, 'totalChapters': book.catalog.length},

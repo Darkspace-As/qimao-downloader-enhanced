@@ -67,6 +67,8 @@ void main() {
     expect(bundle.bookReviewsComplete, isTrue);
     final result = bundle.exportEpub(const DownloadEpubOptions(), 1, 1);
     expect(result.bookReviewCount, 1);
+    expect(result.bookTextCount, 1);
+    expect(result.bookRatingOnlyCount, 0);
   });
 
   test('standalone review experiment never requests body and prioritizes actual text', () async {

@@ -87,6 +87,8 @@ void main() {
     expect(data.reviews.where((r) => r.isRatingOnly).every((r) => r.body == null), isTrue);
     final result = buildDownloadEpub(book, {'c1': '原创正文'}, options: setting, reviews: data);
     expect(result.bookReviewCount, 20);
+    expect(result.bookTextCount, 6);
+    expect(result.bookRatingOnlyCount, 14);
   });
 
   test('verified folded terminal page completes six texts below requested twenty', () async {
