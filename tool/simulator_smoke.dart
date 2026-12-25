@@ -38,6 +38,9 @@ Future<void> main() async {
     signal('failed').writeAsStringSync('Missing native bridge');
     return;
   }
+  await const MethodChannel(
+    'maofan/glass',
+  ).invokeMethod<void>('keepSimulatorAwake');
   final navigator = GlobalKey<NavigatorState>();
   final book = Book(
     bookId: '123',
@@ -79,12 +82,16 @@ Future<void> main() async {
   await WidgetsBinding.instance.endOfFrame;
   Future<void> capture(String name) async {
     await Future<void>.delayed(const Duration(milliseconds: 1250));
+    await WidgetsBinding.instance.endOfFrame.timeout(
+      const Duration(seconds: 10),
+    );
     signal('next').writeAsStringSync(name);
     signal('next').renameSync(signal('ready').path);
     for (var i = 0; i < 480 && signal('ready').existsSync(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
     if (signal('ready').existsSync()) {
+      signal('failed').writeAsStringSync('Capture timeout on $name');
       throw StateError('Simulator capture timeout');
     }
   }

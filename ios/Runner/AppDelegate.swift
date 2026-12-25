@@ -97,6 +97,13 @@ private final class MaoFanBookExport: NSObject, UIDocumentPickerDelegate, UIAdap
       #endif
       let supported = glassSupported
       glassCapability.setMethodCallHandler { call, reply in
+        #if DEBUG && targetEnvironment(simulator)
+        if call.method == "keepSimulatorAwake" {
+          UIApplication.shared.isIdleTimerDisabled = true
+          reply(nil)
+          return
+        }
+        #endif
         if call.method == "supported" { reply(supported) }
         else { reply(FlutterMethodNotImplemented) }
       }

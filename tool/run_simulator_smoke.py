@@ -1,5 +1,4 @@
 """Drive only the isolated simulator entry point on a disposable CI runner."""
-import hashlib
 import json
 import pathlib
 import plistlib
@@ -8,8 +7,29 @@ import sys
 import time
 
 
-def sim(*args):
-    return subprocess.check_output(["xcrun", "simctl", *args], text=True, timeout=240).strip()
+def sim(*args, timeout=90):
+    return subprocess.check_output(["xcrun", "simctl", *args], text=True, timeout=timeout).strip()
+
+
+def capture_frame(uid, path, frames, *, check=None):
+    # A Dart page waits 120s for acknowledgement. Bound each command and
+    # all retries together so the host never advances after the guest gave up.
+    def pixel_key():
+        return subprocess.check_output(
+            ["build/check-frame", str(path)], timeout=6, text=True).strip()
+
+    for attempt in range(3):
+        try:
+            sim("io", uid, "screenshot", str(path), timeout=24)
+            key = (check or pixel_key)()
+            if key and key not in frames:
+                frames.add(key)
+                return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            pass
+        print("Retrying invalid frame", path.name, attempt + 1, flush=True)
+        time.sleep(1)
+    raise RuntimeError(f"Blank, missing or repeated screenshot for {path.name}")
 
 
 def capture(kind, mode, warmup=False):
@@ -35,8 +55,8 @@ def capture(kind, mode, warmup=False):
         out.mkdir(exist_ok=True)
         # A booted runtime may still be migrating system data. Use actual
         # app installation/launch readiness and require every frame below.
+        deadline = time.monotonic() + 420
         for step in (("install", uid, str(app)), ("ui", uid, "appearance", mode), ("launch", uid, bundle)):
-            deadline = time.monotonic() + 540
             while True:
                 try:
                     print("Starting", step[0], flush=True)
@@ -50,7 +70,8 @@ def capture(kind, mode, warmup=False):
         ready = docs / "ready"
         captured = set()
         frames = set()
-        for _ in range(2400):
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
             if (docs / "failed").exists():
                 raise RuntimeError((docs / "failed").read_text()[:2000])
             if (docs / "done").exists():
@@ -64,15 +85,8 @@ def capture(kind, mode, warmup=False):
                     raise RuntimeError("Unexpected view")
                 print("Capturing", kind, page, flush=True)
                 path = out / f"{kind}-{page}.png"
-                for attempt in range(3):
-                    sim("io", uid, "screenshot", str(path))
-                    key = hashlib.sha256(path.read_bytes()).digest()
-                    if key not in frames:
-                        frames.add(key)
-                        break
-                    time.sleep(2)
-                else:
-                    raise RuntimeError(f"Repeated screenshot for {page}")
+                capture_frame(uid, path, frames)
+                deadline = time.monotonic() + 75
                 captured.add(page)
                 ready.unlink()
             time.sleep(.25)
@@ -80,7 +94,10 @@ def capture(kind, mode, warmup=False):
             raise RuntimeError(f"Incomplete capture: {sorted(captured)}")
         print("Captured", len(captured), "screens", flush=True)
     finally:
-        sim("shutdown", uid)
+        try:
+            sim("shutdown", uid, timeout=25)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            print("Shutdown did not finish on disposable runner", flush=True)
 
 
 if __name__ == "__main__":
