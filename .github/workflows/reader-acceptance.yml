@@ -1,4 +1,4 @@
-name: ARM cold boot iOS simulator checks for 66a570f
+name: Intel cold boot iOS simulator checks for 88e9781
 on:
   push:
     branches: ['dev/maofan-v3-codex-unified-simulator']
@@ -6,10 +6,10 @@ on:
 permissions:
   contents: read
 env:
-  CANDIDATE: 66a570f83d20d6983a25c3ce955003b0f34af14b
+  CANDIDATE: 88e9781d2d1a6b3e11407cb502c22564d65567a8
 jobs:
   reader:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
@@ -53,8 +53,16 @@ jobs:
           dart compile exe tool/check_simulator_frame.dart -o build/check-frame
       - name: Build simulator entry point
         id: simulator
-        timeout-minutes: 25
-        run: flutter build ios --simulator --debug -t tool/simulator_smoke.dart
+        timeout-minutes: 35
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Retry only the Flutter build-setting lookup failure. A missing
+          # TARGET_BUILD_DIR is never an acceptable successful build.
+          if ! flutter build ios --simulator --debug -t tool/simulator_smoke.dart 2>&1 | tee build/sim-build.log; then
+            grep -Fq 'Xcode build is missing expected TARGET_BUILD_DIR build setting' build/sim-build.log || exit 1
+            flutter build ios --simulator --debug -t tool/simulator_smoke.dart
+          fi
       - name: Capture iPhone native navigation and settings
         timeout-minutes: 20
         if: always() && !cancelled() && steps.simulator.outcome == 'success'
