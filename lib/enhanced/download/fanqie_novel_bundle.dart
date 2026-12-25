@@ -188,7 +188,7 @@ class FanqieNovelBundle {
       }
       images[row]=List.unmodifiable(entry.value);
     }
-    if(images.length>100 || images.values.expand((i)=>i).fold<int>(0,(n,i)=>n+i.bytes.length)>BookReviewImages.maxTotalBytes){
+    if(images.length>100 || images.values.expand((i)=>i).fold<int>(0,(n,i)=>n+i.byteLength)>BookReviewImages.maxTotalBytes){
       throw const FormatException('段评图片超限');
     }
     return FanqieNovelBundle._(book,chapters,rows,bookReviewsComplete:bookReviewsComplete,
@@ -302,7 +302,7 @@ class FanqieNovelBundle {
   EpubRender renderEpub(DownloadEpubOptions defaults, int first, int last,
       {EpubReviewRecovery? baseline,List<int>? cover}) {
     final input = _withImages(const {});
-    return EpubRender(reviewImages, (writer,images) =>
+    return EpubRender(defaults.commentImages ? reviewImages : const {}, (writer,images) =>
         input._withImages(images).exportEpub(defaults, first, last, baseline: baseline,cover:cover, writer: writer),
         chapterCount: last - first + 1);
   }

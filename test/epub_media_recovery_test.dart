@@ -406,6 +406,38 @@ void main() {
   }
 
   test(
+    'metadata variants share one staged slice and disabling new photos skips staging',
+    () async {
+      final root = await Directory.systemTemp.createTemp('photo-variants-');
+      addTearDown(() => root.delete(recursive: true));
+      final file = File('${root.path}/incoming.tmp');
+      final first = picture(101);
+      final note = row('qimao-response', 'one');
+      EpubRender render(bool enabled) => downloadRender(
+        book,
+        text,
+        options: DownloadEpubOptions(commentImages: enabled),
+        reviews: DownloadReviewData(
+          reviews: [note],
+          images: {
+            note: [first, first.withMetadata('另一处', 123, 456)],
+          },
+        ),
+      );
+      final disabled = render(false);
+      expect(disabled.images, isEmpty);
+      await stagePhotos(disabled, file, () => fail('unexpected write'));
+      final prepared = await stagePhotos(render(true), file, () {});
+      final images = prepared.images[note]!;
+      expect(await file.length(), first.byteLength);
+      expect(images.last.storage, same(images.first.storage));
+      expect(images.last.alt, '另一处');
+      expect(images.last.height, 456);
+      expect(images.last.bytes, first.bytes);
+    },
+  );
+
+  test(
     'new photos stage once, verify every slice and never overwrite an existing file',
     () async {
       final root = await Directory.systemTemp.createTemp('photo-stage-');

@@ -281,7 +281,7 @@ EpubRender downloadRender(Book book, Map<String, String> chapters, {
   bool verifyRecovery = false,
 }) {
   final rows = reviews.withImages(const {});
-  return EpubRender(reviews.images, (writer, images) => buildDownloadEpub(book, chapters,
+  return EpubRender(options.commentImages ? reviews.images : const {}, (writer, images) => buildDownloadEpub(book, chapters,
     options: options, reviews: rows.withImages(images), cover: cover, modified: modified,
     chapterImages: chapterImages, preservedReviews: preservedReviews, preservedMedia: preservedMedia,
     writer: writer, verifyRecovery: verifyRecovery), chapterCount: book.catalog.length);

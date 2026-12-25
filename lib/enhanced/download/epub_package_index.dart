@@ -1,4 +1,48 @@
+import 'dart:convert';
 import 'package:xml/xml_events.dart';
+
+class _Events implements Sink<List<XmlEvent>> {
+  final batch = <XmlEvent>[];
+  @override
+  void add(List<XmlEvent> data) => batch.addAll(data);
+  @override
+  void close() {}
+}
+
+// Keep one annotator across chunks. Cut only after an ASCII '>' so a
+// multibyte character or an XML entity cannot straddle two UTF-8 decodes.
+// The decoder carries unfinished markup, including comments and CDATA.
+Iterable<XmlEvent> _events(List<int> bytes) sync* {
+  const block = 8192;
+  final output = _Events();
+  final parser = XmlEventDecoder(
+    validateDocument: true,
+    validateNesting: true,
+    withParent: true,
+  ).startChunkedConversion(output);
+  var start = 0;
+  while (start < bytes.length) {
+    var end = (start + block).clamp(0, bytes.length);
+    while (end < bytes.length && bytes[end - 1] != 62) {
+      end++;
+    }
+    // A BOM is only a signature at byte zero. Keep embedded U+FEFF.
+    final prefix =
+        start != 0 &&
+            end - start >= 3 &&
+            bytes[start] == 239 &&
+            bytes[start + 1] == 187 &&
+            bytes[start + 2] == 191
+        ? '\ufeff'
+        : '';
+    parser.add(prefix + const Utf8Decoder().convert(bytes, start, end));
+    yield* output.batch;
+    output.batch.clear();
+    start = end;
+  }
+  parser.close();
+  yield* output.batch;
+}
 
 /// A single OPF pass for the app's ordinary and incremental publications.
 /// The temporary ID table is released before chapter verification starts.
@@ -23,7 +67,17 @@ class EpubPackageIndex {
     return null;
   }
 
-  static EpubPackageIndex parse(String xml) {
+  static EpubPackageIndex parse(String xml) => _parse(
+    parseEvents(
+      xml,
+      validateDocument: true,
+      validateNesting: true,
+      withParent: true,
+    ),
+  );
+  static EpubPackageIndex fromBytes(List<int> xml) => _parse(_events(xml));
+
+  static EpubPackageIndex _parse(Iterable<XmlEvent> events) {
     final media = <String, String>{};
     // A consumed id remains reserved for duplicate detection. Release its
     // destination and avoid a second set of every spine id.
@@ -33,12 +87,7 @@ class EpubPackageIndex {
     int? reviewsAfter;
     final identifier = StringBuffer(), description = StringBuffer();
     StringBuffer? capture;
-    for (final event in parseEvents(
-      xml,
-      validateDocument: true,
-      validateNesting: true,
-      withParent: true,
-    )) {
+    for (final event in events) {
       if (event is XmlStartElementEvent) {
         final parent = event.parent?.localName;
         final name = event.localName;
@@ -131,17 +180,22 @@ class EpubPackageIndex {
     }
   }
 
-  void verifyNavigation(String xml) {
+  void verifyNavigation(String xml) => _verifyNavigation(
+    parseEvents(
+      xml,
+      validateDocument: true,
+      validateNesting: true,
+      withParent: true,
+    ),
+  );
+  void verifyNavigationBytes(List<int> xml) => _verifyNavigation(_events(xml));
+
+  void _verifyNavigation(Iterable<XmlEvent> events) {
     var chapters = 0, contents = 0;
     int? reviewsAfter;
     XmlStartElementEvent? toc;
     XmlStartElementEvent? previousItem;
-    for (final event in parseEvents(
-      xml,
-      validateNesting: true,
-      validateDocument: true,
-      withParent: true,
-    )) {
+    for (final event in events) {
       if (event is XmlEndElementEvent && identical(event.parent, toc)) {
         toc = null;
       }

@@ -8,6 +8,59 @@ import 'package:xml/xml.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_package_index.dart';
 
 void main() {
+  test('UTF-8 chunks retain parent links, entities, CDATA and embedded BOM', () {
+    const start =
+        '<package unique-identifier="book-id"><metadata>'
+        '<identifier id="book-id">原&amp;书</identifier><description>';
+    final body = '树🌳' * 3000;
+    final xml =
+        '$start$body&amp;<![CDATA[>\ufeff$body<]]></description></metadata>'
+        '<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml"/>'
+        '<item id="c" href="text/chapter-1.xhtml" media-type="application/xhtml+xml"/>'
+        '</manifest><spine><itemref idref="c"/></spine></package>';
+    final index = EpubPackageIndex.fromBytes(utf8.encode(xml));
+    expect(index.description, '$body&>\ufeff$body<');
+    expect(index.identifier, '原&书');
+    final nav =
+        '<html xmlns:epub="http://www.idpf.org/2007/ops"><nav epub:type="toc">'
+        '<ol><li><a href="text/chapter-1.xhtml">卷$body</a>'
+        '<ol><li><a href="text/chapter-1.xhtml">首章</a></li></ol></li></ol></nav></html>';
+    index.verifyNavigationBytes(utf8.encode(nav));
+    expect(
+      () => index.verifyNavigationBytes(
+        utf8.encode(nav.replaceFirst('chapter-1', 'chapter-2')),
+      ),
+      throwsStateError,
+    );
+    expect(
+      () => EpubPackageIndex.fromBytes(
+        utf8.encode(xml.substring(0, xml.length - 1)),
+      ),
+      throwsA(anything),
+    );
+    expect(
+      () => EpubPackageIndex.fromBytes([...utf8.encode(xml), 255]),
+      throwsFormatException,
+    );
+  });
+
+  test('ZIP central directory spans blocks and oversized individual names', () {
+    final long = 'a' * 17000;
+    final data = memoryEpub([
+      ArchiveFile.bytes('mimetype', utf8.encode('application/epub+zip')),
+      for (var i = 0; i < 500; i++)
+        ArchiveFile.bytes('EPUB/text/$i.xhtml', [i % 256]),
+      ArchiveFile.bytes(long, [1, 2, 3]),
+    ]);
+    data.inspect((zip) {
+      expect(zip.length, 502);
+      expect(zip.findFile(long)!.content, [1, 2, 3]);
+      for (var i = 0; i < 500; i++) {
+        expect(zip.findFile('EPUB/text/$i.xhtml')!.content, [i % 256]);
+      }
+    });
+  });
+
   test('duplicate local and central names fail before readback', () {
     final data = memoryEpub([
       ArchiveFile.bytes('mimetype', utf8.encode('application/epub+zip')),

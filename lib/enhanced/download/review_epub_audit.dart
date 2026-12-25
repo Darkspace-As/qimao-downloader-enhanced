@@ -127,13 +127,13 @@ class ReviewEpubAudit {
           nav == null || nav.size > 16 * 1024 * 1024) {
         throw StateError('清单、目录或章节不完整');
       }
-      final index = EpubPackageIndex.parse(utf8.decode(opf.content));
+      final index = EpubPackageIndex.fromBytes(opf.content);
       opf.clear();
       index.verifyContents(expected, false);
       for (final path in index.media.keys) {
         if (!names.contains('EPUB/$path')) throw StateError('清单资源缺失');
       }
-      index.verifyNavigation(utf8.decode(nav.content));
+      index.verifyNavigationBytes(nav.content);
       nav.clear();
       final buffer = _ChapterBuffer();
       var checked = 0;
