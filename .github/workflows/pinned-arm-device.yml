@@ -1,0 +1,91 @@
+name: Device Release on Mac ARM for 061ca3a
+on:
+  push:
+    branches: ['dev/maofan-v3-codex-unified-simulator']
+    paths: ['.github/workflows/pinned-arm-device.yml']
+permissions:
+  contents: read
+env:
+  CANDIDATE: 061ca3a7a2926f0b53428bed1d7afef14174569f
+jobs:
+  native_candidate:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - name: Verify application revision
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          uname -m
+          git log -1 --format=%H
+      - name: Require actual iOS 26 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          selected=""
+          for app in /Applications/Xcode_26*.app; do
+            [ -d "$app/Contents/Developer" ] || continue
+            if DEVELOPER_DIR="$app/Contents/Developer" xcrun --sdk iphoneos --show-sdk-version 2>/dev/null | grep -Eq '^26(\.|$)'; then
+              selected="$app/Contents/Developer"
+            fi
+          done
+          test -n "$selected" || { echo "iOS 26 SDK unavailable"; exit 1; }
+          sudo xcode-select -s "$selected"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun swiftc --version
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.38.3'
+      - run: flutter pub get --enforce-lockfile
+      - name: Parse native bridge
+        run: |
+          xcrun swiftc -frontend -parse ios/Runner/AppDelegate.swift
+          plutil -lint ios/Runner/Info.plist
+      - name: Compile actual native bridge and unsigned device app
+        run: flutter build ios --release --no-codesign
+      - name: Verify compiled alternate icons
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          with open('build/ios/iphoneos/Runner.app/Info.plist', 'rb') as f:
+              data = plistlib.load(f)
+          for key in ('CFBundleIcons', 'CFBundleIcons~ipad'):
+              names = data.get(key, data['CFBundleIcons'])['CFBundleAlternateIcons']
+              assert {'MaoFanMono', 'MaoFanTeal', 'MaoFanOcean'} <= names.keys(), key
+          PY
+      - name: Verify and package unsigned candidate
+        run: sh tool/package_ios_candidate.sh
+      - name: Prepare named development deliverables
+        run: |
+          set -euo pipefail
+          out=dist/ios-candidate
+          git archive --format=zip --prefix=MaoFan/ -o "$out/MaoFan-Source.zip" HEAD
+          cp CHANGELOG.md TEST_REPORT.md "$out/"
+          cd "$out"
+          mv qimao-ios-unsigned.ipa MaoFan.ipa
+          shasum -a 256 MaoFan.ipa > SHA256SUMS
+          python3 - <<'PY'
+          import json, os, pathlib
+          p = pathlib.Path("manifest.json")
+          m = json.loads(p.read_text())
+          assert m["commit"] == os.environ["CANDIDATE"]
+          m["file"] = "MaoFan.ipa"
+          p.write_text(json.dumps(m, ensure_ascii=False, indent=2) + "\n")
+          with open("TEST_REPORT.md", "a") as report:
+              print("\n本次未签名 iPhoneOS Release 源码提交", m["commit"], file=report)
+              print("构建记录", os.environ["GITHUB_SERVER_URL"] + "/" + os.environ["GITHUB_REPOSITORY"] + "/actions/runs/" + os.environ["GITHUB_RUN_ID"], file=report)
+          PY
+          zip -q -0 MaoFan-iOS.zip MaoFan.ipa manifest.json CHANGELOG.md TEST_REPORT.md
+          shasum -a 256 MaoFan.ipa MaoFan-iOS.zip MaoFan-Source.zip CHANGELOG.md TEST_REPORT.md manifest.json > SHA256SUMS.txt
+          shasum -a 256 -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maofan-dev-ios26-${{ github.run_id }}
+          path: dist/ios-candidate/
+          if-no-files-found: error
+          retention-days: 14
