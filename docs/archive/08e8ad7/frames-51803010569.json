@@ -1,0 +1,366 @@
+{
+  "iPad-accounts.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "260138a3bdbf72e27655f0612b32c5347d13f683f66a7459782f8efed42791b8",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-book-settings.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "47e5640b5e946c5616e2c3d009395735b64387e0cc1b5454b2db06088330fdc0",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-budget-form.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "c9cebabd10bac08c7e0b2e4b3fbf8a7b7f6d1bfbfe1a6860a916f612da3ceeab",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-catalog.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "6e7ca2f320c8c7c4217662ca3f2f584fea5a527dbe62e7f299ca5eedb2322b8a",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-cleanup-confirm.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "3893f842c8324f5362c52ad5e47b9c34e927e4ffbc70c011f81f56b69f898263",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-color-form.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "e7911e1732758e22c3676fdec8cdcb722090701069a2a5b6ff7c0a25e744907f",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-content.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "dca930238b5f5ef1479b98fff7fc0c026f93d9c72aa65480fd076474a9b93f9e",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-coverage-report.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "976f7bd5be442a4b2019922ad0b273fc4b8d09dac180d3ee7cd76b71ab6937b9",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-export.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "33befeed815c70ccb7699612af890c9cf28b82dcdc7325c18b6bb264fdf603be",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-fanqie-detail.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "4771a0705572f04adbeee1b402a24420fcf26242072fa1b8048635b9341af47c",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-fanqie.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "feb625ce9ff153016bd9228e1fa71576cb0b772267f5b37aa67b0cdf85d7acb0",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-layout.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "1353e0a0d0ebb5b7404e017439197d4032f0e93bb265087e6600337033b3cd17",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-library-form.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "8374dcc69b7a8a242a24fc60d57813d969bf0c5a1f50b4ff7e32241a9f64db6b",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-library.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "5ae951f57d400725bea1054247e09e886f8b1a7c5deea66dbb9d5f6e9cdaf528",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-marker.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "ee333f4d04417899d7abc934ba0dab13fc097bfa1de461b9fbfe74d6c2431d28",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-metadata-form.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "192d51b4d4728faa4283e8ccab596ffc2b0801b7ddf13ea34eaaf41853cf8c99",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-qimao-detail.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "2493272ebaa6556546f6f64649b95f22c15915600531622be62080129dd9db60",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-qimao.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "b27e74e4f9023b26f201778f53a3035b4f4193befec5f7ee5e165d7727058f8b",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-review-report.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "34f316a8fc47437325e638520ddad88f3c2cb1423a8c6971fb14b112fff9c359",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-reviews.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "b3c1e9ba61732fccdf144a4c421289de283e2e94f0624f988b189b7281134891",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-settings.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "5fde6f35749a8aba0e61470f6e9bb4bb55c23aea2b2d02504671d3880dbbc35f",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-tasks.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "35dfc11a3615749a5cc1127af1009b67a98f12df32e643ad21c21c5df2731df2",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-theme.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "56cbb3ca59cf16890797ad97da8f23d68b6e652772031b27682d294be75336fe",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-title-layout.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "29db6a2344a0d2375a3441825cef54744cf719d3208b034eefbcd0466b1732bf",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-title.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "411289f26314ae55efed4389567b1792e0c8a99ecdc6ca9f6e7c7ae844738131",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPad-typography-form.png": {
+    "width": 1640,
+    "height": 2360,
+    "sha256": "092578d5cd0bc9f8d59f6abfcfc77e3f40d75f26fa1b9c8445c4e2e79fcf98f2",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-accounts.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "995aa9eeb3b4bcb87add81e2d9d847a0a00e7836726a2e92071e7607aa516947",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-book-settings.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "f84ce98268f51c889eaf04febd58fe8f671ad47cd64ca1ad59552fef57dcb85e",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-budget-form.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "2ddd59136ce8436878737555771ffa052e6b60ccb12f8284e2857d9dd0641ec5",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-catalog.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "aa84b4b760ac3737739d261280e7d9389845372d4a06678b096ef5c7dbbc30a2",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-cleanup-confirm.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "048b5c634d5694bd94f0f556307a7bdcf7d9fa00a3e32ee5e57882b5fdaa3aa6",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-color-form.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "c2c251ca1c3d787f5f4e0cdec4dde2c808870089bea9b51dbe3cc12fbb57cb8c",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-content.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "edc8844ad33473c2996b12d67bbaf741e61bfed495cfacad06b32969855653bd",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-coverage-report.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "b1d17f007e3c78b7a93b38eb4d3e6038fb5463ff44a78834858d21ab702a44b9",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-export.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "a9b0c815a77453a8930fd6d848c8afb40104451902f19b49e6b6069dc7ef12db",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-fanqie-detail.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "e0bce29f427e71e577b9d39cf7709b84d77cfa4d4f2d0db95d66601ce25ba410",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-fanqie.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "32a34eb5889d0538a4277c421dd079d2ca8e70051ed45ff0fab336a2101b88f4",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-layout.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "16c6cda8bb59d6b72fc5b35a587ef84fb1282c8aa46686fb0422362ea1ae214b",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-library-form.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "d70860a2bc922945f32fe9cf221581319aea0bc8efc7c0b7b4459cb7c22955b6",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-library.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "b17db356eda136cfc340c3dcdad0b32a99e3d3214a3d94a2d2bc2d454a86d235",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-marker.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "55a2cdb4cb965029c86e98052695be9f6cb6ff5af614afdcb86e5557150830fd",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-metadata-form.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "ea87ebbc0f078ca17cfb8ffcc2b5fb8e069d285fff72332b17bb22048a7f5c33",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-qimao-detail.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "e4df183510421f929d36172510f6e658ba2024de549dca7f049da9510f798d9f",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-qimao.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "5b1af3549c2f33a35e1c699b3694330adb55ff715c7527e03c30bbb2bd4aef07",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-review-report.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "276e0e66a4f64b47e84a36e3abc153d328255b862c702d1663586e227741a0af",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-reviews.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "c2108ca6a821c0d9ef0a2435d2f93ab01105c6ad2e6ba850c4734e89f306ba01",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-settings.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "4e1788f6fe38119786c240026b25150a8e99a1e0632de087343e666e51f12be4",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-tasks.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "328b8894eb2e73544f6574341d0295da63fc729d7fd1bf3ae55e2ee0ee77b00b",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-theme.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "fd765fdb42672ff9d1a81379b71fc0ddfff51796231986365432cb5b17d4d8cd",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-title-layout.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "8badf86ad0dff7f47cd760ab184eda5ea58425ae58d09b8157745b930911817c",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-title.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "59427cfc493ee65746a7fcb4d0e03691264ec41c50b045b2a5b122b989b584cd",
+    "blank": false,
+    "duplicate": null
+  },
+  "iPhone-typography-form.png": {
+    "width": 1179,
+    "height": 2556,
+    "sha256": "cf28b041c487b8d0958f46e4f85de8df813ef702d6feeff2d1f434cb7b233671",
+    "blank": false,
+    "duplicate": null
+  }
+}

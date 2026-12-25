@@ -1,0 +1,67 @@
+from pathlib import Path
+import hashlib, json, xml.etree.ElementTree as ET, posixpath, zipfile, base64, re
+folder=Path(__file__).resolve().parent
+sha=lambda b:hashlib.sha256(b).hexdigest()
+photos={int(p.stem):sha(p.read_bytes()) for p in (folder.parent/'nine'/'photos').glob('*.png')}
+assert len(set(photos.values()))==800
+def inspect(mode,n):
+    f=folder/f'{mode}-{n}.epub'
+    rows={}
+    links=0
+    body=0
+    with zipfile.ZipFile(f) as z:
+        assert len(z.namelist())==len(set(z.namelist()))
+        assert z.testzip() is None
+        package=ET.fromstring(z.read('EPUB/package.opf'))
+        manifest={v.attrib['id']:v.attrib['href'] for v in package.findall('.//{*}item')}
+        order=[manifest[x.attrib['idref']] for x in package.findall('.//{*}itemref')]
+        assert [x for x in order if x.startswith('text/chapter-')]==[f'text/chapter-{i}.xhtml' for i in range(1,4001)]
+        assert all(('EPUB/'+name in z.namelist()) for name in manifest.values())
+        images={p:sha(z.read(p)) for p in z.namelist() if p.endswith('.png')}
+        for name in z.namelist():
+            if not name.endswith('.xhtml'):continue
+            tree=ET.fromstring(z.read(name))
+            ids={x.attrib['id']:x for x in tree.iter() if 'id' in x.attrib}
+            assert len(ids)==sum('id' in x.attrib for x in tree.iter())
+            for a in tree.iter():
+                tags=a.get('class','').split()
+                if 'illustration' in tags:
+                    body+=1
+                    img=a.find('.//{*}img')
+                    assert posixpath.normpath(posixpath.join(posixpath.dirname(name),img.attrib['src'])) in images
+                if 'review-reference' in tags:
+                    foot=ids[a.attrib['href'][1:]]
+                    assert [y.get('href') for y in foot if 'review-backlink' in y.get('class','').split()]==['#'+a.attrib['id']]
+                    links+=1
+                if 'review' not in tags or not a.tag.endswith('}article'):continue
+                r=json.loads(base64.b64decode(a.attrib['data-maofan-review'],validate=True))
+                rid=r['id']
+                assert rid not in rows
+                pictures=[images[posixpath.normpath(posixpath.join(posixpath.dirname(name),x.attrib['src']))] for x in a.findall('.//{*}img')]
+                assert r['source']=='qimao-response' and r['bookId']=='synthetic'
+                if rid=='score':assert r['rating']==3 and not r['body'] and not pictures
+                elif rid=='same':assert r['body']=='书评' and len(pictures)==1
+                else:
+                    rnd,i=map(int,re.fullmatch('r([12])-([0-9]+)',rid).groups())
+                    assert rnd<=n and 0<=i<4000
+                    assert (r['chapterId'],r['anchor']['index'],r['anchor']['text'])==(f'c{i}',0,f'正文 c{i}')
+                    assert name==f'EPUB/text/chapter-{i+1}.xhtml'
+                    assert r['body']==f'段评{rnd}-{i}' and r['body'] in ''.join(a.itertext())
+                    assert pictures==([photos[rnd*4000+i]] if i%10==0 else [])
+                rows[rid]=(r,pictures)
+    assert len(rows)==2+4000*n and links==4000 and body==40,(len(rows),links,body)
+    total=sum(len(x[1]) for x in rows.values())
+    assert total==400*n+1
+    record=dict(mode=mode,round=n,sha256=sha(f.read_bytes()),reviewBindingsSha256=sha(json.dumps(rows,sort_keys=True).encode()),chapters=4000,rows=len(rows),reviewPhotos=total,bodyIllustrations=body,footnoteRoundTrips=links)
+    print(record)
+    return rows,record
+result=[]
+for mode in ('loaded','lazy'):
+    prior={}
+    for n in (1,2):
+        rows,record=inspect(mode,n)
+        assert all(rows[k]==v for k,v in prior.items())
+        if mode=='lazy':assert result[n-1]['reviewBindingsSha256']==record['reviewBindingsSha256']
+        prior=rows
+        result.append(record)
+(folder/'media-audit.json').write_text(json.dumps(result,indent=2))

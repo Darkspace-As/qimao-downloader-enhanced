@@ -1,10 +1,12 @@
+> 本页为早期结构审计，当前模块位置见交接说明。 [当前冻结与交接](HANDOVER.md)
+
 # 项目结构与 EPUB First 验收（2026-12-01）
 
 ## 已验证的基线
 - Head 81ffbd7ac7e905c5660ee9801291a085f3ee9843。
 - [CI #288](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164814)：178 项 Flutter、0 静态分析问题、3 项 Python 检查器测试；六种输出经过官方 EPUBCheck 5.4.0，均 0 fatal / error / warning / info。
-- [样本与报告](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164814/artifacts/15472035421)；[独立报告](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164814/artifacts/15472150202)。
-- [Build #73](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164930)：iOS 校验、编译、无签名 IPA 包装、归档全部成功。[产物](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164930/artifacts/15470883630)。归档 20947623 bytes，SHA256 1352dbed16441a6cca820fa43761a8c206c59792845dcab8cb19f66f9efb8914（归档摘要，不是 IPA 摘要）。其他平台跳过。均为新增扉页前基线，非新扉页版。
+- [样本与报告的运行记录](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164814)（旧附件 15472035421 已失效）；[独立报告的运行记录](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164814)（旧附件 15472150202 已失效）。
+- [Build #73](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164930)：iOS 校验、编译、无签名 IPA 包装、归档全部成功。[产物的运行记录](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164930)（旧附件 15470883630 已失效）。归档 20947623 bytes，SHA256 1352dbed16441a6cca820fa43761a8c206c59792845dcab8cb19f66f9efb8914（归档摘要，不是 IPA 摘要）。其他平台跳过。均为新增扉页前基线，非新扉页版。
 
 ## 代码职责核对
 检查 PR #1 变更文件列表及本次相关源码，未执行完整树逐字节审计。

@@ -1,3 +1,5 @@
+> 本页记录 2026-12-24 恢复开发时的计划，已由[新路线图](ROADMAP.md)接替。 [当前冻结与交接](HANDOVER.md)
+
 # 猫番 MaoFan · v3 恢复开发计划
 
 2026-12-24，用户确认恢复开发。从 RC25 后的 main 文档基线 9708725ad5fb5b12984203aef6f56f1abff8fe73 建立长期开发分支 dev/maofan-v3。历史 main、分支与 Release 保留；本分支普通提交触发 CI，不自动申请新 Release。

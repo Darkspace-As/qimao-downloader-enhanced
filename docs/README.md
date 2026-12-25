@@ -1,50 +1,31 @@
-# 项目文档导航
+# 猫番 · 文档索引
 
-[返回项目首页](../README.md)
+[返回首页](../README.md)　·　**2026-12-26 暂时冻结**　·　[AI 接管规范](../AGENTS.md)
 
-## 使用与技术规范
+## 当前版本
 
-| 文档 | 说明 |
+| 要了解的内容 | 从这里开始 |
 | --- | --- |
-| [EPUB First](EPUB_FIRST.md) | 电子书优先设计原则 |
-| [评论使用](REVIEW_USAGE.md) | 评论资料与导出 |
-| [评论来源接入](QIMAO_REVIEW_INTEGRATION.md) | 来源结构与导入格式 |
-| [分组脚注](GROUPED_FOOTNOTES.md) | 段评脚注设计 |
-| [扉页布局](TITLE_PAGE_LAYOUT_PLAN.md) | 扉页样式与预览 |
-| [原 README 存档](README_ARCHIVE_RC10.md) | 重写前完整说明（历史内容，非当前状态） |
+| 已实现哪些功能，哪些经过验证 | [开发进度](PROGRESS.md) · [变更记录](../CHANGELOG.md) |
+| 还有哪些问题，何时继续 | [已知问题](KNOWN_ISSUES.md) · [六阶段路线图](ROADMAP.md) |
+| 如何接手、定位有效提交 | [冻结与恢复交接](HANDOVER.md) |
+| 如何核对 IPA，如何在获准后运行 | [构建与安装](BUILD.md) |
+| 各项验证的实际结果 | [验收报告](../TEST_REPORT.md) · [08e8ad7 交付证据](archive/08e8ad7/README.md) |
+| 最新图标与界面截图 | [图标说明](MAOFAN_BRANDING.md) · [文档资源](assets/) |
 
-## 开发与验收
+## 设计与实现参考
 
-| 文档 | 说明 |
-| --- | --- |
-| [开发日志](CHANGELOG.md) | 历史记录及最近状态 |
-| [路线图](ROADMAP.md) | 历史阶段规划 |
-| [RC15](RC15_PARAGRAPH_COVERAGE.md) | 当前增量补评、验收及限制 |
-| [RC16–RC18](RC16_RC18_PLAN.md) | 后续智能采集与大容量计划 |
-| [RC10 / RC11](RC10_PLAN.md) | 历史评论系统开发记录 |
-| [RC9](RC9_HOTFIX.md) | 下载路径热修复、TXT 日志 |
-| [RC8 验收](RC8_ACCEPTANCE.md) | 专项验收与发行条件 |
-| [RC8 日志](RC8_REVIEW_DIAGNOSTICS.md) | 诊断与脱敏 |
-| [RC8 检查点](RC8_COLLECTION_CHECKPOINTS.md) | 评论缓存和暂停恢复 |
-| [RC8 补评](RC8_SUPPLEMENT.md) | 原文快照及 EPUB 审计 |
-| [RC8 后台下载](RC8_IOS_BACKGROUND.md) | iOS 后台传输 |
-| [RC7](RC7_PLAN.md) | 自动评论、目录分卷 |
-| [RC6](RC6_AUTOMATIC_REVIEWS.md) | 评论采集与评价中心 |
-| [RC5](RC5_PLAN.md) | 扉页、批量任务与文件管理 |
-| [CI](CI_BUILD.md) | 自动化验证 |
-| [iOS 构建](IOS_BUILD.md) | 候选包制作 |
-| [发行清单](RELEASE_CHECKLIST.md) | 验收条件 |
-| [结构审计](PROJECT_STRUCTURE_AUDIT.md) | 代码职责 |
-| [评论来源审计](REVIEW_SOURCE_AUDIT.md) | 来源边界 |
+以下文档保留当时的设计与取舍。具体功能、菜单和可用范围以当前代码及上方记录为准。
 
-其余历史文档和审计文件仍保留在本目录。各阶段记录反映当时状态；当前发行版本以 GitHub Releases 和首页为准。
+- [EPUB 优先原则](EPUB_FIRST.md) · [扉页布局](TITLE_PAGE_LAYOUT_PLAN.md) · [分组脚注](GROUPED_FOOTNOTES.md) · [应用内阅读器](IN_APP_READER.md)
+- [来源与评论审计](READER_SOURCE_REVIEW_AUDIT.md) · [七猫评论结构](QIMAO_REVIEW_INTEGRATION.md) · [番茄接入](FANQIE_INTEGRATION_PLAN.md) · [早期评论操作](REVIEW_USAGE.md)
+- [长篇与增量架构](LARGE_REVIEW_ARCHITECTURE.md) · [离线容量基准](LARGE_REVIEW_REFERENCE_BENCHMARK.md) · [工程结构](PROJECT_STRUCTURE_AUDIT.md) · [阅读器验证](READER_VALIDATION.md)
 
-- [长篇小说评论规模专项](LARGE_REVIEW_ARCHITECTURE.md)：SQLite 页存储、章节范围补评、百万级离线数据路线及验收标准。
+## 历史记录
 
-长期资料库、完整分卷与离线规模测试见 [长篇小说评论规模专项](LARGE_REVIEW_ARCHITECTURE.md)。
+- **v3 开发**　[逐轮交接](CODEX_HANDOFF.md) · [原开发计划](DEVELOPMENT_V3.md) · [归档前路线图](https://github.com/Darkspace-As/qimao-downloader-enhanced/blob/08e8ad753ace5b10a2fc796655eb86c2208e0cfa/docs/ROADMAP.md)
+- **早期发布**　[RC25 封存](PROJECT_FREEZE.md) · [历史变更](CHANGELOG.md) · [原 RC24 首页](README_ARCHIVE_RC24.md) · [原 RC10 首页](README_ARCHIVE_RC10.md)
+- **技术演进**　[RC8 检查点](RC8_COLLECTION_CHECKPOINTS.md) · [后台传输](RC8_IOS_BACKGROUND.md) · [诊断](RC8_REVIEW_DIAGNOSTICS.md) · [补评快照](RC8_SUPPLEMENT.md) · [RC15 覆盖](RC15_PARAGRAPH_COVERAGE.md) · [RC16–18 增量](RC16_RC18_PLAN.md) · [RC25 缓存缺口](RC25_CACHE_GAPS.md)
+- **早期工程资料**　[构建历史](CI_BUILD.md) · [iOS 历史](IOS_BUILD.md) · [旧验收清单](RELEASE_CHECKLIST.md) · [原增强版说明](archive/legacy/ENHANCED_README.md) · [原 EPUB 模块说明](archive/legacy/README_epub3.md) · [原源码打包备注](archive/legacy/SOURCE_ARCHIVE_NOTE.txt)
 
-最新评论生命周期策略见 [长篇评论专项文档](LARGE_REVIEW_ARCHITECTURE.md) 末尾：临时处理，完成后清理，而非永久归档。
-
-RC16 源码候选与验收边界见 [专项计划及实现记录](RC16_RC18_PLAN.md)。
-
-RC17 大容量本地增量合并及测试档位见 [专项计划](RC16_RC18_PLAN.md#rc17-源码候选不构建不发行)。
+保留其余 RC 计划与审计的原路径，避免破坏历史引用。`tool/freeze/` 是 RC25 的模板目录，链接与占位符按当时生成后的目标位置解析。冻结期间不要运行旧生成脚本。

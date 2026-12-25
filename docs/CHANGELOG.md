@@ -1,3 +1,5 @@
+> 历史变更记录。最近一轮开发与冻结说明见[项目变更记录](../CHANGELOG.md)。
+
 ## RC25 · 封存前预发行
 
 - 缓存缺口有界重新核验，新增段评缺口分类，保留书评原停止提示及原文件。
@@ -259,8 +261,8 @@
 
 ## 完整历史与验收资料
 
-- [原增强版交付记录](../ENHANCED_README.md)
-- [EPUB3 模块说明](../README_epub3.md)
+- [原增强版交付记录](archive/legacy/ENHANCED_README.md)
+- [EPUB3 模块说明](archive/legacy/README_epub3.md)
 - [阅读器 API](READER_API.md)
 - [Git 提交历史](https://github.com/Darkspace-As/qimao-downloader-enhanced/commits/main)
 

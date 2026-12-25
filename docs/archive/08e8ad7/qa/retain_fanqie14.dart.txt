@@ -1,0 +1,131 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
+import 'package:swiftcat_downloader/enhanced/download/fanqie_novel_bundle.dart';
+import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
+import 'package:swiftcat_downloader/enhanced/download/staged_epub.dart';
+import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
+import '../tool/export_download_sample.dart' show fixturePng;
+
+Future<void> main() async {
+  final dir = Directory('../fourteen');
+  const n = 257;
+  const key = {'source': 'fanqie', 'bookId': '314'};
+  const settings = DownloadEpubOptions(
+    bookReviewLimit: 2,
+    paragraphReviewLimit: 3,
+  );
+  String line(int i) => '第 $i 章的清晨 & 夜色 <溪水> 🌳';
+  String body(int i) => '山间\n${line(i)}\n归途';
+  var input = FanqieNovelBundle.parse(
+    jsonEncode({
+      ...key,
+      'title': '山间札记',
+      'author': '合成样书',
+      'version': 1,
+      'chapters': [
+        for (int i = 1; i <= n; i++)
+          {'id': '$i', 'title': '第 $i 章', 'content': body(i)},
+      ],
+      'reviews': [
+        {...key, 'type': 'book', 'id': 'score', 'rating': 2},
+        {...key, 'type': 'book', 'id': 'line', 'body': '山在水中。'},
+      ],
+      'reviewImages': [
+        {
+          'reviewId': 'line',
+          'images': [base64Encode(fixturePng(80, 60))],
+        },
+      ],
+    }),
+  );
+  final history = <String, dynamic>{
+    'source': 'fanqie',
+    'format': 'epub',
+    'bookId': input.book.bookId,
+    'title': input.book.title,
+    'author': input.book.author,
+    'requestedChapters': n,
+    'fanqieCatalog': FanqieNovelBundle.historyCatalog(input.book),
+  };
+  EpubReviewRecovery? old;
+  const points = [1, 60, 61, 128, 256, 257];
+  for (int round = 1; round <= 3; round++) {
+    final notes = [
+      for (final i in points)
+        Review(
+          type: ReviewType.paragraph,
+          source: 'fanqie',
+          bookId: '314',
+          id: 'p$round-$i',
+          chapterId: '$i',
+          body: '第 $round 轮 · 第 $i 章',
+          anchor: ReviewAnchor.capture(body(i).split('\n'), 1),
+        ),
+    ];
+    final data = DownloadReviewData(
+      paragraphComplete: true,
+      reviews: notes,
+      images: {
+        for (final r in notes)
+          r: [
+            EpubIllustration(
+              bytes: fixturePng(40 + round, 20 + int.parse(r.chapterId!)),
+              alt: '山色',
+            ),
+          ],
+      },
+    );
+    input = input.withSourceNotes(data).withSourceNotes(data);
+    final stage = StagedPublication(dir, fanqie: true);
+    final f = File('${dir.path}/fanqie-$round.epub');
+    try {
+      final output = await stage.render(
+        input.renderEpub(settings, 1, n, baseline: old),
+      );
+      if (output.paragraphReviewCount != points.length * round ||
+          output.bookRatingOnlyCount != 1 ||
+          output.bookReviewCount != 2 ||
+          output.paragraphChapterCount != points.length ||
+          output.paragraphImageCount != points.length * round ||
+          output.bookImageCount != 1)
+        throw StateError('write counts');
+      final hash = await stage.commit(f.path);
+      final (reopened, read) = await FileEpub.verified(
+        f,
+        hash,
+        (data) => FanqieNovelBundle.supplementInput(
+          history: history,
+          source: data,
+          input: '{"version":1,"reviews":[]}',
+        ),
+        background: true,
+      );
+      if (old != null)
+        EpubReviewRecovery.verifyPreserved(read, old.rows, media: old.media);
+      for (int i = 1; i <= n; i++) {
+        if (reopened.chapters['$i'] != body(i)) throw StateError('body $i');
+      }
+      if (read.rows.length != 2 + points.length * round ||
+          !read.supportsLosslessMerge ||
+          read.audit.warnings.isNotEmpty)
+        throw StateError('readback');
+      stdout.writeln(
+        jsonEncode({
+          'round': round,
+          'rows': read.rows.length,
+          'chapters': n,
+          'reviewPhotos': read.media.reviewCount,
+          'size': output.length,
+          'digest': hash,
+          'warnings': output.warnings,
+        }),
+      );
+      input = reopened;
+      old = read;
+    } finally {
+      await stage.dispose();
+    }
+  }
+}

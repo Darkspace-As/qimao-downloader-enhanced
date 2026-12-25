@@ -1,6 +1,8 @@
+> 历史首页，保留当时的版本、名称与使用说明。[查看当前猫番首页](../README.md)
+
 <div align="center">
 
-<img src="assets/logo.png" width="108" alt="灵猫小说下载器图标" />
+<img src="../assets/logo.png" width="108" alt="灵猫小说下载器图标" />
 
 # 灵猫小说下载器 · 增强版
 
@@ -14,7 +16,7 @@
 [![CI](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/workflows/ci.yml)
 [![Flutter](https://img.shields.io/badge/Flutter-3.38.3-02569B?style=flat-square&logo=flutter)](https://flutter.dev/)
 [![EPUB](https://img.shields.io/badge/EPUB-3-527c78?style=flat-square)](https://www.w3.org/publishing/epub3/)
-[![License](https://img.shields.io/badge/License-SSLA%201.0-lightgrey?style=flat-square)](LICENSE.md)
+[![License](https://img.shields.io/badge/License-SSLA%201.0-lightgrey?style=flat-square)](../LICENSE.md)
 
 **[下载 IPA](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases/download/v3.0.0-rc.5/qimao-ios-unsigned.ipa) · [全部发行版本](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases) · [使用教程](#快速上手) · [功能说明](#核心功能) · [开发文档](#开发文档)**
 
@@ -100,28 +102,28 @@ Flutter 工程保留 Android、macOS、Windows、Linux 与 Web 构建基础。rc
 
 - 任务管理分别展示正文核验、书评目标、气泡核验、段评采集、实际写入与请求预算；设置支持本地诊断日志、评论缓存和正文快照清理。
 - 新版生成的 EPUB 可通过历史菜单补评，另存副本；旧版无原文快照的文件不自动匹配。iOS HTTPS 正文采用系统后台传输，评论和 EPUB 处理受系统限制。
-- [RC8 验收清单](docs/RC8_ACCEPTANCE.md) · [诊断日志](docs/RC8_REVIEW_DIAGNOSTICS.md) · [采集检查点](docs/RC8_COLLECTION_CHECKPOINTS.md) · [补评](docs/RC8_SUPPLEMENT.md) · [后台传输](docs/RC8_IOS_BACKGROUND.md)。待 CI、候选包及真机验收，不保证来源提供完整评论。
+- [RC8 验收清单](RC8_ACCEPTANCE.md) · [诊断日志](RC8_REVIEW_DIAGNOSTICS.md) · [采集检查点](RC8_COLLECTION_CHECKPOINTS.md) · [补评](RC8_SUPPLEMENT.md) · [后台传输](RC8_IOS_BACKGROUND.md)。待 CI、候选包及真机验收，不保证来源提供完整评论。
 
 ### RC7 真机反馈改进（历史开发记录）
 
 - 设置中一次授权，选中书籍后自动载入评分及首批书评；关闭授权停止新增评论请求。
 - 下载时段评自动匹配原文章节；默认允许部分收录，评论异常不会让完整正文丢失。
 - 原书无分卷时默认生成「正文」目录组，也可按自定义章数或非空白字符数分卷，已有真实卷名优先。
-- [RC7 实现与验收边界](docs/RC7_PLAN.md)。长篇全量段评及真机行为尚未验收，当前版本仍受保守请求预算限制。
+- [RC7 实现与验收边界](RC7_PLAN.md)。长篇全量段评及真机行为尚未验收，当前版本仍受保守请求预算限制。
 
 
 RC6 候选评价中心支持评分、评价人数、评价评论数与来源提供的好中差评统计，手动资料及最近自动任务结果分开浏览，支持书评/段评筛选、昵称与正文搜索、点赞排序和全文查看。缺少真实来源值时显示未知；未确认时区的发布时间不作精确时间排序。此段为尚未发行的 main 功能，不代表 rc.5 IPA 已包含。
 
 ### RC6 自动评论收录与评价中心（main 候选，待发行验收）
 
-单本与批量 EPUB 下载任务可选择自动获取评分、评价人数、书评与段评。基于已取得的章节正文核对来源气泡标识，按照现有收录设置处理分页；重复或不匹配的段落不会猜测位置。请求达到预算或发生失败时，按本次部分导出许可处理，并显示收录进度及警告。成功结果提供十分钟会话缓存。默认每本最多 100 次请求、3 分钟预算，不保证全书全部评论。需要具备来源访问授权；新增自动流程尚未实机联网验收。详见 [RC6 自动收录说明](docs/RC6_AUTOMATIC_REVIEWS.md)。
+单本与批量 EPUB 下载任务可选择自动获取评分、评价人数、书评与段评。基于已取得的章节正文核对来源气泡标识，按照现有收录设置处理分页；重复或不匹配的段落不会猜测位置。请求达到预算或发生失败时，按本次部分导出许可处理，并显示收录进度及警告。成功结果提供十分钟会话缓存。默认每本最多 100 次请求、3 分钟预算，不保证全书全部评论。需要具备来源访问授权；新增自动流程尚未实机联网验收。详见 [RC6 自动收录说明](RC6_AUTOMATIC_REVIEWS.md)。
 
 
 ### 书评、段评与评价统计（main 开发中）
 
 在书籍详情打开「书评、段评与评分」，可尝试用户提供的首批公开评价请求，或导入有权使用的 JSON 响应。评分、评价人数、评价评论数分别展示并写入 EPUB 书籍信息页；已取得的书评与准确定位的段评可按现有内容收录设置导出。
 
-已增加直接读取真实书评和段评的 Python 脚本，并验证书评分页、段评续页和原文哈希定位。书籍详情支持首屏评分统计及下一页书评；脚本导出的段落映射与评论可导入后写入 EPUB。当前按指定页数采集，数据仅保存于当前会话，下载时收录评论需要允许部分导出。脚本命令及实测范围见 [评价资料接入与导入格式](docs/QIMAO_REVIEW_INTEGRATION.md)。这些改动尚未包含在已发布的 rc.5 IPA 中。
+已增加直接读取真实书评和段评的 Python 脚本，并验证书评分页、段评续页和原文哈希定位。书籍详情支持首屏评分统计及下一页书评；脚本导出的段落映射与评论可导入后写入 EPUB。当前按指定页数采集，数据仅保存于当前会话，下载时收录评论需要允许部分导出。脚本命令及实测范围见 [评价资料接入与导入格式](QIMAO_REVIEW_INTEGRATION.md)。这些改动尚未包含在已发布的 rc.5 IPA 中。
 
 ### EPUB 电子书制作
 
@@ -379,7 +381,7 @@ flutter build ios --release --no-codesign
 sh tool/package_ios_candidate.sh
 ```
 
-安装包、构建清单及校验文件输出至 `dist/ios-candidate/`。更多平台构建要求见对应工作流及 [iOS 构建说明](docs/IOS_BUILD.md)。
+安装包、构建清单及校验文件输出至 `dist/ios-candidate/`。更多平台构建要求见对应工作流及 [iOS 构建说明](IOS_BUILD.md)。
 
 ### 已验证发行基线
 
@@ -429,22 +431,22 @@ sh tool/package_ios_candidate.sh
 
 | 文档 | 内容 |
 | :--- | :--- |
-| [评价资料接入](docs/QIMAO_REVIEW_INTEGRATION.md) | 响应格式、书评段评导入、评价字段及线上验收边界 |
-| [核心规范](docs/EPUB_FIRST.md) | EPUB First 的范围与实施原则 |
-| [开发日志](docs/CHANGELOG.md) | 各阶段的改动与历史验收 |
-| [路线图](docs/ROADMAP.md) | 阶段规划 |
-| [RC5 开发计划](docs/RC5_PLAN.md) | 扉页细节、批量导入和任务管理 |
-| [扉页布局计划](docs/TITLE_PAGE_LAYOUT_PLAN.md) | 字号、区域位置与实时预览 |
-| [项目结构审计](docs/PROJECT_STRUCTURE_AUDIT.md) | 代码职责及审计边界 |
-| [验收清单](docs/RELEASE_CHECKLIST.md) | 发行条件及历史证据 |
-| [CI 构建说明](docs/CI_BUILD.md) | 自动化质量检查 |
-| [iOS 构建说明](docs/IOS_BUILD.md) | iOS 候选包生成 |
+| [评价资料接入](QIMAO_REVIEW_INTEGRATION.md) | 响应格式、书评段评导入、评价字段及线上验收边界 |
+| [核心规范](EPUB_FIRST.md) | EPUB First 的范围与实施原则 |
+| [开发日志](CHANGELOG.md) | 各阶段的改动与历史验收 |
+| [路线图](ROADMAP.md) | 阶段规划 |
+| [RC5 开发计划](RC5_PLAN.md) | 扉页细节、批量导入和任务管理 |
+| [扉页布局计划](TITLE_PAGE_LAYOUT_PLAN.md) | 字号、区域位置与实时预览 |
+| [项目结构审计](PROJECT_STRUCTURE_AUDIT.md) | 代码职责及审计边界 |
+| [验收清单](RELEASE_CHECKLIST.md) | 发行条件及历史证据 |
+| [CI 构建说明](CI_BUILD.md) | 自动化质量检查 |
+| [iOS 构建说明](IOS_BUILD.md) | iOS 候选包生成 |
 
 ## 许可与致谢
 
 本项目基于 [shing-yu/swiftcat-downloader-flutter](https://github.com/shing-yu/swiftcat-downloader-flutter) 增强开发，感谢原作者与相关 Flutter、EPUB 工具项目的贡献。
 
-保留原项目的 [SSLA 1.0 许可及署名](LICENSE.md)，遵守非商业使用等限制。项目并非七猫小说官方客户端，不代表平台提供版权授权、官方出版或发行服务。请仅处理自己有合法使用权的正文、封面、评论及图片。
+保留原项目的 [SSLA 1.0 许可及署名](../LICENSE.md)，遵守非商业使用等限制。项目并非七猫小说官方客户端，不代表平台提供版权授权、官方出版或发行服务。请仅处理自己有合法使用权的正文、封面、评论及图片。
 
 ---
 

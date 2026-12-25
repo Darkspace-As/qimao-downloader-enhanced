@@ -1,0 +1,13 @@
+{
+  "file": "MaoFan.ipa",
+  "sha256": "f21a9260a9d2c400585201d34917fedf4962c3ed562ae70301cab321f0b74646",
+  "bytes": 24480922,
+  "commit": "08e8ad753ace5b10a2fc796655eb86c2208e0cfa",
+  "bundle_id": "cn.staredges.swiftcat",
+  "version": "3.0.0",
+  "build": "202612035",
+  "platform": "iPhoneOS",
+  "signing_verified": false,
+  "install_verified": false,
+  "status": "unsigned-candidate"
+}

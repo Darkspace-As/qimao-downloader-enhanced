@@ -1,9 +1,11 @@
+> 本页为旧候选版记录，当前产物见[构建说明](BUILD.md)。 [当前冻结与交接](HANDOVER.md)
+
 # v3.0.0 EPUB First + 前置扉页验收
 
 ## 当前已验证基线（新增扉页前）
 
 - [CI #288](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164814) / head `81ffbd7`：178 Flutter tests、0 analyzer issues、3 Python tests；六种实际 EPUB 均通过官方 EPUBCheck 5.4.0（0 fatal/error/warning/info）。原生配置与历史磁盘测试通过。
-- [Build #73](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164930)：iOS 构建成功。[无签名 IPA 归档](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164930/artifacts/15470883630)，非新增扉页版。其他平台跳过。
+- [Build #73](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164930)：iOS 构建成功。[无签名 IPA 归档的运行记录](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46618164930)（旧附件 15470883630 已失效），非新增扉页版。其他平台跳过。
 - [项目结构与扉页审计](PROJECT_STRUCTURE_AUDIT.md)。已写入三个扉页模板、真实字段与封面复用、文案/显示开关、旧配置兼容、本书资料补充、三个回归测试、六本带扉页样本生成。新提交须重新验证全部门禁。
 
 ## 正式发布仍未完成
@@ -23,7 +25,7 @@
 
 - Head: `1e45cc9e347c33485828a4478d30dfee52927ef6`。
 - [Flutter validation #273](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46617365104)：锁文件通过、静态分析 0 问题、175/175 Flutter 测试、3 项 Python 测试、六本实际 EPUB 结构检查全部通过。
-- [六本 EPUB 样本](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46617365104/artifacts/15470653191)：真实构建归档 32221 bytes，SHA256 a2fda4af15c511bdaebeaba5702d31e23f1e356e8b3c68141ddfd0e5075c21a6，2026-12-15 09:33:31 UTC 到期。仅原创测试数据和占位图片。
+- [六本 EPUB 样本的运行记录](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46617365104)（旧附件 15470653191 已失效）：真实构建归档 32221 bytes，SHA256 a2fda4af15c511bdaebeaba5702d31e23f1e356e8b3c68141ddfd0e5075c21a6，2026-12-15 09:33:31 UTC 到期。仅原创测试数据和占位图片。
 - [Build candidate apps #67](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46617365144)：候选校验已成功；截至本次查看 iOS 编译仍在执行，不能当作已生成的新 IPA。
 
 ## 本轮新增验收门禁
@@ -46,7 +48,7 @@
 - PR #1 head: `c7b296a8d42348ed3a2503db7ef90fa40c4e4c9d`。
 - [Flutter validation #138](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46604364347)：严格锁文件通过，0 个静态分析问题，157 项 Flutter 测试、3 项 Python 测试全部通过。
 - [Build candidate apps #8](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46604364294)：严格门禁、iPhoneOS 编译、无签名打包、ZIP 完整性检查及归档成功；其他平台跳过。
-- [Actions artifact](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46604364294/artifacts/15464833721)：预计 2026-12-15 到期。
+- [Actions artifact的运行记录](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/runs/46604364294)（旧附件 15464833721 已失效，原预计到期日为 2026-12-15）。
 - IPA 实际字节数 21071912；SHA256 `8fce7ae9b958d69abf058452a96809d9a8574c5e98a4b8202a21227322af1693`。
 - manifest 记录的构建 checkout commit：`27e2d062bfb023735981ac0b63310c8d8f557b95`（PR 构建上下文，不等同于 head）。
 - 包内版本 1.1.0、build 202602050、Bundle ID cn.staredges.swiftcat；未签名，未安装。不能当作 v2.0.0 正式包。

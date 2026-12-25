@@ -1,0 +1,38 @@
+[
+  {
+    "file": "plain.epub",
+    "sha256": "23e10be5193a7b762798d0420b0b9574d912bffa17f3f81193091f84bcced23e",
+    "chapters": 4000,
+    "paragraphs": 256000,
+    "rows": 0,
+    "reviewPhotos": 0,
+    "footnoteRoundTrips": 0
+  },
+  {
+    "file": "fanqie-1.epub",
+    "sha256": "a512817f16ea4c6ce53fe10c69d79023081d0326ecf39d3fbfeaa87477b479e7",
+    "chapters": 257,
+    "paragraphs": 771,
+    "rows": 8,
+    "reviewPhotos": 7,
+    "footnoteRoundTrips": 6
+  },
+  {
+    "file": "fanqie-2.epub",
+    "sha256": "25c73068c462c921f75d6af1fc6d29f68f0659fcb6542e05720ad658c9f23622",
+    "chapters": 257,
+    "paragraphs": 771,
+    "rows": 14,
+    "reviewPhotos": 13,
+    "footnoteRoundTrips": 6
+  },
+  {
+    "file": "fanqie-3.epub",
+    "sha256": "d24fa66c295dec72c2e18e9152260953d8e29c85c55979d8f5d1627047f8987b",
+    "chapters": 257,
+    "paragraphs": 771,
+    "rows": 20,
+    "reviewPhotos": 19,
+    "footnoteRoundTrips": 6
+  }
+]

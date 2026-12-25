@@ -1,6 +1,8 @@
+> 历史首页，保留当时的版本、名称与使用说明。[查看当前猫番首页](../README.md)
+
 <div align="center">
 
-<img src="assets/logo.png" width="112" alt="猫番 MaoFan" />
+<img src="../assets/logo.png" width="112" alt="猫番 MaoFan" />
 
 # 猫番 MaoFan
 
@@ -12,7 +14,7 @@
 [![CI](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/workflows/ci.yml)
 [![Build](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Darkspace-As/qimao-downloader-enhanced/actions/workflows/build.yml)
 [![Flutter](https://img.shields.io/badge/Flutter-3.38.3-02569B?style=flat-square&logo=flutter)](https://flutter.dev/)
-[![License](https://img.shields.io/badge/License-SSLA%201.0-lightgrey?style=flat-square)](LICENSE.md)
+[![License](https://img.shields.io/badge/License-SSLA%201.0-lightgrey?style=flat-square)](../LICENSE.md)
 
 **[下载发行版](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases) · [快速上手](#快速上手) · [评论补充](#段评与多轮补评) · [开发文档](#项目文档) · [反馈问题](https://github.com/Darkspace-As/qimao-downloader-enhanced/issues)**
 
@@ -81,7 +83,7 @@
 | 05 · 补评 | 对有有效快照的 EPUB 主动开始新一轮补评，生成完整新副本 |
 | 06 · 阅读 | 在阅读器打开 EPUB；满意后清理不再需要的临时数据 |
 
-番茄服务配置、授权及来源差异见 [双来源说明](docs/FANQIE_INTEGRATION_PLAN.md) 与 [番茄审计](docs/FANQIE_AUDIT.md)。
+番茄服务配置、授权及来源差异见 [双来源说明](FANQIE_INTEGRATION_PLAN.md) 与 [番茄审计](FANQIE_AUDIT.md)。
 
 ## EPUB 电子书制作
 
@@ -201,7 +203,7 @@ RC18 增加可选本地 PNG/JPEG 附件 JSON：
 
 任务历史可查看状态、搜索书籍、打开与另存文件。删除记录与删除文件是不同操作；身份无法核验的文件不自动删除。卸载前请另存重要电子书。
 
-iOS HTTPS 正文下载由后台 URLSession 调度；评论处理、解压及 EPUB 生成仍受系统执行时间限制，不承诺强制退出后整任务自动完成。详见 [后台说明](docs/RC8_IOS_BACKGROUND.md)。
+iOS HTTPS 正文下载由后台 URLSession 调度；评论处理、解压及 EPUB 生成仍受系统执行时间限制，不承诺强制退出后整任务自动完成。详见 [后台说明](RC8_IOS_BACKGROUND.md)。
 
 诊断工具支持本地 TXT/JSONL 日志导出、评论缓存及快照清理；分享前请脱敏书籍 ID、任务信息及凭据，不公开无权分享的内容。
 
@@ -210,7 +212,7 @@ iOS HTTPS 正文下载由后台 URLSession 调度；评论处理、解压及 EPU
 <details>
 <summary>为什么设置20条书评却只有少量文字评论？</summary>
 
-来源评价总人数并不是文字书评数量。历史实测书籍 13177839 的1322条评价中，6条有文字，1316条仅评分；来源提供可核验纯评分时才补足设置目标，不能编造正文。详见 [折叠书评核对](docs/QIMAO_FOLDED_REVIEWS.md)。
+来源评价总人数并不是文字书评数量。历史实测书籍 13177839 的1322条评价中，6条有文字，1316条仅评分；来源提供可核验纯评分时才补足设置目标，不能编造正文。详见 [折叠书评核对](QIMAO_FOLDED_REVIEWS.md)。
 
 </details>
 
@@ -262,7 +264,7 @@ flutter test test/rc17_incremental_epub_test.dart --dart-define=RC18_SAMPLE_DIR=
 RC18_REQUIRE_INCREMENTAL=1 sh tool/validate_epub_samples.sh build/epub-samples
 ```
 
-RC18 发行门禁包括静态分析、全套 Flutter/Python 回归、4000章、原始/增量 EPUBCheck、四档容量矩阵、iOS 构建及 IPA 摘要。普通提交不自动发行；明确发行请求才允许发布新标签。任何失败不跳过。构建详见 [iOS](docs/IOS_BUILD.md) 与 [CI](docs/CI_BUILD.md)。
+RC18 发行门禁包括静态分析、全套 Flutter/Python 回归、4000章、原始/增量 EPUBCheck、四档容量矩阵、iOS 构建及 IPA 摘要。普通提交不自动发行；明确发行请求才允许发布新标签。任何失败不跳过。构建详见 [iOS](IOS_BUILD.md) 与 [CI](CI_BUILD.md)。
 
 ## 开发路线
 
@@ -281,15 +283,15 @@ RC18 发行门禁包括静态分析、全套 Flutter/Python 回归、4000章、�
 
 | 文档 | 说明 |
 | --- | --- |
-| [文档总览](docs/README.md) | 全部项目记录 |
-| [RC15](docs/RC15_PARAGRAPH_COVERAGE.md) | 增量补评与覆盖率 |
-| [RC16–RC18](docs/RC16_RC18_PLAN.md) | 智能采集、大容量、稳定性及验收 |
-| [评论使用](docs/REVIEW_USAGE.md) | 书评、段评与导入 |
-| [七猫接入](docs/QIMAO_REVIEW_INTEGRATION.md) | 来源与匹配边界 |
-| [大容量架构](docs/LARGE_REVIEW_ARCHITECTURE.md) | 临时索引与分卷 |
-| [EPUB First](docs/EPUB_FIRST.md) | 电子书设计原则 |
-| [阅读器验证](docs/READER_VALIDATION.md) | 兼容性验收 |
-| [更新日志](docs/CHANGELOG.md) · [路线图](docs/ROADMAP.md) | 历史与未来计划 |
+| [文档总览](README.md) | 全部项目记录 |
+| [RC15](RC15_PARAGRAPH_COVERAGE.md) | 增量补评与覆盖率 |
+| [RC16–RC18](RC16_RC18_PLAN.md) | 智能采集、大容量、稳定性及验收 |
+| [评论使用](REVIEW_USAGE.md) | 书评、段评与导入 |
+| [七猫接入](QIMAO_REVIEW_INTEGRATION.md) | 来源与匹配边界 |
+| [大容量架构](LARGE_REVIEW_ARCHITECTURE.md) | 临时索引与分卷 |
+| [EPUB First](EPUB_FIRST.md) | 电子书设计原则 |
+| [阅读器验证](READER_VALIDATION.md) | 兼容性验收 |
+| [更新日志](CHANGELOG.md) · [路线图](ROADMAP.md) | 历史与未来计划 |
 
 问题反馈请提供版本、系统、书籍 ID、复现步骤、任务截图及脱敏诊断日志：[提交 Issue](https://github.com/Darkspace-As/qimao-downloader-enhanced/issues)。
 
@@ -297,7 +299,7 @@ RC18 发行门禁包括静态分析、全套 Flutter/Python 回归、4000章、�
 
 感谢上游 [swiftcat-downloader-flutter](https://github.com/shing-yu/swiftcat-downloader-flutter) 及相关 Flutter、EPUB 工具作者。
 
-遵循原项目 [星缘工作室软件共享许可证 A（SSLA 1.0）](LICENSE.md)，保留原署名及非商业限制。该许可证不符合 OSI 开源定义。本项目非七猫、番茄官方客户端，不提供或代表任何版权授权；仅供有权使用的内容整理，不传播未经授权的作品及评论。
+遵循原项目 [星缘工作室软件共享许可证 A（SSLA 1.0）](../LICENSE.md)，保留原署名及非商业限制。该许可证不符合 OSI 开源定义。本项目非七猫、番茄官方客户端，不提供或代表任何版权授权；仅供有权使用的内容整理，不传播未经授权的作品及评论。
 
 ---
 
@@ -305,7 +307,7 @@ RC18 发行门禁包括静态分析、全套 Flutter/Python 回归、4000章、�
 
 **EPUB First · 让电子书独立于应用保存**
 
-[发行版](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases) · [文档](docs/README.md) · [问题反馈](https://github.com/Darkspace-As/qimao-downloader-enhanced/issues)
+[发行版](https://github.com/Darkspace-As/qimao-downloader-enhanced/releases) · [文档](README.md) · [问题反馈](https://github.com/Darkspace-As/qimao-downloader-enhanced/issues)
 
 </div>
 
@@ -313,7 +315,7 @@ RC18 发行门禁包括静态分析、全套 Flutter/Python 回归、4000章、�
 
 内容收录设置增加原生端自动连续采集选项；一次下载只建立一个任务，正文快照及临时 SQLite 在最终 EPUB 之前保存。选择本任务100/500/1000次总额度，顺序处理、500ms间隔、来源拒绝即停，不自动重置额度。暂停/预算耗尽后可在原任务恢复剩余额度或主动导出；临时任务最长24小时。普通输出仍受10,000条及64MiB正文读取边界，超长书大容量流式接入待完成。RC19 未完成真机验收，RC18 为当前发行基线。
 
-RC19 进一步提供每批100次自动调度、覆盖/热门/完整/章节顺序策略、正常结束自动导出部分版开关；手动暂停不导出。总额度不自动补充，须遵守来源允许的访问范围。详见 [RC19 专项记录](docs/RC19_PLAN.md)。
+RC19 进一步提供每批100次自动调度、覆盖/热门/完整/章节顺序策略、正常结束自动导出部分版开关；手动暂停不导出。总额度不自动补充，须遵守来源允许的访问范围。详见 [RC19 专项记录](RC19_PLAN.md)。
 
 ### RC20 历史连续补评修复候选
 
@@ -321,7 +323,7 @@ RC19 进一步提供每批100次自动调度、覆盖/热门/完整/章节顺序
 
 ### RC21 采集入口核验
 
-新建单本、批量、历史全书补评均在实际启动前明确确认有效总额度；旧快照仅作预选，不再由未保存的全局设置悄悄决定单轮。历史卡片、诊断末尾显示执行模式和额度；范围/独立副本仍显式单轮。详见 [审查记录](docs/RC21_REVIEW.md)。
+新建单本、批量、历史全书补评均在实际启动前明确确认有效总额度；旧快照仅作预选，不再由未保存的全局设置悄悄决定单轮。历史卡片、诊断末尾显示执行模式和额度；范围/独立副本仍显式单轮。详见 [审查记录](RC21_REVIEW.md)。
 
 ### RC22 外观与稳定性候选
 
@@ -340,4 +342,4 @@ RC19 进一步提供每批100次自动调度、覆盖/热门/完整/章节顺序
 - 结构化网络停止原因，合法本地部分导出不依赖来源仍可访问；主动暂停仍不自动生成文件。
 - SQLite 原子请求账本、兼容旧清单、任务连接复用；每批仅必要的状态写入。
 - 80/180/250动态批次、实际缺口预算、同快照有界气泡索引、已满足目标的段落跳过；日志/进度合并与性能指标。
-- 现有任务额度及500ms间隔不变，来源限流/拒绝停，网络中断不自动重试。详见 [RC24审查记录](docs/RC24_REVIEW.md)，发布与真机验收状态以实际结果为准。
+- 现有任务额度及500ms间隔不变，来源限流/拒绝停，网络中断不自动重试。详见 [RC24审查记录](RC24_REVIEW.md)，发布与真机验收状态以实际结果为准。

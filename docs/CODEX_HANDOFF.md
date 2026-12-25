@@ -1,3 +1,5 @@
+> 本页按时间保存 v3 逐轮记录，早期基线与待办仅适用于当时的提交。 [当前冻结与交接](HANDOVER.md)
+
 # 猫番 v3 开发交接
 
 开发分支 `dev/maofan-v3`。起点为远端 `82241bc4414e7f8debfb5502cfaa7891f3fe85b1`。保留 RC25 发布历史和 main。CI 固定 Flutter 3.38.3，使用已提交的 pubspec.lock。

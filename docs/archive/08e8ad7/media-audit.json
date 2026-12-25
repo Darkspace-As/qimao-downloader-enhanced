@@ -1,0 +1,46 @@
+[
+  {
+    "mode": "loaded",
+    "round": 1,
+    "sha256": "c593f0d3db5a492269a91c5a62c55d32f84fddd0bdbd37cab870f35210e677e7",
+    "reviewBindingsSha256": "aeeb7d3a06350c9e7632c85e704cb22f20f5212fda3e7481d1fa8ebdd586f075",
+    "chapters": 4000,
+    "rows": 4002,
+    "reviewPhotos": 401,
+    "bodyIllustrations": 40,
+    "footnoteRoundTrips": 4000
+  },
+  {
+    "mode": "loaded",
+    "round": 2,
+    "sha256": "b5c9af025948e6ecc1b6d215994558ce1e1f196eb46164234fcfaf2267ab6e3a",
+    "reviewBindingsSha256": "9c4b3929c702ad46ee251999fbdd635f5d32c2a92555d91fb662f106a881291a",
+    "chapters": 4000,
+    "rows": 8002,
+    "reviewPhotos": 801,
+    "bodyIllustrations": 40,
+    "footnoteRoundTrips": 4000
+  },
+  {
+    "mode": "lazy",
+    "round": 1,
+    "sha256": "2a969854cc6263d6546de9c55e1cf1967883a125bb405c5889ce5cdd8dbdeffe",
+    "reviewBindingsSha256": "aeeb7d3a06350c9e7632c85e704cb22f20f5212fda3e7481d1fa8ebdd586f075",
+    "chapters": 4000,
+    "rows": 4002,
+    "reviewPhotos": 401,
+    "bodyIllustrations": 40,
+    "footnoteRoundTrips": 4000
+  },
+  {
+    "mode": "lazy",
+    "round": 2,
+    "sha256": "966f62235e4260aeb8ed4e5b38ec0980657216d0548a7ea6d402ea53016c3f91",
+    "reviewBindingsSha256": "9c4b3929c702ad46ee251999fbdd635f5d32c2a92555d91fb662f106a881291a",
+    "chapters": 4000,
+    "rows": 8002,
+    "reviewPhotos": 801,
+    "bodyIllustrations": 40,
+    "footnoteRoundTrips": 4000
+  }
+]

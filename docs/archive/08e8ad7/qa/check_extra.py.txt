@@ -1,0 +1,64 @@
+from pathlib import Path
+import hashlib, json, xml.etree.ElementTree as ET, posixpath, zipfile, base64, re
+folder=Path(__file__).resolve().parent
+def sha(b):return hashlib.sha256(b).hexdigest()
+results=[]
+prior={}
+for rnd in range(4):
+    f=folder/('plain.epub' if not rnd else f'fanqie-{rnd}.epub')
+    n=257 if rnd else 4000
+    rows={}
+    links=0
+    refs=0
+    paragraphs=0
+    with zipfile.ZipFile(f) as z:
+        names=set(z.namelist())
+        assert len(z.namelist())==len(names) and z.testzip() is None
+        package=ET.fromstring(z.read('EPUB/package.opf'))
+        manifest={v.attrib['id']:v.attrib['href'] for v in package.findall('.//{*}item')}
+        order=[manifest[x.attrib['idref']] for x in package.findall('.//{*}itemref')]
+        assert [x for x in order if x.startswith('text/chapter-')]==[f'text/chapter-{i}.xhtml' for i in range(1,n+1)]
+        assert all(('EPUB/'+name in names) for name in manifest.values())
+        for name in names:
+            if not name.endswith('.xhtml'):continue
+            tree=ET.fromstring(z.read(name))
+            ids={x.attrib['id']:x for x in tree.iter() if 'id' in x.attrib}
+            assert len(ids)==sum('id' in x.attrib for x in tree.iter())
+            c=re.fullmatch(r'EPUB/text/chapter-(\d+)\.xhtml',name)
+            if c:
+                idx=int(c[1])
+                sec=next(node for node in tree.findall('.//{*}section') if node.get('class')=='chapter')
+                lines=[p.text for p in sec.findall('./{*}p') if p.get('class') is None]
+                exp=['山间',f'第 {idx} 章的清晨 & 夜色 <溪水> 🌳','归途'] if rnd else [f'正文 c{idx-1} 第{j}段。山坡的树叶被风轻轻吹动，河对岸有一束微光。' for j in range(64)]
+                assert lines==exp,(idx,lines[:2])
+                paragraphs+=len(lines)
+            for a in tree.iter():
+                tags=a.get('class','').split()
+                if 'review-reference' in tags:
+                    foot=ids[a.attrib['href'][1:]]
+                    assert [y.get('href') for y in foot if 'review-backlink' in y.get('class','').split()]==['#'+a.attrib['id']]
+                    links+=1
+                if 'review' not in tags or not a.tag.endswith('}article'):continue
+                r=json.loads(base64.b64decode(a.attrib['data-maofan-review'],validate=True))
+                rid=r['id']
+                assert rid not in rows and r['source']=='fanqie' and r['bookId']=='fanqie:314'
+                pictures=[sha(z.read(posixpath.normpath(posixpath.join(posixpath.dirname(name),x.attrib['src'])))) for x in a.findall('.//{*}img')]
+                if rid=='score':assert r['rating']==2 and not r['body'] and not pictures
+                elif rid=='line':assert r['body']=='山在水中。' and len(pictures)==1
+                else:
+                    v,i=map(int,re.fullmatch(r'p(\d+)-(\d+)',rid).groups())
+                    assert 1<=v<=rnd and i in [1,60,61,128,256,257] and i==idx
+                    assert (r['chapterId'],r['anchor']['index'],r['anchor']['text'])==(str(i),1,exp[1])
+                    assert r['body']==f'第 {v} 轮 · 第 {i} 章' and r['body'] in ''.join(a.itertext())
+                    assert len(pictures)==1
+                rows[rid]=(r,pictures)
+                refs+=len(pictures)
+        assert links==(6 if rnd else 0) and len(rows)==(2+rnd*6 if rnd else 0)
+        assert refs==(1+rnd*6 if rnd else 0)
+        assert paragraphs==(257*3 if rnd else 4000*64)
+        assert all(rows[k]==v for k,v in prior.items())
+        prior=rows
+        record=dict(file=f.name,sha256=sha(f.read_bytes()),chapters=n,paragraphs=paragraphs,rows=len(rows),reviewPhotos=refs,footnoteRoundTrips=links)
+        results.append(record)
+        print(record)
+(folder/'extra-audit.json').write_text(json.dumps(results,indent=2))

@@ -1,0 +1,29 @@
+from pathlib import Path
+import json,hashlib,statistics as st, subprocess as sp,sys
+here=Path('<AOT_DIRECTORY>')
+photos=Path('../nine/photos').resolve()
+if sys.argv[1] in ['run','extend']:
+ start=5 if sys.argv[1]=='extend' else 0
+ if start:assert len(Path('../fourteen/paired.jsonl').read_text().splitlines())==40
+ assert len({hashlib.sha256(p.read_bytes()).hexdigest() for p in photos.glob("*.png")})==800
+ with (Path('../fourteen/paired.jsonl')).open('a' if start else 'w',encoding='utf8') as dst:
+  for args in [['--body'],['--read-photos',str(photos)]]:
+   for n in range(start,15):
+    plans=['before','after']
+    if args[0]!='--body':plans.extend(['streamBefore','stream'])
+    for variant in (plans[n%len(plans):]+plans[:n%len(plans)]):
+     opts=['--stream-photos',str(photos)] if variant.startswith('stream') else args
+     if variant.startswith('stream'):variant='before' if variant=='streamBefore' else 'after'
+     for row in sp.check_output([here/('after.exe' if variant=='after' else 'before.exe'),*opts],encoding='utf8').splitlines():
+      info=json.loads(row)
+      assert info['chapters']==4000
+      if args[0]=='--body': assert info['bodyBytes']==22412960
+      else: assert info['rows']==2+4000*info['round'] and info['reviewImages']==1+400*info['round'] and info['bodyImages']==40
+      print(json.dumps(dict(case=opts[0],trial=n+1,variant=variant,**info)),file=dst,flush=True)
+items=[json.loads(line) for line in (Path('../fourteen/paired.jsonl')).read_text().splitlines()]
+for arg in ['--body','--read-photos','--stream-photos']:
+ for variant in ['before','after']:
+  group=[row for row in items if row['case']==arg and row['variant']==variant and row.get('round',2)==2]
+  if not group: continue
+  mem=[round(x['peakRssBytes']/1048576,2) for x in group]
+  print(arg,variant,mem,st.median(mem),st.median(x['elapsedMs'] for x in group))

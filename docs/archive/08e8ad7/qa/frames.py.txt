@@ -1,0 +1,24 @@
+"""Verify downloaded evidence, without rewriting a single pixel."""
+from pathlib import Path
+import sys, hashlib, json
+base=Path.cwd().parent
+sys.path.insert(0,str(base/'qa-lib'))
+from PIL import Image, ImageStat
+for arg in sys.argv[1:]:
+ folder=base/('sim-fourteen-'+arg)
+ data={}
+ seen={}
+ for p in sorted(folder.rglob('*.png')):
+  with Image.open(p) as im:
+   im.load()
+   st=ImageStat.Stat(im)
+   sig=hashlib.sha256(im.tobytes()).hexdigest()
+   valid=max(st.stddev[:3]) > 5
+   repeated=seen.get(sig)
+   if valid:seen[sig]=p.name
+   data[p.name]=dict(width=im.width,height=im.height,sha256=hashlib.sha256(p.read_bytes()).hexdigest(),blank=not valid,duplicate=repeated)
+ print(arg,len(data),'frames',sum(v['blank'] for v in data.values()),'blank',sum(bool(v['duplicate']) for v in data.values()),'duplicates')
+ for kind in ['iPhone','iPad']:
+  print(kind,','.join(k[len(kind)+1:-4] for k,v in data.items() if k.startswith(kind) and not v['blank'] and v['duplicate']==None))
+ print('rejected:',[k for k,v in data.items() if v['blank'] or v['duplicate']])
+ if data:(folder/'frame-check.json').write_text(json.dumps(data,indent=2))

@@ -1,0 +1,29 @@
+--- tool/benchmark_illustrated_supplement.dart
++++ build/retain_rounds14.dart
+@@ -6,7 +6,7 @@
+ // then run --read-photos DIR in a fresh process.
+ import 'dart:io';
+ import 'package:swiftcat_downloader/enhanced/download/staged_epub.dart';
+-import 'export_download_sample.dart' show fixturePng;
++import '../tool/export_download_sample.dart' show fixturePng;
+ import 'dart:convert';
+ import 'package:swiftcat_downloader/models/book.dart';
+ import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
+@@ -173,6 +173,7 @@
+       mark('render');
+       if (result.warnings.isNotEmpty) throw StateError('Invalid book');
+       await stage.commit('${dir.path}/body.epub');
++      await File('${dir.path}/body.epub').copy('../fourteen/plain.epub');
+       mark('commit');
+       stdout.writeln(
+         jsonEncode({
+@@ -255,6 +256,9 @@
+           b.paragraphChapterCount != n) {
+         throw StateError('Invalid merge');
+       }
++      final copy = File('../fourteen/${stream?'lazy':'loaded'}-$round.epub');
++      if (await copy.exists()) throw StateError('Test destination already exists');
++      await File(path).copy(copy.path);
+       prior = recovered.rows;
+       mark('readBack');
+       final hash = await WorkspaceEpubMedia.save(dir, recovered.media);
