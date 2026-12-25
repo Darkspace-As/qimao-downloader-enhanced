@@ -1,6 +1,9 @@
 // Separate simulator-only entry point. No fixture, navigation driver or
 // consent override is used by lib/main.dart or the device Release build.
 import 'dart:io';
+import 'dart:convert';
+import 'package:sqflite/sqflite.dart' show databaseFactory;
+import 'package:swiftcat_downloader/enhanced/library/library_store.dart';
 import 'package:swiftcat_downloader/ui/screens/epub_configuration_editor.dart';
 import 'package:swiftcat_downloader/enhanced/epub_configuration.dart';
 import 'package:swiftcat_downloader/ui/widgets/appearance_controls.dart';
@@ -18,7 +21,7 @@ import 'package:swiftcat_downloader/providers/book_provider.dart';
 import 'package:swiftcat_downloader/providers/reader_tasks.dart';
 import 'package:swiftcat_downloader/ui/screens/home_screen.dart';
 import 'package:swiftcat_downloader/ui/screens/account_screen.dart';
-import 'package:swiftcat_downloader/ui/screens/library_screen.dart';
+import 'package:swiftcat_downloader/ui/screens/library_screen_native.dart';
 import 'package:swiftcat_downloader/ui/screens/enhanced_export_screen.dart';
 import 'package:swiftcat_downloader/ui/screens/download_center_screen.dart';
 import 'package:swiftcat_downloader/ui/screens/book_review_preview_screen.dart';
@@ -196,6 +199,61 @@ Future<void> drive(File Function(String) signal) async {
     await Future<void>.delayed(const Duration(milliseconds: 750));
   }
 
+  // Exercise the device SQLite plugin on a private disposable database.
+  // A screenshot of an SQL error can be nonblank and unique.
+  Future<LibraryStore> openFixture() async {
+    final dir = await Directory.systemTemp.createTemp('maofan-library-');
+    final path = '${dir.path}/fixture.sqlite';
+    final source = jsonEncode({
+      'bookId': 'fixture-book',
+      'title': book.title,
+      'author': book.author,
+      'chapters': [
+        {'id': 'c1', 'title': '溪谷', 'content': book.intro},
+      ],
+    });
+    final writer = await LibraryStore.open(databaseFactory, path);
+    try {
+      await writer.importSource(source);
+      await writer.setFavorite('fixture-book', true);
+    } finally {
+      await writer.close();
+    }
+    final reader = await LibraryStore.open(databaseFactory, path);
+    try {
+      if (await reader.readSource('fixture-book') != source ||
+          !(await reader.list()).single.favorite) {
+        throw StateError('Library round trip failed');
+      }
+      stage('library reopened');
+      return reader;
+    } catch (_) {
+      await reader.close();
+      rethrow;
+    }
+  }
+
+  Future<void> verifyShelf() async {
+    stage('library database');
+    for (var i = 0; i < 120; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      var loaded = false, failed = false;
+      void inspect(Element e) {
+        final w = e.widget;
+        if (w is Text && ModalRoute.of(e)?.isCurrent == true) {
+          if (w.data == '共 1 本 · 当前 1 本') loaded = true;
+          if (w.data == '重新加载书库') failed = true;
+        }
+        e.visitChildren(inspect);
+      }
+
+      inspect(nav.context as Element);
+      if (failed) throw StateError('Could not open the library');
+      if (loaded) return;
+    }
+    throw StateError('Library list did not load');
+  }
+
   for (final entry in <String, Widget>{
     'fanqie': const HomeScreen(initialTab: 1),
     'book-settings': const HomeScreen(initialTab: 2),
@@ -212,10 +270,11 @@ Future<void> drive(File Function(String) signal) async {
     'tasks': const DownloadCenterScreen(),
     'accounts': const AccountScreen(),
     'theme': const AppearanceSettingsScreen(),
-    'library': const LibraryScreen(),
+    'library': LibraryScreen(openStore: openFixture),
     'export': const EnhancedExportScreen(),
   }.entries) {
     nav.push(MaterialPageRoute<void>(builder: (_) => entry.value));
+    if (entry.key == 'library') await verifyShelf();
     await capture(entry.key);
     final sheet = switch (entry.key) {
       'book-settings' => 'metadata-form',

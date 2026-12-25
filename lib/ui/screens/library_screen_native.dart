@@ -62,7 +62,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
     try {
       await action();
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (!mounted) return;
+      // Database and filesystem exceptions may contain SQL, paths or data.
+      setState(() => _error = _store == null
+          ? '书库暂时无法打开，请检查可用空间后重新加载。'
+          : e is FormatException && e.source == null
+              ? e.message
+              : '书库操作失败，请检查文件和可用空间后重试。');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -74,7 +80,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
       if (!mounted) { await store.close(); return; }
       _store = store;
     }
-    await _refresh();
+    try {
+      await _refresh();
+    } catch (_) {
+      if (mounted) {
+        final failed = _store;
+        _store = null;
+        _books = [];
+        await failed?.close();
+      }
+      rethrow;
+    }
   }
 
   Future<void> _refresh() async {
@@ -366,7 +382,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
         if (_busy) const LinearProgressIndicator(),
         const SizedBox(height: 12),
         Text('本地书架', style: Theme.of(context).textTheme.headlineSmall),
-        Text('共 ${_books.length} 本 · 当前 ${visible.length} 本'),
+        if (_store != null)
+          Text('共 ${_books.length} 本 · 当前 ${visible.length} 本'),
         const Text('导入自有或获授权的正文 JSON，最多 10 MB、5000 章；阅读时自动加载该书已有的本地评论。'),
         const SizedBox(height: 16),
         if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
@@ -393,7 +410,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               onSelected: (_) => setState(() => _tag = tag)),
         ]),
         const SizedBox(height: 12),
-        if (visible.isEmpty && !_busy)
+        if (visible.isEmpty && !_busy && _store != null && _error == null)
           const Padding(padding: EdgeInsets.symmetric(vertical: 32), child: Center(child: Text('暂无符合条件的书籍'))),
         LayoutBuilder(builder: (context, constraints) {
           final columns = constraints.maxWidth >= 1000 ? 3 : constraints.maxWidth >= 640 ? 2 : 1;

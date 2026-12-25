@@ -58,7 +58,9 @@ class LibraryStore {
       version: 3,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
-        await db.execute('PRAGMA busy_timeout = 5000');
+        // SQLite returns a row even on assignment. The Darwin driver
+        // rejects that result on execute(), aborting library startup.
+        await db.rawQuery('PRAGMA busy_timeout = 5000');
       },
       onCreate: (db, version) async {
         await db.execute('''
