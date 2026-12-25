@@ -41,6 +41,7 @@ dependencies:
 
   # 网络与数据处理
   dio: ^5.4.0                  # 功能强大的 HTTP 客户端
+  ffi: ^2.2.0
   crypto: ^3.0.3               # 用于 MD5 签名
   encrypt: ^5.0.3              # 用于 AES 加解密
   archive: ^4.7.0              # Deflate.inputSize，锁文件仍为 4.7.1

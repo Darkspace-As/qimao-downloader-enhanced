@@ -25,8 +25,9 @@ class EpubPackageIndex {
 
   static EpubPackageIndex parse(String xml) {
     final media = <String, String>{};
-    final paths = <String, String>{};
-    final spine = <String>{};
+    // A consumed id remains reserved for duplicate detection. Release its
+    // destination and avoid a second set of every spine id.
+    final paths = <String, String?>{};
     var chapters = 0, manifests = 0, spines = 0;
     var foundId = false, foundDescription = false;
     int? reviewsAfter;
@@ -64,17 +65,19 @@ class EpubPackageIndex {
               media.containsKey(path)) {
             throw StateError('清单资源缺失或重复');
           }
-          media[path] = mime;
+          media[path] = mime == 'application/xhtml+xml'
+              ? 'application/xhtml+xml'
+              : mime;
           paths[id] = path;
         } else if (parent == 'spine' && name == 'itemref') {
           final id = _attribute(event, 'idref');
           final path = paths[id];
           if (id == null ||
-              !spine.add(id) ||
               path == null ||
               media[path] != 'application/xhtml+xml') {
             throw StateError('书脊资源重复或不存在');
           }
+          paths[id] = null;
           if (path.startsWith('text/chapter-')) {
             chapters++;
             if (path != 'text/chapter-$chapters.xhtml') {

@@ -1,6 +1,8 @@
 // Separate simulator-only entry point. No fixture, navigation driver or
 // consent override is used by lib/main.dart or the device Release build.
 import 'dart:io';
+import 'package:crypto/crypto.dart';
+import 'package:swiftcat_downloader/enhanced/download/publication_digest.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,6 +48,12 @@ Future<void> main() async {
 Future<void> drive(File Function(String) signal) async {
   void stage(String name) => signal('stage').writeAsStringSync(name);
   const glass = MethodChannel('maofan/glass');
+  stage('system digest');
+  final bytes = Uint8List.fromList(List.generate(131079, (i) => i & 255));
+  if (!usesSystemDigest ||
+      photoDigest(bytes) != sha256.convert(bytes).toString()) {
+    throw StateError('Simulator file verification provider unavailable');
+  }
   stage('native support');
   if (await glass.invokeMethod<bool>('supported') != true) {
     throw StateError('Missing native bridge');

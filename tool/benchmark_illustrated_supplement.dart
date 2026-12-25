@@ -138,6 +138,13 @@ Future<void> runTrial(
     rating: 3,
   );
   final watch = Stopwatch()..start();
+  final phaseMs = <String, int>{};
+  var previous = 0;
+  void mark(String phase) {
+    final now = watch.elapsedMilliseconds;
+    phaseMs[phase] = now - previous;
+    previous = now;
+  }
   if (body) {
     final stage = StagedPublication(dir);
     try {
@@ -153,8 +160,10 @@ Future<void> runTrial(
           chapterImages: art,
         ),
       );
+      mark('render');
       if (result.warnings.isNotEmpty) throw StateError('Invalid book');
       await stage.commit('${dir.path}/body.epub');
+      mark('commit');
       stdout.writeln(
         jsonEncode({
           'chapters': n,
@@ -163,6 +172,7 @@ Future<void> runTrial(
             (sum, text) => sum + utf8.encode(text).length,
           ),
           'elapsedMs': watch.elapsedMilliseconds,
+          'phaseMs': phaseMs,
           'peakRssBytes': ProcessInfo.maxRss,
           'epubBytes': result.length,
         }),
@@ -175,6 +185,7 @@ Future<void> runTrial(
   List<Review> prior = [];
   PreservedEpubMedia media = PreservedEpubMedia.empty;
   for (var round = 1; round <= 2; round++) {
+    previous = watch.elapsedMilliseconds;
     final next = List.generate(
       n,
       (i) => Review(
@@ -213,8 +224,10 @@ Future<void> runTrial(
           preservedMedia: media,
         ),
       );
+      mark('render');
       final path = '${dir.path}/round$round.epub';
       final digest = await stage.commit(path);
+      mark('commit');
       final recovered = await FileEpub.verified(
         File(path),
         digest,
@@ -233,9 +246,12 @@ Future<void> runTrial(
         throw StateError('Invalid merge');
       }
       prior = recovered.rows;
+      mark('readBack');
       final hash = await WorkspaceEpubMedia.save(dir, recovered.media);
+      mark('pack');
       media = await WorkspaceEpubMedia.load(dir, hash);
       recovered.media.verifyIn(media);
+      mark('reload');
       stdout.writeln(
         jsonEncode({
           'round': round,
@@ -246,6 +262,7 @@ Future<void> runTrial(
           'reviewImages': media.reviewCount,
           'bodyImages': media.chapterCount,
           'elapsedMs': watch.elapsedMilliseconds,
+          'phaseMs': phaseMs,
           'peakRssBytes': ProcessInfo.maxRss,
           'epubBytes': b.length,
         }),

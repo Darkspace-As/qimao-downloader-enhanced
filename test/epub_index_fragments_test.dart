@@ -1,10 +1,72 @@
 import 'dart:convert';
 
+import 'package:archive/archive.dart';
+import 'package:swiftcat_downloader/enhanced/epub_zip.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart';
 import 'package:xml/xml.dart';
+import 'package:swiftcat_downloader/enhanced/download/epub_package_index.dart';
 
 void main() {
+  test('duplicate local and central names fail before readback', () {
+    final data = memoryEpub([
+      ArchiveFile.bytes('mimetype', utf8.encode('application/epub+zip')),
+      ArchiveFile.bytes('xyz-a.xhtml', [1]),
+      ArchiveFile.bytes('xyz-b.xhtml', [2]),
+    ]);
+    final bytes = data.bytes;
+    final raw = latin1.decode(bytes);
+    final locations = 'xyz-b.xhtml'.allMatches(raw);
+    expect(locations, hasLength(2));
+    for (final match in locations) {
+      bytes[match.start + 4] = 'a'.codeUnitAt(0);
+    }
+    expect(
+      () => data.inspect((_) => fail('duplicate exposed')),
+      throwsStateError,
+    );
+  });
+
+  test('spine and manifest detect aliases, missing ids, duplicates and reordering', () {
+    const data =
+        '<package unique-identifier="book-id">'
+        '<metadata><identifier id="book-id">abc</identifier></metadata>'
+        '<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml"/>'
+        '<item id="chapter-1" href="text/chapter-1.xhtml" media-type="application/xhtml+xml"/>'
+        '<item id="c2" href="text/chapter-2.xhtml" media-type="application/xhtml+xml"/>'
+        '<item id="chapter-3" href="text/chapter-3.xhtml" media-type="application/xhtml+xml"/>'
+        '</manifest><spine><itemref idref="chapter-1"/><itemref idref="c2"/>'
+        '<itemref idref="chapter-3"/></spine></package>';
+    final index = EpubPackageIndex.parse(data);
+    expect(index.chapterCount, 3);
+    expect(index.media.length, 4);
+    for (var i = 1; i <= 3; i++) {
+      expect(index.media['text/chapter-$i.xhtml'], 'application/xhtml+xml');
+    }
+    for (final key in [
+      'text/chapter-0.xhtml',
+      'text/chapter-01.xhtml',
+      'text/chapter-4.xhtml',
+      'text/chapter-+1.xhtml',
+    ]) {
+      expect(index.media.containsKey(key), isFalse);
+    }
+    for (final broken in [
+      data.replaceFirst('id="c2"', 'id="chapter-1"'),
+      data.replaceFirst('text/chapter-2.xhtml', 'text/chapter-1.xhtml'),
+      data.replaceFirst('idref="c2"', 'idref="chapter-1"'),
+      data.replaceFirst('idref="chapter-1"', 'idref="chapter-01"'),
+      data.replaceFirst('idref="chapter-3"', 'idref="c2"'),
+      data.replaceFirst('idref="chapter-1"', 'idref="c2"'),
+      data.replaceFirst(
+        'chapter-1.xhtml" media-type="application/xhtml+xml"',
+        'chapter-1.xhtml" media-type="image/png"',
+      ),
+    ]) {
+      expect(() => EpubPackageIndex.parse(broken), throwsStateError);
+    }
+  });
+
   test('chunked multilingual indexes preserve order, insertion and rollback', () {
     final chapters = List.generate(
       513,

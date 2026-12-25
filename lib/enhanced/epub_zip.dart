@@ -84,14 +84,15 @@ abstract class EpubData {
   T inspect<T>(T Function(Archive archive) visit) {
     final input = open();
     try {
-      final names = <String>{};
+      // Archive indexes by name and replaces duplicates. Compare the
+      // physical entry count before exposing the archive to any consumer.
+      var entries = 0;
       final archive = ZipDecoder().decodeStream(
         input,
         verify: true,
-        callback: (file) {
-          if (!names.add(file.name)) throw StateError('原 EPUB 资源重名');
-        },
+        callback: (_) => entries++,
       );
+      if (entries != archive.length) throw StateError('原 EPUB 资源重名');
       return visit(archive);
     } finally {
       input.closeSync();

@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:archive/archive.dart';
-import 'package:crypto/crypto.dart';
+import 'photo_digest_web.dart' if (dart.library.io) 'publication_digest.dart' show photoDigest;
 import 'package:xml/xml.dart';
 import 'package:xml/xml_events.dart';
 import 'epub_package_index.dart';
@@ -30,7 +30,7 @@ class ReviewDocumentChecks {
       _rows.putIfAbsent(article, () => ReviewEpubAudit._record(article));
 
   String digest(ArchiveFile file) =>
-      _digests.putIfAbsent(file, () => sha256.convert(file.content).toString());
+      _digests.putIfAbsent(file, () => photoDigest(file.content));
 }
 
 // Bounded managed inflation avoids one native decompressor per short chapter.
@@ -205,7 +205,7 @@ class ReviewEpubAudit {
         try {
           if (!BookReviewImages.supportedBytes(bytes)) return '';
           if ((ext == 'png') != (bytes.first == 137)) return '';
-          final digest = checks?.digest(asset) ?? sha256.convert(bytes).toString();
+          final digest = checks?.digest(asset) ?? photoDigest(bytes);
           return incremental == null || digest == incremental.group(1) ? digest : '';
         } finally {
           if (releaseContents) asset.clear();

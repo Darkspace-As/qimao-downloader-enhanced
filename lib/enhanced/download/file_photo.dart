@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
-import 'package:crypto/crypto.dart';
+import 'publication_digest.dart';
 import '../epub_zip.dart';
 
 /// Only plain STORE entries from the app's own canonical image paths are
@@ -57,7 +57,7 @@ class FilePhoto implements EpubImageRef {
       offset,
       bytes.length,
       bytes.first == 137,
-      digest ?? sha256.convert(bytes).toString(),
+      digest ?? photoDigest(bytes),
     );
   }
 
@@ -118,7 +118,7 @@ class FilePhoto implements EpubImageRef {
         position += n;
       }
       if (handle.lengthSync() != _size ||
-          sha256.convert(bytes).toString() != digest) {
+          photoDigest(bytes) != digest) {
         throw EpubPhotoChanged();
       }
       return bytes.asUnmodifiableView();
