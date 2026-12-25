@@ -110,14 +110,15 @@ class StagedPublication {
       final path = _reserve().path;
       final photos = File(p.join(_temp!.path, 'review-photos.tmp'));
       if (job.images.isNotEmpty) onStatus?.call('正在整理本轮评论配图');
-      final prepared = await stagePhotos(
+      // Release the original eager batch before the long worker await.
+      job = await stagePhotos(
         job,
         photos,
         () => _photos = photos,
         onStatus: onStatus,
       );
       onStatus?.call('正在准备 EPUB 正文与目录');
-      final (output, digest) = await _worker(this, prepared, events?.sendPort);
+      final (output, digest) = await _worker(this, job, events?.sendPort);
       final data = output.data;
       if (data is! FileEpub || data._file.path != path) {
         throw StateError('后台生成的 EPUB 文件不匹配');

@@ -7,6 +7,7 @@ import 'package:xml/xml.dart';
 import '../reviews/review.dart';
 import '../../models/book.dart';
 import 'review_epub_audit.dart';
+import 'epub_documents.dart';
 import 'preserved_epub_media.dart';
 
 /// Recover only metadata attached to actually rendered comments in a verified
@@ -55,11 +56,13 @@ class EpubReviewRecovery {
     List<Review>? expectedRows,
   }) {
     if (data.length > maxFileBytes) throw StateError('原 EPUB 超过补评读取上限');
-    return data.inspect((archive) => _recover(data, archive, book, onChapter, reuse, expectedPhotos, expectedRows));
+    return EpubDocuments.inspect(data, book.catalog.length,
+      (archive, documents) => _recover(data, archive, book, onChapter, reuse, expectedPhotos, expectedRows, documents),
+      maxExpanded: maxExpandedBytes, maxDocument: maxMetadataBytes);
   }
 
   static EpubReviewRecovery _recover(EpubData data, Archive archive, Book book,
-      void Function(String, String)? onChapter, PreservedEpubMedia reuse, Map<String,List<EpubIllustration>> expectedPhotos, List<Review>? expectedRows) {
+      void Function(String, String)? onChapter, PreservedEpubMedia reuse, Map<String,List<EpubIllustration>> expectedPhotos, List<Review>? expectedRows, [EpubDocuments? documents]) {
     var expandedBytes = 0;
     final files = <String, ArchiveFile>{};
     for (final file in archive.files) {
@@ -85,7 +88,7 @@ class EpubReviewRecovery {
     var packageVerified = false;
     var description = '';
     final chapters = <int>{};
-    final audit = ReviewEpubAudit.inspectArchive(archive,
+    final audit = ReviewEpubAudit.inspectArchive(archive, documents: documents,
         onChapterChecked: data.onChapterChecked, releaseContents: true, onIndex: (index) {
       description = index.description;
       packageVerified = index.identifier == book.bookId;

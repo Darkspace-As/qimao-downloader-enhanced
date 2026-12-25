@@ -1,5 +1,7 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'package:xml/xml_events.dart';
+import '../epub_zip.dart' show EpubZipNames;
 
 class _Events implements Sink<List<XmlEvent>> {
   final batch = <XmlEvent>[];
@@ -44,6 +46,38 @@ Iterable<XmlEvent> _events(List<int> bytes) sync* {
   yield* output.batch;
 }
 
+// The built-in writer emits a contiguous prefix of chapter-N identifiers
+// paired with text/chapter-N.xhtml. Two counters can represent its manifest
+// and consumed spine without retaining thousands of strings. All other
+// entries, including noncanonical aliases, stay in the exact lookup tables.
+class _Manifest extends UnmodifiableMapBase<String, String> {
+  static const xhtml = 'application/xhtml+xml';
+  final other = <String, String>{};
+  int chapters = 0;
+
+  bool hasNumber(String value, String prefix, String suffix) {
+    final n = EpubZipNames.chapterNumber(value, start: prefix, suffix: suffix);
+    return n > 0 && n <= chapters;
+  }
+
+  @override
+  String? operator [](Object? path) =>
+      path is String && hasNumber(path, 'text/chapter-', '.xhtml')
+      ? xhtml
+      : other[path];
+
+  @override
+  bool containsKey(Object? key) => this[key] != null;
+
+  @override
+  Iterable<String> get keys sync* {
+    yield* other.keys;
+    for (var n = 1; n <= chapters; n++) {
+      yield 'text/chapter-$n.xhtml';
+    }
+  }
+}
+
 /// A single OPF pass for the app's ordinary and incremental publications.
 /// The temporary ID table is released before chapter verification starts.
 class EpubPackageIndex {
@@ -78,7 +112,7 @@ class EpubPackageIndex {
   static EpubPackageIndex fromBytes(List<int> xml) => _parse(_events(xml));
 
   static EpubPackageIndex _parse(Iterable<XmlEvent> events) {
-    final media = <String, String>{};
+    final media = _Manifest();
     // A consumed id remains reserved for duplicate detection. Release its
     // destination and avoid a second set of every spine id.
     final paths = <String, String?>{};
@@ -111,15 +145,27 @@ class EpubPackageIndex {
               mime == null ||
               mime.isEmpty ||
               paths.containsKey(id) ||
+              media.hasNumber(id, 'chapter-', '') ||
               media.containsKey(path)) {
             throw StateError('清单资源缺失或重复');
           }
-          media[path] = mime == 'application/xhtml+xml'
-              ? 'application/xhtml+xml'
-              : mime;
-          paths[id] = path;
+          if (media.chapters < 65535 &&
+              mime == _Manifest.xhtml &&
+              id == 'chapter-${media.chapters + 1}' &&
+              path == 'text/$id.xhtml') {
+            media.chapters++;
+          } else {
+            media.other[path] = mime == _Manifest.xhtml
+                ? _Manifest.xhtml
+                : mime;
+            paths[id] = path;
+          }
         } else if (parent == 'spine' && name == 'itemref') {
           final id = _attribute(event, 'idref');
+          if (chapters < media.chapters && id == 'chapter-${chapters + 1}') {
+            chapters++;
+            continue;
+          }
           final path = paths[id];
           if (id == null ||
               path == null ||
@@ -160,7 +206,10 @@ class EpubPackageIndex {
         !foundId ||
         identifier.isEmpty ||
         media['nav.xhtml'] != 'application/xhtml+xml' ||
-        media.keys.where((k) => k.startsWith('text/chapter-')).length !=
+        media.chapters +
+                media.other.keys
+                    .where((k) => k.startsWith('text/chapter-'))
+                    .length !=
             chapters ||
         media.containsKey('reviews.xhtml') != (reviewsAfter != null)) {
       throw StateError('书籍元数据、清单或书脊不完整');

@@ -9,6 +9,7 @@ import '../reviews/review.dart';
 import 'review_diagnostics.dart';
 import 'review_epub_audit.dart';
 import 'epub_review_recovery.dart';
+import 'epub_documents.dart';
 import 'preserved_epub_media.dart';
 export 'preserved_epub_media.dart' show PreservedEpubMedia;
 import 'paragraph_collection_plan.dart';
@@ -494,8 +495,10 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
   } else {
     final plain = selected.isEmpty && book.catalog.length >= 256
         ? ReviewEpubAudit.inspectPlain(result.data, book.catalog.length) : null;
-    audit = plain ?? result.data.inspect((archive) => ReviewEpubAudit.inspectArchive(archive,
-        onChapterChecked: result.data.onChapterChecked, releaseContents: true));
+    audit = plain ?? EpubDocuments.inspect(result.data, book.catalog.length,
+        (archive, documents) => ReviewEpubAudit.inspectArchive(archive, documents: documents,
+          onChapterChecked: result.data.onChapterChecked, releaseContents: true),
+        maxExpanded: EpubReviewRecovery.maxExpandedBytes, maxDocument: EpubReviewRecovery.maxMetadataBytes);
   }
   warnings.addAll(audit.warnings);
   final expectedBookRows = selected.where((r) => r.type == ReviewType.book);

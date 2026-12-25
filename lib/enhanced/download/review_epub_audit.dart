@@ -6,6 +6,7 @@ import 'package:xml/xml.dart';
 import 'package:xml/xml_events.dart';
 import '../epub_zip.dart';
 import 'epub_package_index.dart';
+import 'epub_documents.dart';
 import '../reviews/review.dart';
 import 'book_review_images.dart';
 import 'review_marker_audit.dart';
@@ -99,18 +100,6 @@ class ReviewEpubAudit {
     final input = data.open();
     try {
       final directory = ZipDirectory();
-      ArchiveFile entry(ZipFileHeader header) {
-        final raw = header.file!;
-        if (raw.filename != header.filename ||
-            raw.uncompressedSize != header.uncompressedSize ||
-            raw.crc32 != header.crc32) {
-          throw StateError('ZIP 资源头不一致');
-        }
-        raw.verify = true;
-        raw.throwOnError = true;
-        return ArchiveFile.file(raw.filename, raw.uncompressedSize, raw);
-      }
-
       ArchiveFile? opf, nav;
       final names = EpubZipNames();
       final pattern = RegExp(r'^EPUB/text/chapter-\d+\.xhtml$');
@@ -118,8 +107,8 @@ class ReviewEpubAudit {
       for (final header in directory.headers(input, verify: true)) {
         final name = header.filename;
         if (!names.add(name)) throw StateError('原 EPUB 资源重名');
-        if (name == 'EPUB/package.opf') opf = entry(header);
-        if (name == 'EPUB/nav.xhtml') nav = entry(header);
+        if (name == 'EPUB/package.opf') opf = EpubDocuments.entry(header);
+        if (name == 'EPUB/nav.xhtml') nav = EpubDocuments.entry(header);
         if (name == 'EPUB/reviews.xhtml') return null;
         if (pattern.hasMatch(name)) chapters++;
       }
@@ -141,7 +130,7 @@ class ReviewEpubAudit {
       for (final header in directory.headers(input, verify: true)) {
         if (!names.remove(header.filename)) throw StateError('核验期间目录改变');
         if (!pattern.hasMatch(header.filename)) continue;
-        final file = entry(header);
+        final file = EpubDocuments.entry(header);
         if (!_plainChapter(buffer.decode(file))) return null;
         file.clear();
         checked++;
@@ -212,6 +201,7 @@ class ReviewEpubAudit {
 
   /// Reuse an already verified archive rather than decoding a second copy.
   static ReviewEpubAudit inspectArchive(Archive archive, {
+    EpubDocuments? documents,
     void Function(ArchiveFile, XmlDocument, Map<String,String>)? onDocument,
     void Function(XmlDocument)? onPackage,
     void Function(int, int)? onChapterChecked,
@@ -230,15 +220,21 @@ class ReviewEpubAudit {
     final chapterPath = RegExp(r'^EPUB/text/chapter-\d+\.xhtml$');
     if (opf != null) {
       if (opf.size > 4 * 1024 * 1024) throw StateError('清单超出核验容量');
-      final xml = utf8.decode(opf.content);
+      final EpubPackageIndex index;
+      if (documents != null && onPackage == null) {
+        index = EpubPackageIndex.fromBytes(opf.content);
+      } else {
+        final xml = utf8.decode(opf.content);
+        onPackage?.call(XmlDocument.parse(xml));
+        index = EpubPackageIndex.parse(xml);
+      }
       if (releaseContents) opf.clear();
-      onPackage?.call(XmlDocument.parse(xml));
-      final index = EpubPackageIndex.parse(xml);
-      index.verifyContents(archive.where((f) => chapterPath.hasMatch(f.name)).length,
+      index.verifyContents(documents?.chapters ?? archive.where((f) => chapterPath.hasMatch(f.name)).length,
           archive.findFile('EPUB/reviews.xhtml') != null);
       package = index;
       for (var i = 1; i <= index.chapterCount; i++) {
-        if (archive.findFile('EPUB/text/chapter-$i.xhtml') == null) {
+        final path = 'EPUB/text/chapter-$i.xhtml';
+        if (!(documents?.contains(path) ?? (archive.findFile(path) != null))) {
           throw StateError('清单所列章节缺失');
         }
       }
@@ -309,7 +305,7 @@ class ReviewEpubAudit {
       if (package != null) onChapterChecked?.call(++checked, package.chapterCount);
     }
     final buffer = _ChapterBuffer();
-    for (final file in archive.files) {
+    for (final file in documents?.consume() ?? archive.files) {
       if (file.name != 'EPUB/reviews.xhtml' && !chapterPath.hasMatch(file.name)) continue;
       final xml = buffer.decode(file);
       if (onDocument == null && onRecovery == null && file.name != 'EPUB/reviews.xhtml' &&
@@ -422,7 +418,11 @@ class ReviewEpubAudit {
     if (package != null) {
       final nav = archive.findFile('EPUB/nav.xhtml');
       if (nav == null || nav.size > 16 * 1024 * 1024) throw StateError('目录缺失或超限');
-      package.verifyNavigation(utf8.decode(nav.content));
+      if (documents != null) {
+        package.verifyNavigationBytes(nav.content);
+      } else {
+        package.verifyNavigation(utf8.decode(nav.content));
+      }
       if (releaseContents) nav.clear();
     }
     for (final href in markers.missing.toList()) {
