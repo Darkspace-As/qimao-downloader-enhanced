@@ -1,48 +1,158 @@
-name: Standalone iPhone capture for 412fe1e
+name: ARM device build and simulator checks for 55c8ee4
 on:
   push:
     branches: ['dev/maofan-v3-codex-unified-simulator']
     paths: ['.github/workflows/reader-acceptance.yml']
 permissions:
   contents: read
+env:
+  CANDIDATE: 55c8ee4c77ff38232d15d51a41dc37672850901a
 jobs:
-  iphone:
-    runs-on: macos-15-intel
-    timeout-minutes: 45
-    env:
-      CANDIDATE: 412fe1e326a879d831ac738e78535ceaf4c177fd
+  native_candidate:
+    runs-on: macos-15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 412fe1e326a879d831ac738e78535ceaf4c177fd
+          ref: ${{ env.CANDIDATE }}
           persist-credentials: false
-      - name: Select Xcode and verify application revision
+      - name: Verify pinned PR application commit
+        run: test "$(git rev-parse HEAD)" = "$CANDIDATE"
+      - name: Require actual iOS 26 SDK
+        shell: bash
         run: |
           set -euo pipefail
-          git rev-parse HEAD
-          test "$(git rev-parse HEAD)" = "$CANDIDATE"
-          selected=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
-          test -n "$selected"
-          sudo xcode-select -s "$selected/Contents/Developer"
+          selected=""
+          for app in /Applications/Xcode_26*.app; do
+            [ -d "$app/Contents/Developer" ] || continue
+            if DEVELOPER_DIR="$app/Contents/Developer" xcrun --sdk iphoneos --show-sdk-version 2>/dev/null | grep -Eq '^26(\.|$)'; then
+              selected="$app/Contents/Developer"
+            fi
+          done
+          test -n "$selected" || { echo "iOS 26 SDK unavailable"; exit 1; }
+          sudo xcode-select -s "$selected"
           xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun swiftc --version
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: '3.38.3'
-      - name: Build before starting CoreSimulator
+      - run: flutter pub get --enforce-lockfile
+      - name: Parse native bridge
         run: |
-          flutter pub get --enforce-lockfile
-          flutter build ios --simulator --debug -t tool/simulator_smoke.dart
+          xcrun swiftc -frontend -parse ios/Runner/AppDelegate.swift
+          plutil -lint ios/Runner/Info.plist
+      - name: Compile actual native bridge and unsigned device app
+        run: flutter build ios --release --no-codesign
+      - name: Verify compiled alternate icons
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          with open('build/ios/iphoneos/Runner.app/Info.plist', 'rb') as f:
+              data = plistlib.load(f)
+          for key in ('CFBundleIcons', 'CFBundleIcons~ipad'):
+              names = data.get(key, data['CFBundleIcons'])['CFBundleAlternateIcons']
+              assert {'MaoFanMono', 'MaoFanTeal', 'MaoFanOcean'} <= names.keys(), key
+          PY
+      - name: Verify and package unsigned candidate
+        run: sh tool/package_ios_candidate.sh
+      - name: Prepare named development deliverables
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
           git diff --exit-code -- lib ios/Runner/AppDelegate.swift pubspec.lock tool
-      - name: Boot the phone
-        run: python3 tool/run_simulator_smoke.py --boot iPhone
-      - name: Capture eighteen views using the original driver
-        timeout-minutes: 23
+          out=dist/ios-candidate
+          git archive --format=zip --prefix=MaoFan/ -o "$out/MaoFan-Source.zip" HEAD
+          cp CHANGELOG.md TEST_REPORT.md "$out/"
+          cd "$out"
+          mv qimao-ios-unsigned.ipa MaoFan.ipa
+          shasum -a 256 MaoFan.ipa > SHA256SUMS
+          python3 - <<'PY'
+          import json, os, pathlib
+          p = pathlib.Path("manifest.json")
+          m = json.loads(p.read_text())
+          assert m["commit"] == os.environ["CANDIDATE"]
+          m["file"] = "MaoFan.ipa"
+          p.write_text(json.dumps(m, ensure_ascii=False, indent=2) + "\n")
+          with open("TEST_REPORT.md", "a") as report:
+              print("\n本次未签名 iPhoneOS Release 源码提交", m["commit"], file=report)
+              print("构建记录", os.environ["GITHUB_SERVER_URL"] + "/" + os.environ["GITHUB_REPOSITORY"] + "/actions/runs/" + os.environ["GITHUB_RUN_ID"], file=report)
+          PY
+          zip -q -0 MaoFan-iOS.zip MaoFan.ipa manifest.json CHANGELOG.md TEST_REPORT.md
+          shasum -a 256 MaoFan.ipa MaoFan-iOS.zip MaoFan-Source.zip CHANGELOG.md TEST_REPORT.md manifest.json > SHA256SUMS.txt
+          shasum -a 256 -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maofan-dev-ios26-${{ github.run_id }}
+          path: dist/ios-candidate/
+          if-no-files-found: error
+          retention-days: 14
+  reader:
+    runs-on: macos-26
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - name: Verify pinned PR application commit
+        run: test "$(git rev-parse HEAD)" = "$CANDIDATE"
+      - name: Select Xcode 26
+        run: |
+          set -euo pipefail
+          selected=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          test -n "$selected"
+          sudo xcode-select -s "$selected/Contents/Developer"
+          xcodebuild -version
+          xcrun simctl list runtimes
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.38.3'
+      - run: flutter pub get --enforce-lockfile
+      - name: Generate original and incremental EPUB samples
+        run: |
+          dart run tool/export_download_sample.dart build/epub-samples
+          flutter test --no-pub test/rc17_incremental_epub_test.dart --dart-define=RC18_SAMPLE_DIR=build/epub-samples
+          flutter test --no-pub test/unified_tasks_test.dart --dart-define=MAOFAN_SAMPLE_DIR=build/epub-samples
+      - uses: actions/checkout@v4
+        with:
+          repository: Darkspace-As/bookcraft
+          ref: 08cf7f2d7a0120b838021cd82b428fcf63b557c2
+          path: build/bookcraft-check
+          persist-credentials: false
+      - name: Import, edit, reopen and prepare EPUB in BookCraft
+        run: |
+          cp tool/BookCraftImportTests.swift build/bookcraft-check/Tests/BookCoreTests/
+          export MAOFAN_SAMPLES="$PWD/build/epub-samples"
+          swift test --package-path build/bookcraft-check --filter MaoFanImportTests
+      - name: Prepare screenshot checks
+        run: |
+          python3 tool/test_simulator_smoke.py
+          dart compile exe tool/check_simulator_frame.dart -o build/check-frame
+      - name: Build simulator entry point
+        id: simulator
+        run: flutter build ios --simulator --debug -t tool/simulator_smoke.dart
+      - name: Capture iPhone native navigation and settings
+        timeout-minutes: 20
+        if: always() && !cancelled() && steps.simulator.outcome == 'success'
         run: python3 tool/run_simulator_smoke.py iPhone
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && !cancelled()
         with:
-          name: maofan-simulator-iPhone-412fe1e
-          path: build/simulator-evidence/
+          name: maofan-simulator-iPhone-${{ github.run_id }}
+          path: build/simulator-evidence/iPhone-*.png
+          if-no-files-found: error
+          retention-days: 14
+      - name: Capture iPad native navigation and settings
+        timeout-minutes: 20
+        if: always() && !cancelled() && steps.simulator.outcome == 'success'
+        run: python3 tool/run_simulator_smoke.py iPad
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: maofan-simulator-iPad-${{ github.run_id }}
+          path: build/simulator-evidence/iPad-*.png
           if-no-files-found: error
           retention-days: 14
