@@ -1,3 +1,4 @@
+import '../widgets/book_actions.dart';
 import 'package:flutter/material.dart';
 import '../widgets/book_page_bar.dart';
 import '../../enhanced/download/paragraph_collection_plan.dart';
@@ -64,9 +65,15 @@ class _ParagraphManagementScreenState extends State<ParagraphManagementScreen> {
         ],
         const SizedBox(height:12),
         Card(child:Column(children:[
-          ListTile(title:const Text('采集策略'),subtitle:DropdownButton<ParagraphCollectionStrategy>(
-            isExpanded:true,value:strategy,items:[for(final e in labels.entries)
-              DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:(v){if(v!=null)setState(()=>strategy=v);})),
+          ListTile(title:const Text('采集策略'), subtitle:Text(labels[strategy]!),
+            trailing:const Icon(Icons.chevron_right),onTap:() async {
+              final chosen=await chooseBookAction(context,'采集策略',[
+                for(final e in labels.entries)
+                  BookAction(e.key,e.value,e.key==strategy?'checkmark.circle.fill':'circle',
+                    detail:e.key==strategy?'当前策略':''),
+              ]);
+              if(mounted && chosen!=null)setState(()=>strategy=chosen);
+            }),
           const Divider(height:1),
           ListTile(leading:const Icon(Icons.travel_explore),title:const Text('独立扫描章节气泡'),
             subtitle:const Text('不采集详情、不修改 EPUB'),onTap:()=>act('scan')),

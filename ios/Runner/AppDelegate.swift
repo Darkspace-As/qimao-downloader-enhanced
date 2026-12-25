@@ -7,6 +7,7 @@ import SwiftUI
 private struct BookActionRow {
   let title: String
   let detail: String
+  let fraction: Double?
   let symbol: String
   let destructive: Bool
   let enabled: Bool
@@ -15,6 +16,7 @@ private struct BookActionRow {
     let label = spec["title"] as? String ?? ""
     title = label
     detail = spec["detail"] as? String ?? ""
+    fraction = spec["fraction"] as? Double
     symbol = spec["symbol"] as? String ?? "circle"
     destructive = spec["destructive"] as? Bool == true
     enabled = spec["enabled"] as? Bool == true && !label.isEmpty
@@ -167,6 +169,61 @@ private struct MaoFanActions: View {
   }
 }
 
+@available(iOS 26.0, *)
+private struct MaoFanReport: View {
+  let title: String
+  let sections: [BookField]
+  let finish: ([String]?) -> Void
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  @ViewBuilder
+  private func line(_ row: BookActionRow) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      if row.title.isEmpty {
+        Text(row.detail)
+      } else if typeSize.isAccessibilitySize || row.detail.count > 20 || row.title.count > 12 {
+        Text(row.title).font(.subheadline).foregroundStyle(.secondary)
+        Text(row.detail)
+      } else {
+        LabeledContent(row.title, value: row.detail)
+      }
+      if let value = row.fraction, (0.0...1.0).contains(value) {
+        ProgressView(value: value).accessibilityHidden(true)
+      }
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .textSelection(.enabled)
+    .accessibilityElement(children: .combine)
+  }
+
+  var body: some View {
+    NavigationStack {
+      List {
+        ForEach(sections.indices, id: \.self) { i in
+          let group = sections[i]
+          Section {
+            ForEach(group.actions.indices, id: \.self) { j in
+              line(group.actions[j])
+            }
+          } header: {
+            if !group.label.isEmpty { Text(group.label).textCase(nil) }
+          } footer: {
+            if !group.help.isEmpty { Text(group.help) }
+          }
+        }
+      }
+      .listStyle(.insetGrouped)
+      .navigationTitle(title)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .confirmationAction) {
+          Button("关闭") { finish(nil) }
+        }
+      }
+    }
+  }
+}
+
 // System Form, keyboard, sheet and toolbar materials follow Dynamic Type
 // and Reduce Transparency. Use the same bounds again at the Dart boundary.
 @available(iOS 26.0, *)
@@ -205,7 +262,9 @@ private struct MaoFanEditor: View {
   }
 
   var body: some View {
-    if let field = fields.first, field.style == "actions" {
+    if fields.first?.style == "report" {
+      MaoFanReport(title: title, sections: fields, finish: finish)
+    } else if let field = fields.first, field.style == "actions" {
       MaoFanActions(title: title, message: message, rows: field.actions, finish: finish)
     } else {
       editor
@@ -338,8 +397,9 @@ private final class MaoFanPrompts: NSObject, UIAdaptivePresentationControllerDel
       #if targetEnvironment(simulator)
       if let controller, self?.active === controller {
         self?.milestone("presented")
+        let kind = fields.first?["style"] as? String ?? ""
         self?.visibleKind = fields.isEmpty ? "confirmation"
-          : (fields.first?["style"] as? String == "actions" ? "actions" : "editor")
+          : (["actions", "report"].contains(kind) ? kind : "editor")
       }
       #endif
     }

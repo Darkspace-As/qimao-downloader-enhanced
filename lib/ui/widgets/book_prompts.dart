@@ -23,6 +23,7 @@ class BookField {
   final List<Map<String, Object>> actions;
   final (double, double, double)? bounds;
   bool accepts(String input) {
+    if (style == 'report') return false;
     if (style == 'actions') {
       final index = int.tryParse(input, radix: 10);
       return index != null &&
@@ -50,7 +51,7 @@ class BookField {
   Map<String, Object?> get spec => {
     'label': label,
     'style': style,
-    if (style == 'actions') 'actions': actions,
+    if (style == 'actions' || style == 'report') 'actions': actions,
     'help': help,
     'options': [
       for (final e in choices.entries) [e.key, e.value],

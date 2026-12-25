@@ -222,7 +222,20 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               if (id != null) Semantics(label: '选择阅读章节', child:
-                DropdownButton<String>(value: id, isExpanded: true,
+                Theme.of(context).platform == TargetPlatform.iOS
+                ? ListTile(contentPadding:EdgeInsets.zero, title:Text(_chapterTitle(id)),
+                    trailing:const Icon(Icons.chevron_right), onTap:() async {
+                      final chosen = await chooseBookAction(context, '选择阅读章节', [
+                        for(final key in body.chapters.keys)
+                          BookAction(key,_chapterTitle(key),key==id?'book.fill':'book',
+                            detail:key==id?'当前章节':''),
+                      ]);
+                      if(mounted && chosen!=null && chosen!=_chapterId &&
+                          widget.body.chapters.containsKey(chosen)) {
+                        _selectChapter(chosen);
+                      }
+                    })
+                : DropdownButton<String>(value: id, isExpanded: true,
                   itemHeight: null,
                   items: body.chapters.keys.map((key) => DropdownMenuItem(
                     value: key, child: ConstrainedBox(

@@ -27,6 +27,8 @@ import 'package:swiftcat_downloader/ui/screens/download_center_screen.dart';
 import 'package:swiftcat_downloader/ui/screens/book_review_preview_screen.dart';
 import 'package:swiftcat_downloader/ui/widgets/book_prompts.dart';
 import 'package:swiftcat_downloader/ui/widgets/book_actions.dart';
+import 'package:swiftcat_downloader/ui/widgets/book_report.dart';
+import 'package:swiftcat_downloader/enhanced/download/paragraph_coverage.dart';
 import 'package:swiftcat_downloader/ui/widgets/reader_book_detail.dart';
 import 'package:swiftcat_downloader/ui/widgets/download_epub_dialog.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
@@ -91,7 +93,13 @@ Future<void> drive(File Function(String) signal) async {
     ],
   );
   final rows = [
-    Review(type: ReviewType.book, id: 'a', body: '读到山间夜色的那一段，仿佛也听见溪水流过。'),
+    Review(
+      type: ReviewType.book,
+      id: 'a',
+      nickname: '山间来信',
+      likes: 12,
+      body: '读到山间夜色的那一段，仿佛也听见溪水流过。\n翻回第一章，才明白那盏灯为什么一直没有熄灭。',
+    ),
     Review(type: ReviewType.book, id: 'b', rating: 2),
   ];
   runApp(
@@ -276,7 +284,8 @@ Future<void> drive(File Function(String) signal) async {
     nav.push(MaterialPageRoute<void>(builder: (_) => entry.value));
     if (entry.key == 'library') await verifyShelf();
     await capture(entry.key);
-    final sheet = switch (entry.key) {
+    final primary = switch (entry.key) {
+      'reviews' => 'review-report',
       'book-settings' => 'metadata-form',
       'settings' => 'cleanup-confirm',
       'tasks' => 'budget-form',
@@ -285,10 +294,25 @@ Future<void> drive(File Function(String) signal) async {
       'export' => 'typography-form',
       _ => null,
     };
-    if (sheet != null) {
+    for (final sheet in [
+      ?primary,
+      if (entry.key == 'tasks') 'coverage-report',
+    ]) {
       final context = nav.overlay!.context;
       if (!context.mounted) throw StateError('Missing overlay');
       final Future<Object?> prompt = switch (sheet) {
+        'review-report' => showReviewDetail(context, rows.first),
+        'coverage-report' => showCoverageReport(
+          context,
+          ParagraphCoverage.parse('CCCNPPUU')!,
+          const {
+            'writtenParagraph': 15,
+            'writtenParagraphChapters': 5,
+            'matchedTargetRows': 18,
+            'matchedSourceRows': 42,
+            'historicalParagraphCoverageV1': 'CCCNPPNC',
+          },
+        ),
         'metadata-form' => editBookMetadata(context, book, const {}),
         'budget-form' => chooseReviewTaskBudget(
           context,
@@ -307,7 +331,9 @@ Future<void> drive(File Function(String) signal) async {
       final edit = sheet != 'cleanup-confirm';
       await capture(
         sheet,
-        nativeKind: sheet == 'library-form'
+        nativeKind: sheet.endsWith('-report')
+            ? 'report'
+            : sheet == 'library-form'
             ? 'actions'
             : edit
             ? 'editor'

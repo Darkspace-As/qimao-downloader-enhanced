@@ -1,3 +1,4 @@
+import '../widgets/book_report.dart';
 import '../widgets/book_prompts.dart';
 import '../../enhanced/download/file_digest.dart';
 import '../../enhanced/download/staged_epub.dart';
@@ -530,50 +531,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
   }
 
   Future<void> _showCoverage(ParagraphCoverage coverage, Map<dynamic, dynamic> metrics) async {
-    final historical = ParagraphCoverage.parse(metrics['historicalParagraphCoverageV1'],
-      expectedChapters: coverage.states.length);
-    await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
-      title: const Text('段评收录报告'),
-      content: SizedBox(width: 440, child: ListView(shrinkWrap: true, children: [
-        const Text('以本次任务的章节顺序为准，达到目标不等于收录来源所有评论。'),
-        if (metrics['collectionFirst'] != null)
-          Text('本轮仅采集第 ${metrics['collectionFirst']}–${metrics['collectionLast']} 章；其余章节保留原评论，输出全书。'),
-        const SizedBox(height: 8),
-        ParagraphCoverageChart(coverage: coverage),
-        if (historical != null) ...[
-          const Divider(),
-          const Text('跨轮历史来源观察（本副本章节范围）'),
-          Text('曾核验章节：${historical.states.length - historical.count('U')} / ${historical.states.length} 章'),
-          ParagraphCoverageChart(coverage: historical, compact: true),
-          const Text('未重新核验的章节沿用历史状态；不保证来源当前完整，也不保证已写入全部评论。'),
-          for (final span in historical.ranges.take(100))
-            Text('第 ${span.first}–${span.last} 章 · ${ParagraphCoverage.labels[span.state]}'),
-        ],
-        const Divider(),
-        Text('已匹配来源段评：${metrics['matchedSourceRows'] ?? '未知'} 条（仅已匹配段落）'),
-        Text('这些段落的收录目标：${metrics['matchedTargetRows'] ?? '未知'} 条'),
-        if (metrics['rc16PlannedGap'] != null) Text('本轮识别缺口：${metrics['rc16PlannedGap']} 条 · 已有评论满足 ${metrics['rc16SatisfiedScopes']} 段'),
-        if (metrics['rc16Unmatched'] is List)
-          for (final reason in (metrics['rc16Unmatched'] as List).take(100)) Text(reason.toString()),
-        Text('实际 EPUB 写入段评：${metrics['writtenParagraph'] ?? '未知'} 条'),
-        if (metrics['writtenParagraphChapters'] is int) ...[
-          Text('本 EPUB 含段评章节：${metrics['writtenParagraphChapters']} / ${coverage.states.length} 章'),
-          const Text('只统计本副本至少含一条已定位段评的章节；不代表来源完整率。'),
-        ],
-        if (metrics['independentReviewCopy'] == true)
-          const Text('独立评论新版：未继承原 EPUB 评论，不是跨文件累计收录。'),
-        if (metrics['preservedReviewRows'] != null && metrics['independentReviewCopy'] != true) ...[
-          Text('本次核验保留原评论（含书评）：${metrics['preservedReviewRows']} 条'),
-          Text('原段评 ${metrics['preservedParagraphRows']} 条 · 新增 ${metrics['addedParagraphRows']} 条'),
-          const Text('累计评论数以本副本实际写入为准；历史来源观察另列。'),
-        ],
-        const Divider(),
-        for (final span in coverage.ranges.take(100))
-          Text('第 ${span.first}${span.first == span.last ? '' : '–${span.last}'} 章 · ${ParagraphCoverage.labels[span.state]}'),
-        if (coverage.ranges.length > 100) const Text('仅显示前 100 个连续范围；上方统计包含全部章节。'),
-      ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('关闭'))],
-    ));
+    await showCoverageReport(context, coverage, metrics);
   }
 
   Future<void> _resumeContinuous(Map<String,dynamic> record,bool exportOnly) async {
@@ -719,11 +677,13 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           Text('实际写入：书评 ${metrics['writtenBook'] ?? '—'} · 段评 ${metrics['writtenParagraph'] ?? '—'}'),
         if(fanqie && !canSupplementFanqie && exists && kind!=ReaderAction.bookReviews && !_selecting)
           TextButton.icon(icon:const Icon(Icons.info_outline),label:const Text('为何无法自动补评？'),
-            onPressed:()=>showAdaptiveDialog<void>(context:context,builder:(ctx)=>AlertDialog.adaptive(
-              title:const Text('补评条件'),content:Text(record['fanqieCatalog']==null?
-                '旧历史没有章节编号，无法逐章核对评论归属。已保留原书、图片和脚注。':
-                '本版本暂未接入获准的番茄评论服务。原文件可继续使用。'),
-              actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('关闭'))]))),
+            onPressed:()=>showBookReport(context, '补评条件', [
+              BookReportSection('自动补评暂不可用', [
+                ('',record['fanqieCatalog']==null?
+                  '旧历史没有章节编号，无法逐章核对评论归属。已保留原书、图片和脚注。':
+                  '当前来源未提供获准的番茄评论服务。原文件可继续使用。'),
+              ]),
+            ])),
         if (canSupplementFanqie && exists && !_selecting)
           TextButton.icon(onPressed:manageable ? () => _supplementFanqie(record) : null,
             icon:const Icon(Icons.add_photo_alternate_outlined),label:const Text('自动补评并另存')),

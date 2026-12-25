@@ -1,3 +1,4 @@
+import '../widgets/book_report.dart';
 import 'package:flutter/material.dart';
 import '../widgets/book_page_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,9 +40,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
       Text(row.isRatingOnly ? '仅评分（无文字正文）' : row.body ?? '', maxLines: 5, overflow: TextOverflow.ellipsis),
       if (row.likes != null) Text('点赞 ${row.likes}'),
       if (row.time != null) Text('发布时间：${row.time!.toUtc().toIso8601String()}'),
-      TextButton(onPressed: () => showDialog<void>(context: context, builder: (dialogContext) =>
-        AlertDialog(title: Text(row.nickname ?? '匿名'), content: SingleChildScrollView(child: SelectableText(row.isRatingOnly ? '仅评分 · ${row.evaluationLabel}（无文字正文）' : row.body ?? '')),
-          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('关闭'))])),
+      TextButton(onPressed: () => showReviewDetail(context, row),
         child: const Text('查看全文')),
     ]));
 

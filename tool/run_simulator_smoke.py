@@ -11,7 +11,8 @@ def sim(*args, timeout=90):
     return subprocess.check_output(["xcrun", "simctl", *args], text=True, timeout=timeout).strip()
 
 
-SHEETS = {"library-form": "library", "metadata-form": "book-settings", "cleanup-confirm": "settings",
+SHEETS = {"review-report": "reviews", "coverage-report": "tasks",
+          "library-form": "library", "metadata-form": "book-settings", "cleanup-confirm": "settings",
           "budget-form": "tasks", "color-form": "theme", "typography-form": "export"}
 PAGES = {"qimao", "fanqie", "book-settings", "settings", "qimao-detail",
          "fanqie-detail", "reviews", "tasks", "accounts", "theme", "library",
