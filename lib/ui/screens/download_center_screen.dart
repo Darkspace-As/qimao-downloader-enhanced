@@ -806,9 +806,9 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         if(jobs.isNotEmpty)...[
           Text(jobs.first.label),
           if(jobs.length>1)Text('另有 ${jobs.length-1} 项等待中'),
-          if(jobs.first.site==ReaderSite.fanqie && jobs.first.action!=ReaderAction.bookReviews)
-            OutlinedButton.icon(icon:const Icon(Icons.pause),label:Text(jobs.first.pause?'正在暂停':'暂停下载'),
-              onPressed:jobs.first.pause?null:()=>setState(()=>jobs.first.pause=true)),
+          if(jobs.first.canPause)
+            OutlinedButton.icon(icon:const Icon(Icons.pause),label:Text(jobs.first.pause?'正在暂停':jobs.first.action==ReaderAction.bookReviews?'暂停收录书评':'暂停下载'),
+              onPressed:jobs.first.pause?null:()=>ref.read(readerTasksProvider.notifier).pause(jobs.first.id)),
         ],
         const SizedBox(height: 8),
         if (!state.isDownloading && state.status.isNotEmpty) SelectableText(state.status),

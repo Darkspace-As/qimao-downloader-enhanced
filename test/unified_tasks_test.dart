@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:swiftcat_downloader/core/api_client.dart';
 import 'package:swiftcat_downloader/enhanced/download/qimao_review_data.dart';
 import 'package:swiftcat_downloader/providers/book_provider.dart';
 import 'dart:io';
@@ -14,6 +15,16 @@ import 'package:swiftcat_downloader/enhanced/download/fanqie_service_client.dart
 import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/providers/reader_tasks.dart';
+
+class _BookOnlyApi extends ApiClient {
+  _BookOnlyApi(this.book);
+  final Book book;
+  @override
+  Future<Book> fetchBookInfo(String bookId) async => book.copyWith(catalog: []);
+  @override
+  Future<List<BookChapter>> fetchChapterList(String bookId) async =>
+      fail('Independent book reviews do not need chapters');
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -392,6 +403,145 @@ void main() {
           expect(row['recordId'], record['recordId']);
         }
       }
+    },
+  );
+
+  for (final site in ReaderSite.values) {
+    test(
+      '${site.name} pause during a review request and retry the same receipt',
+      () async {
+        final book = await client.detail('123');
+        final started = Completer<void>(), release = Completer<void>();
+        var calls = 0;
+        Future<Map<String, dynamic>> page() async {
+          calls++;
+          final first = calls == 1;
+          if (first) {
+            started.complete();
+            await release.future;
+          }
+          return site == ReaderSite.qimao
+              ? {
+                  'data': {
+                    'evaluates_info': {'eval_comment_count': 2},
+                    if (first) 'next_id': '200',
+                    'list': [
+                      {'comment_id': 'first', 'content': '', 'eval_rating': 2},
+                      if (!first) {'comment_id': 'next', 'content': '推荐'},
+                    ],
+                  },
+                }
+              : {
+                  'book_id': '123',
+                  'scope': 'book_reviews',
+                  'has_more': first,
+                  'total': 2,
+                  if (first) 'cursor': 'second',
+                  'comments': [
+                    {'comment_id': 'first', 'score': 2},
+                    if (!first) {'comment_id': 'next', 'text': '推荐'},
+                  ],
+                };
+        }
+
+        final c = ProviderContainer(
+          overrides: [
+            apiClientProvider.overrideWithValue(_BookOnlyApi(book)),
+            qimaoBookPageProvider.overrideWithValue(
+              (id, {String? nextId, String tagId = '1', String sort = '1'}) =>
+                  page(),
+            ),
+            fanqieContentProvider.overrideWithValue(
+              FanqieServiceClient(
+                (path, q) =>
+                    path == '/api/comment' ? page() : client.read(path, q),
+                interval: Duration.zero,
+              ),
+            ),
+          ],
+        );
+        addTearDown(c.dispose);
+        await c.read(setReviewAccessProvider)(true);
+        await DownloadSettings.save(
+          const DownloadEpubOptions(bookReviews: true, bookReviewLimit: 2),
+        );
+        final queue = c.read(readerTasksProvider.notifier);
+        Future<void> drain() async {
+          for (
+            var i = 0;
+            i < 500 && c.read(readerTasksProvider).isNotEmpty;
+            i++
+          ) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          expect(c.read(readerTasksProvider), isEmpty);
+        }
+
+        await queue.enqueue(site, book, ReaderAction.bookReviews);
+        await started.future.timeout(const Duration(seconds: 5));
+        final job = c.read(readerTasksProvider).single;
+        expect(job.canPause, isTrue);
+        queue.pause('old');
+        expect(job.pause, isFalse);
+        queue.pause(job.id);
+        release.complete();
+        await drain();
+        final paused = (await DownloadHistory.list()).single;
+        expect(paused['recordId'], job.id);
+        expect(paused['status'], '已暂停');
+        expect(paused['message'], contains('重新核验书评'));
+        expect(paused['outputSha256'], isNull);
+        expect(await DownloadHistory.existingPath(job.id), isNull);
+        expect(calls, 1);
+        expect(c.read(fanqieRecentProvider), isEmpty);
+        await queue.retry(paused);
+        await drain();
+        final record = (await DownloadHistory.list()).single;
+        expect(record['recordId'], job.id);
+        expect(record['status'], '完成', reason: record.toString());
+        expect(record['metrics']['bookCollected'], 2);
+        expect(record['metrics']['writtenBookRatings'], 1);
+        expect(record['metrics']['writtenBookText'], 1);
+        expect(await DownloadHistory.verifiedPath(job.id), isNotNull);
+        expect(calls, 2);
+        expect(seen, isEmpty);
+        if (site == ReaderSite.fanqie) {
+          expect(
+            c.read(fanqieRecentProvider)['123']!.map((e) => e.id),
+            unorderedEquals(['first', 'next']),
+          );
+        }
+      },
+    );
+  }
+
+  test(
+    'fanqie cancellation on a later page must not become a partial export',
+    () async {
+      var calls = 0;
+      final adapter = FanqieServiceClient((path, q) async {
+        calls++;
+        return {
+          'book_id': '123',
+          'scope': 'book_reviews',
+          'has_more': true,
+          'cursor': 'more',
+          'comments': [
+            {'comment_id': 'row', 'score': 2},
+          ],
+        };
+      });
+      var checks = 0;
+      await expectLater(
+        adapter.previewBookReviews(
+          '123',
+          2,
+          interval: Duration.zero,
+          cancelled: () => ++checks == 3,
+        ),
+        throwsA(isA<FanqiePaused>()),
+      );
+      expect(calls, 1);
     },
   );
 

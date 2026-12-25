@@ -45,6 +45,11 @@ final fanqieMetadataProvider = Provider<FanqieServiceClient>(
   (ref) => FanqieServiceClient.publicMetadata(),
 );
 final fanqieContentProvider = Provider<FanqieServiceClient?>((ref) => null);
+final qimaoBookPageProvider = Provider((ref) {
+  final client = QimaoReviewClient();
+  ref.onDispose(client.cancelActive);
+  return client.fetchBook;
+});
 final readerTasksProvider = StateNotifierProvider<ReaderTasks, List<ReaderJob>>(
   (ref) => ReaderTasks(ref),
 );
@@ -84,7 +89,11 @@ class ReaderJob {
   final Book book;
   final ReaderAction action;
   final String id;
-  bool pause = false;
+  bool _pause = false, _committing = false;
+  bool get pause => _pause;
+  bool get canPause =>
+      !_committing &&
+      (site == ReaderSite.fanqie || action == ReaderAction.bookReviews);
   int? verifiedChapters;
   String get label => '${site.label} · ${book.title} · ${action.label}';
   Map<String, dynamic> record(String status) => {
@@ -154,8 +163,15 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
     }
   }
 
+  void pause(String id) {
+    if (state.isEmpty || state.first.id != id || !state.first.canPause) return;
+    state.first._pause = true;
+    state = [...state];
+  }
+
   Future<void> retry(Map<String, dynamic> record) async {
-    if (!['进行中', '等待中', '失败', '已暂停', '已取消'].contains(record['status']) ||
+    if (record['recordId'] is! String ||
+        !['进行中', '等待中', '失败', '已暂停', '已取消'].contains(record['status']) ||
         record['rc19Continuous'] == true) {
       throw StateError('该任务不能按普通任务重试');
     }
@@ -170,6 +186,8 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
         ? await (ref.read(fanqieContentProvider) ??
                   ref.read<FanqieServiceClient>(fanqieMetadataProvider))
               .detail(id)
+        : action == ReaderAction.bookReviews
+        ? await api.fetchBookInfo(id)
         : (await api.fetchBookInfo(
             id,
           )).copyWith(catalog: await api.fetchChapterList(id));
@@ -218,8 +236,12 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
         } catch (e) {
           final text = e is _Unavailable
               ? e.message
-              : e is FanqiePaused
+              : e is FanqiePaused && job.action == ReaderAction.bookReviews
+              ? '已暂停，继续时将从首批重新核验书评'
+              : e is FanqiePaused && (job.verifiedChapters ?? 0) > 0
               ? '已保存已核对章节，可继续下载'
+              : e is FanqiePaused
+              ? '已暂停，可继续下载'
               : '来源或文件核验未完成，请检查网络、访问权限和存储空间后重试';
           // Never overwrite a prepared or completed file receipt.
           try {
@@ -290,6 +312,13 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
       allowWithoutReviews: !notes,
       authorizedOnlineReviews: consent,
     );
+    bool accessLost() => consent && options.wantsReviews && revoked();
+    void checkActive() {
+      if (accessLost()) throw const _Unavailable('评论授权已关闭');
+      if (job.pause) throw const FanqiePaused();
+    }
+
+    checkActive();
     final dir = await bookDownloadDirectory(epub: !txt);
     final filename = safeBookFileName(book.title, id);
     final target = await unusedBookPath(
@@ -322,6 +351,8 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
       final warnings = <String>[];
       int size;
       try {
+        checkActive();
+        List<Review>? recent;
         DownloadEpubResult? result;
         if (isBook) {
           status('正在收录书评');
@@ -333,17 +364,14 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
               id,
               options,
             );
-            final source = QimaoReviewClient();
             final (data, warning) = cached != null
                 ? (cached, null)
                 : await QimaoReviewImport.loadBookPreview(
                     id,
                     options.bookReviewLimit,
                     (cursor) async {
-                      if (revoked()) {
-                        throw const _Unavailable('评论授权已关闭');
-                      }
-                      return source.fetchBook(
+                      checkActive();
+                      return ref.read(qimaoBookPageProvider)(
                         id,
                         nextId: cursor,
                         sort: options.sort == ReviewSort.hot ? '0' : '1',
@@ -371,7 +399,7 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
             final report = await client!.previewBookReviews(
               book.bookId,
               options.bookReviewLimit,
-              cancelled: revoked,
+              cancelled: () => job.pause || accessLost(),
             );
             warnings.addAll(report.warnings);
             rows.addAll(
@@ -386,7 +414,8 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
               'bookReportedTotal': report.reportedTotal,
             });
           }
-          if (revoked()) throw const _Unavailable('评论授权已关闭');
+          checkActive();
+          if (!q) recent = rows;
           if (rows.isEmpty) throw const _Unavailable('来源未返回可保存的书评，未生成空文件');
           final info = Book(
             bookId: id,
@@ -443,20 +472,15 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
                 });
               }
             },
-            cancelled: () =>
-                job.pause || (consent && options.wantsReviews && revoked()),
+            cancelled: () => job.pause || accessLost(),
             onStatus: status,
           );
-          if (job.pause || (consent && options.wantsReviews && revoked())) {
-            throw const FanqiePaused();
-          }
+          checkActive();
           if (notes &&
               !bundle.reviews.any((r) => r.type == ReviewType.paragraph)) {
             throw const _Unavailable('本次未取得可以准确定位的段评');
           }
-          ref.read(fanqieRecentProvider.notifier).state = {
-            book.bookId: bundle.reviews,
-          };
+          recent = bundle.reviews;
           metrics.addAll(bundle.reviewMetrics);
           if (!consent && options.wantsReviews) warnings.add('评论访问未授权，仅保存正文');
           if (txt) {
@@ -492,14 +516,16 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
             'bodyChapters': isBook ? 0 : book.catalog.length,
           });
         }
-        if (job.pause) throw const FanqiePaused();
+        checkActive();
         status('正在保存并核验文件');
         await stage.commit(
           target,
           onPrepared: (digest) async {
-            if (consent && options.wantsReviews && revoked()) {
-              throw const _Unavailable('评论授权已关闭');
-            }
+            // Last cancellable boundary. Once the durable receipt starts,
+            // recovery must resolve it even if the user leaves this screen.
+            checkActive();
+            job._committing = true;
+            state = [...state];
             await DownloadHistory.update(job.id, {
               ...record,
               'status': '待确认文件',
@@ -519,8 +545,23 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
         if (!await DownloadHistory.recoverPreparedOutput(job.id)) {
           throw StateError('成品确认失败');
         }
+        if (recent != null && recent.isNotEmpty && !revoked()) {
+          // Keep the last verified chapters when a separate book-review
+          // publication replaces just the book section for the same title.
+          final previous = ref.read(fanqieRecentProvider)[book.bookId];
+          ref.read(fanqieRecentProvider.notifier).state = {
+            book.bookId: [
+              ...recent,
+              if (isBook && previous != null)
+                ...previous.where((row) => row.type == ReviewType.paragraph),
+            ],
+          };
+        }
         if (!q && !isBook) await FanqieChapterCache.remove(support, job.id);
         return warnings.isEmpty ? '文件已保存并核验' : '部分完成，请查看任务记录';
+      } on FanqiePaused {
+        if (accessLost()) throw const _Unavailable('评论授权已关闭');
+        rethrow;
       } finally {
         await stage.dispose();
       }

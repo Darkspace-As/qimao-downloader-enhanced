@@ -309,7 +309,9 @@ class FanqieServiceClient {
     return _collectBookReviews(bookId, limit, (path, query) async {
       if (calls++ > 0) await Future<void>.delayed(interval);
       if(cancelled?.call()==true)throw const FanqiePaused();
-      return read(path, query);
+      final response = await read(path, query);
+      if(cancelled?.call()==true)throw const FanqiePaused();
+      return response;
     }, preview: true);
   }
 
@@ -397,6 +399,8 @@ class FanqieServiceClient {
         }
         cursors.add(next);
         cursor = next;
+      } on FanqiePaused {
+        rethrow;
       } catch (_) {
         if (page == 0) {
           ReviewDiagnostics.record('fanqie.book.failure', {'source': 'fanqie', 'pages': pages,
