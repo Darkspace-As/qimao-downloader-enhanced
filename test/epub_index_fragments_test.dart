@@ -22,8 +22,16 @@ void main() {
       infoFields: const {'分类': '文学'},
       chapters: chapters,
     );
+    final time = DateTime.utc(2026);
+    final streamed = {
+      for (final file in Epub3Exporter().entries(book, modified: time))
+        if (file.name.endsWith('nav.xhtml') ||
+            file.name.endsWith('package.opf'))
+          file.name: file.content,
+    };
     final indexes = Epub3Exporter()
-        .entries(book)
+        .buildArchive(book, modified: time, deferChapters: true)
+        .files
         .whereType<EpubIndexEntry>()
         .toList();
     expect(indexes, hasLength(2));
@@ -31,6 +39,8 @@ void main() {
     final opf = indexes.singleWhere((e) => e.name.endsWith('package.opf'));
     final originalNav = nav.content;
     final originalOpf = opf.content;
+    expect(streamed[nav.name], orderedEquals(originalNav));
+    expect(streamed[opf.name], orderedEquals(originalOpf));
     final ids = List.generate(chapters.length, (i) => 'chapter-${i + 1}');
     XmlElement node(String xml) => XmlDocument.parse(xml).rootElement;
     for (final before in [true, false]) {

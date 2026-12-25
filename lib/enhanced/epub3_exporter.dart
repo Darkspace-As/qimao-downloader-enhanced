@@ -18,61 +18,31 @@ class _ChapterEntry extends ArchiveFile {
   Uint8List get content => utf8.encode(render());
 }
 
-// Flush complete XML fragments, never split a UTF-16 surrogate pair. Large
-// catalogs no longer need a whole UTF-16 document beside the UTF-8 payload.
-class _IndexFragments {
-  final _buffer = StringBuffer();
-  final _chunks = <Uint8List>[];
-
-  void write(Object value) {
-    _buffer.write(value);
-    if (_buffer.length >= 4096) _flush();
-  }
-
-  void _flush() {
-    if (_buffer.isEmpty) return;
-    _chunks.add(utf8.encode(_buffer.toString()));
-    _buffer.clear();
-  }
-
-  List<Uint8List> finish() {
-    _flush();
-    return _chunks;
-  }
-}
-
-/// Hold immutable insertion points so a failed review merge can roll back.
+/// Only for app-generated indexes. Keep the insertion points at the time
+/// of serialization, so adding reviews never reparses a book-sized tree.
+/// The original entry is immutable and can still be used for rollback.
 class EpubIndexEntry extends ArchiveFile {
   EpubIndexEntry._(String name, this._start, this._front, this._chapters, this._end)
       : super(name, 0, const []);
 
-  final List<Uint8List> _start, _chapters;
-  final String _front, _end;
-
-  Uint8List _build(Iterable<XmlElement> assets, XmlElement? reference, bool before) {
-    final bytes = BytesBuilder(copy: false);
-    for (final chunk in _start) {
-      bytes.add(chunk);
-    }
-    for (final asset in assets) {
-      bytes.add(utf8.encode(asset.toXmlString()));
-    }
-    bytes.add(utf8.encode(_front));
-    if (reference != null && before) bytes.add(utf8.encode(reference.toXmlString()));
-    for (final chunk in _chapters) {
-      bytes.add(chunk);
-    }
-    if (reference != null && !before) bytes.add(utf8.encode(reference.toXmlString()));
-    bytes.add(utf8.encode(_end));
-    return bytes.takeBytes();
-  }
+  final String _start, _front, _chapters, _end;
 
   @override
-  Uint8List get content => _build(const [], null, false);
+  Uint8List get content => utf8.encode('$_start$_front$_chapters$_end');
 
   ArchiveFile withReviews(Iterable<XmlElement> assets, XmlElement? reference,
-      {required bool beforeChapters}) =>
-      ArchiveFile.bytes(name, _build(assets, reference, beforeChapters));
+      {required bool beforeChapters}) {
+    final result = StringBuffer(_start);
+    for (final asset in assets) {
+      result.write(asset.toXmlString());
+    }
+    result.write(_front);
+    if (reference != null && beforeChapters) result.write(reference);
+    result.write(_chapters);
+    if (reference != null && !beforeChapters) result.write(reference);
+    result.write(_end);
+    return ArchiveFile.string(name, result.toString());
+  }
 }
 
 // A typed copy must not silently wrap invalid integers into a valid header.
@@ -211,7 +181,7 @@ a { text-decoration: none; }
   }) {
     final result = Archive();
     for (final entry in entries(book, modified: modified, css: css,
-        configuration: configuration, deferChapters: deferChapters)) {
+        configuration: configuration, deferChapters: deferChapters, retainIndexes: true)) {
       result.addFile(entry);
     }
     return result;
@@ -221,20 +191,21 @@ a { text-decoration: none; }
   /// and serialized indexes survive the chapter loop.
   Iterable<ArchiveFile> entries(EpubBook book, {
     bool deferChapters = true,
+    bool retainIndexes = false,
     DateTime? modified,
     String? css,
     EpubConfiguration? configuration,
   }) sync* {
     final time = (modified ?? DateTime.now()).toUtc();
     final seconds = time.millisecondsSinceEpoch ~/ 1000;
-    for (final entry in _entries(book, time, css, configuration, deferChapters)) {
+    for (final entry in _entries(book, time, css, configuration, deferChapters, retainIndexes)) {
       entry.lastModTime = seconds;
       yield entry;
     }
   }
 
   Iterable<ArchiveFile> _entries(EpubBook book, DateTime time, String? css,
-      EpubConfiguration? configuration, bool deferChapters) sync* {
+      EpubConfiguration? configuration, bool deferChapters, bool retainIndexes) sync* {
     final config = configuration ?? const EpubConfiguration();
     config.validate();
     _required(book.identifier, 'identifier');
@@ -298,11 +269,11 @@ a { text-decoration: none; }
         (configuration == null ? stylesheet : '$stylesheet\n${config.toCss()}'));
 
     // Retain serialized entries instead of three complete XML trees.
-    final manifest = _IndexFragments()
+    final manifest = StringBuffer()
       ..write(_item('nav', 'nav.xhtml', 'application/xhtml+xml', 'nav'))
       ..write(_item('css', 'styles/book.css', 'text/css'));
-    final spineFront = StringBuffer();
-    final linksFront = StringBuffer();
+    final spine = StringBuffer();
+    final links = StringBuffer();
     final titlePage = book.titlePage;
     final titleEnabled = titlePage != null && titlePage.enabled;
     final imagePath = extension == null ? null : 'images/cover.$extension';
@@ -310,9 +281,9 @@ a { text-decoration: none; }
       titlePage.validate();
       manifest.write(_item('title-page', 'title-page.xhtml', 'application/xhtml+xml'));
       manifest.write(_item('title-page-css', 'styles/title-page.css', 'text/css'));
-      spineFront.write(_element('itemref', {'idref': 'title-page', if(titlePage.fixedLayout)'properties': 'rendition:layout-pre-paginated rendition:spread-none'}));
+      spine.write(_element('itemref', {'idref': 'title-page', if(titlePage.fixedLayout)'properties': 'rendition:layout-pre-paginated rendition:spread-none'}));
       if (titlePage.showInContents) {
-        linksFront.write(_element('li', {}, [_element('a', {'href': 'title-page.xhtml'}, [XmlText('扉页')])]));
+        links.write(_element('li', {}, [_element('a', {'href': 'title-page.xhtml'}, [XmlText('扉页')])]));
       }
       addText('EPUB/styles/title-page.css', titlePage.fixedLayout
         ? _titlePageCss(titlePage.layout, titlePage.style) : _flowTitlePageCss(titlePage.layout,titlePage.style));
@@ -324,7 +295,7 @@ a { text-decoration: none; }
           extension == 'png' ? 'image/png' : 'image/jpeg', 'cover-image'));
       if (book.includeCoverPage) {
       manifest.write(_item('cover-page', 'cover.xhtml', 'application/xhtml+xml'));
-      spineFront.write(_element('itemref', {'idref': 'cover-page'}));
+      spine.write(_element('itemref', {'idref': 'cover-page'}));
       addText('EPUB/cover.xhtml', _page(book, book.title, [
         _element('section', {'class': 'cover', 'epub:type': 'cover'}, [
           _element('img', {'src': imagePath, 'alt': book.title}),
@@ -335,7 +306,7 @@ a { text-decoration: none; }
 
     void addFrontMatter(String id, String title, String value) {
       manifest.write(_item(id, '$id.xhtml', 'application/xhtml+xml'));
-      spineFront.write(_element('itemref', {'idref': id}));
+      spine.write(_element('itemref', {'idref': id}));
       addText('EPUB/$id.xhtml', _page(book, title, [
         _element('h1', {}, [XmlText(title)]),
         _element('p', {}, [XmlText(value)]),
@@ -343,14 +314,14 @@ a { text-decoration: none; }
     }
     if (book.infoFields.isNotEmpty) {
       if (extension != null && book.includeCoverPage) {
-        linksFront.write(_element('li', {}, [_element('a', {'href': 'cover.xhtml'}, [XmlText('封面')])]));
+        links.write(_element('li', {}, [_element('a', {'href': 'cover.xhtml'}, [XmlText('封面')])]));
       }
       for (final field in book.infoFields.entries) {
         _validateXml(field.key, 'info key');
         _validateXml(field.value, 'info value');
       }
       manifest.write(_item('book-info', 'info.xhtml', 'application/xhtml+xml'));
-      spineFront.write(_element('itemref', {'idref': 'book-info'}));
+      spine.write(_element('itemref', {'idref': 'book-info'}));
       addText('EPUB/info.xhtml', _page(book, '书籍信息', [
         _element('h1', {}, [XmlText('书籍信息')]),
         for (final field in book.infoFields.entries)
@@ -361,7 +332,7 @@ a { text-decoration: none; }
             _element('p', {'class': 'no-indent'}, [XmlText(paragraph)]),
         ],
       ]));
-      linksFront.write(_element('li', {}, [_element('a', {'href': 'info.xhtml'}, [XmlText('书籍信息')])]));
+      links.write(_element('li', {}, [_element('a', {'href': 'info.xhtml'}, [XmlText('书籍信息')])]));
     } else if (config.showDescription && book.description != null && book.description!.trim().isNotEmpty) {
       addFrontMatter('description', '简介', book.description!);
     }
@@ -369,8 +340,39 @@ a { text-decoration: none; }
       addFrontMatter('copyright', '版权', book.copyright!);
     }
     yield* archive.files;
-    final spine = _IndexFragments();
-    final links = _IndexFragments();
+    final spineFront = spine.toString(), linksFront = links.toString();
+    spine.clear();
+    links.clear();
+    // Stream each index in complete XML fragments. A review archive keeps
+    // compact edit points across passes instead of retaining all chunks.
+    final manifestParts = <Uint8List>[], spineParts = <Uint8List>[], navParts = <Uint8List>[];
+    void flush(StringBuffer text, List<Uint8List> parts) {
+      if (text.length < 4096) return;
+      parts.add(utf8.encode(text.toString()));
+      text.clear();
+    }
+    ArchiveFile index(String name, String start, String front, StringBuffer chapters,
+        String end, List<Uint8List> parts, {bool package = false}) {
+      if (retainIndexes) {
+        final file = EpubIndexEntry._(name, package ? '$start$manifest' : start, front,
+            chapters.toString(), end);
+        return deferChapters ? file : ArchiveFile.bytes(name, file.content);
+      }
+      final bytes = BytesBuilder(copy: false)..add(utf8.encode(start));
+      if (package) {
+        for (final part in manifestParts) {
+          bytes.add(part);
+        }
+        bytes.add(utf8.encode(manifest.toString()));
+      }
+      bytes.add(utf8.encode(front));
+      for (final part in parts) {
+        bytes.add(part);
+      }
+      bytes.add(utf8.encode(chapters.toString()));
+      bytes.add(utf8.encode(end));
+      return ArchiveFile.bytes(name, bytes.takeBytes());
+    }
     String? previousVolume;
     var volumeOpen = false;
     for (var i = 0; i < book.chapters.length; i++) {
@@ -464,6 +466,11 @@ a { text-decoration: none; }
         }
         return (page..write('</section></body></html>')).toString();
       }
+      if (!retainIndexes) {
+        flush(manifest, manifestParts);
+        flush(spine, spineParts);
+        flush(links, navParts);
+      }
       if (deferChapters) {
         yield _ChapterEntry('EPUB/$href', renderChapter);
       } else {
@@ -471,12 +478,10 @@ a { text-decoration: none; }
       }
     }
     if (volumeOpen) links.write('</ol></li>');
-    ArchiveFile indexFile(EpubIndexEntry index) =>
-        deferChapters ? index : ArchiveFile.bytes(index.name, index.content);
     final nav = _startPage(book, '目录', 'styles/book.css')
       ..write('<nav epub:type="toc" id="toc"><h1>目录</h1><ol>');
-    yield indexFile(EpubIndexEntry._('EPUB/nav.xhtml', [utf8.encode(nav.toString())], linksFront.toString(),
-        links.finish(), '</ol></nav></body></html>'));
+    yield index('EPUB/nav.xhtml', nav.toString(), linksFront,
+        links, '</ol></nav></body></html>', navParts);
     final metadata =
       _element('metadata', {'xmlns:dc': 'http://purl.org/dc/elements/1.1/'}, [
         _element('dc:identifier', {'id': 'book-id'}, [XmlText(book.identifier)]),
@@ -489,10 +494,10 @@ a { text-decoration: none; }
           _element('dc:rights', {}, [XmlText(book.copyright!)]),
         _element('meta', {'property': 'dcterms:modified'}, [XmlText(timestamp)]),
       ]);
-    yield indexFile(EpubIndexEntry._('EPUB/package.opf',
-        [utf8.encode('$_declaration<package xmlns="http://www.idpf.org/2007/opf" '
-        'version="3.0" unique-identifier="book-id">$metadata<manifest>'), ...manifest.finish()],
-        '</manifest><spine>$spineFront', spine.finish(), '</spine></package>'));
+    yield index('EPUB/package.opf',
+        '$_declaration<package xmlns="http://www.idpf.org/2007/opf" '
+        'version="3.0" unique-identifier="book-id">$metadata<manifest>',
+        '</manifest><spine>$spineFront', spine, '</spine></package>', spineParts, package: true);
   }
 
 

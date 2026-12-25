@@ -362,7 +362,7 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
                   : data.sourceExhausted
                   ? 'source_end'
                   : 'reported_total',
-              if (warning != null) 'bookStopReason': warning,
+              'bookStopReason': ?warning,
               'bookReceived': data.received,
               'bookCollected': rows.length,
               'bookReportedTotal': data.evaluation.commentCount,

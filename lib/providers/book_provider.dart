@@ -503,9 +503,13 @@ QimaoBookReviews? reusableBookPreview(
       page.skippedRows != 0 || page.pagesRead == null || page.received == null ||
       page.received! < rows.length || rows.length != page.reviews.length ||
       rows.any((row) => row.bookId != bookId || row.source != 'qimao-response' ||
-          row.type != ReviewType.book)) return null;
+          row.type != ReviewType.book)) {
+    return null;
+  }
   if (rows.length < options.bookReviewLimit && !page.sourceExhausted &&
-      (page.nextId != null || page.evaluation.commentCount != rows.length)) return null;
+      (page.nextId != null || page.evaluation.commentCount != rows.length)) {
+    return null;
+  }
   return page;
 }
 
