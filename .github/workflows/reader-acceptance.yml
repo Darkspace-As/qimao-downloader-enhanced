@@ -1,4 +1,4 @@
-name: Deep iOS 26 screens for f942255
+name: Standalone iPhone capture for 412fe1e
 on:
   push:
     branches: ['dev/maofan-v3-codex-unified-simulator']
@@ -6,34 +6,21 @@ on:
 permissions:
   contents: read
 jobs:
-  screens:
-    strategy:
-      fail-fast: false
-      matrix:
-        device: [iPad, iPhone]
+  iphone:
     runs-on: macos-15-intel
-    timeout-minutes: 65
+    timeout-minutes: 45
     env:
-      CANDIDATE: f942255b44495dd008b33afd7ed9039d776c3c8a
+      CANDIDATE: 412fe1e326a879d831ac738e78535ceaf4c177fd
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f942255b44495dd008b33afd7ed9039d776c3c8a
+          ref: 412fe1e326a879d831ac738e78535ceaf4c177fd
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          path: build/test-driver
-          persist-credentials: false
-          sparse-checkout: |
-            tool/deep_screens.dart
-            tool/deep_screens.py
-          sparse-checkout-cone-mode: false
       - name: Select Xcode and verify application revision
         run: |
           set -euo pipefail
           git rev-parse HEAD
           test "$(git rev-parse HEAD)" = "$CANDIDATE"
-          cp build/test-driver/tool/deep_screens.* tool/
           selected=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
           test -n "$selected"
           sudo xcode-select -s "$selected/Contents/Developer"
@@ -42,17 +29,20 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.38.3'
-      - name: Compile pinned sources before booting the guest
+      - name: Build before starting CoreSimulator
         run: |
           flutter pub get --enforce-lockfile
-          flutter build ios --simulator --debug -t tool/deep_screens.dart
-          git diff --exit-code -- lib ios/Runner/AppDelegate.swift pubspec.lock
-      - name: Capture four groups of production views
-        run: python3 tool/deep_screens.py ${{ matrix.device }}
+          flutter build ios --simulator --debug -t tool/simulator_smoke.dart
+          git diff --exit-code -- lib ios/Runner/AppDelegate.swift pubspec.lock tool
+      - name: Boot the phone
+        run: python3 tool/run_simulator_smoke.py --boot iPhone
+      - name: Capture eighteen views using the original driver
+        timeout-minutes: 23
+        run: python3 tool/run_simulator_smoke.py iPhone
       - uses: actions/upload-artifact@v4
-        if: always() && !cancelled()
+        if: always()
         with:
-          name: maofan-f942255-${{ matrix.device }}
+          name: maofan-simulator-iPhone-412fe1e
           path: build/simulator-evidence/
           if-no-files-found: error
           retention-days: 14
