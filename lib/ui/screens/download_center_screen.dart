@@ -1,3 +1,4 @@
+import '../widgets/book_prompts.dart';
 import '../../enhanced/download/file_digest.dart';
 import '../../enhanced/download/staged_epub.dart';
 import '../../core/ios_book_transfer.dart';
@@ -103,17 +104,13 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<bool> _confirm(String title, String detail) async =>
-    await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      scrollable: true, title: Text(title), content: Text(detail), actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('确认')),
-      ])) ?? false;
+  Future<bool> _confirm(String title, String detail, {bool destructive = false}) =>
+    confirmBookAction(context, title, detail, destructive: destructive, confirm: destructive ? '删除' : '确认');
 
   Future<void> _remove(List<String> ids, {required bool fileOnly, bool both = false}) async {
     if (_busy || ids.isEmpty || ref.read(downloadProvider).isDownloading) return;
     final confirmed = await _confirm(both ? '同时删除文件与记录？' : fileOnly ? '删除下载文件？' : '删除历史记录？',
-      both ? '永久删除所选文件与历史记录。文件校验或删除失败时保留该条记录。' : fileOnly ? '删除所选已校验的 EPUB / TXT 文件，保留历史记录。旧记录或已变化文件不会自动删除。' : '只删除所选历史记录，不会删除实际文件。');
+      both ? '永久删除所选文件与历史记录。文件校验或删除失败时保留该条记录。' : fileOnly ? '删除所选已校验的 EPUB / TXT 文件，保留历史记录。旧记录或已变化文件不会自动删除。' : '只删除所选历史记录，不会删除实际文件。', destructive: true);
     if (!mounted || !confirmed || _busy || ref.read(downloadProvider).isDownloading) return;
     setState(() => _busy = true);
     var succeeded = 0;
@@ -193,35 +190,18 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
   }
 
   Future<(int, int)?> _chooseSupplementRange(int total, {(int, int)? suggested, bool mergeWhole = false, bool scan = false}) async {
-    var first = suggested?.$1 ?? 1, last = suggested?.$2 ?? (total < 100 ? total : 100);
-    String? error;
-    return showDialog<(int, int)>(context: context, builder: (dialogContext) =>
-      StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
-        scrollable: true,
-        title: Text(scan ? '扫描章节气泡' : mergeWhole ? '指定章节补评 · 全书副本' : '按章节范围补评并另存'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(scan ? '共 $total 章。本轮最多100章，仅核验气泡，不请求评论详情、不生成文件。' : mergeWhole ? '共 $total 章。仅采集选中范围（最多100章），输出完整小说新副本，不覆盖原 EPUB。'
-            : '共 $total 章。选择连续范围，每个副本最多 100 章；不覆盖原 EPUB。'),
-          if (suggested != null) const Text('已根据核验过的历史报告预填未完成范围。'),
-          TextFormField(initialValue: '$first', keyboardType: TextInputType.number, textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(labelText: '起始章节（序号）'),
-            onChanged: (v) => first = int.tryParse(v) ?? 0),
-          TextFormField(initialValue: '$last', keyboardType: TextInputType.number, textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(labelText: '结束章节（序号）'),
-            onChanged: (v) => last = int.tryParse(v) ?? 0),
-          if (error != null) Text(error!),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
-          FilledButton(onPressed: () {
-            if (first < 1 || last < first || last > total || last - first + 1 > 100) {
-              setDialogState(() => error = '请选择有效范围，每个副本最多 100 章');
-              return;
-            }
-            Navigator.pop(dialogContext, (first, last));
-          }, child: const Text('确认')),
-        ],
-      )));
+    final first = suggested?.$1 ?? 1, last = suggested?.$2 ?? (total < 100 ? total : 100);
+    final message = scan ? '共 $total 章。本轮最多 100 章，仅核验气泡，不请求评论详情、不生成文件。'
+        : mergeWhole ? '共 $total 章。仅采集选中范围（最多 100 章），输出完整小说新副本，不覆盖原 EPUB。'
+        : '共 $total 章。选择连续范围，每个副本最多 100 章。原 EPUB 将保留。';
+    final values = await showBookEditor(context,
+      scan ? '扫描章节气泡' : mergeWhole ? '指定章节补评 · 全书副本' : '按章节范围补评并另存',
+      [BookField('起始章节（序号）', value: '$first', number: true),
+       BookField('结束章节（序号）', value: '$last', number: true)],
+      message: suggested == null ? message : '$message\n已根据核验过的历史报告预填未完成范围。',
+      rangeTotal: total, confirm: '确认');
+    if (!mounted || values == null) return null;
+    return (int.parse(values.first, radix: 10), int.parse(values.last, radix: 10));
   }
 
   Future<void> _supplementFanqie(Map<String,dynamic> record) async {

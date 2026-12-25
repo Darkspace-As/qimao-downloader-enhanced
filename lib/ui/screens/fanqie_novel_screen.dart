@@ -1,3 +1,4 @@
+import '../widgets/book_prompts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/book.dart';
@@ -75,33 +76,11 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
   }
 
   Future<void> _batchImport() async {
-    var input = '';
-    final raw = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('番茄批量导入'),
-        content: TextField(
-          onChanged: (value) => input = value,
-          maxLines: 6,
-          maxLength: 1200,
-          decoration: const InputDecoration(
-            labelText: '小说 ID（每行一个）',
-            hintText: '仅支持数字 ID，最多30本',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, input),
-            child: const Text('获取信息'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || raw == null) return;
+    final values = await showBookEditor(context, '番茄批量导入', const [
+      BookField('小说 ID（每行一个）', hint: '仅支持数字 ID，最多30本', limit: 1200, multiline: true, nonempty: true),
+    ], confirm: '获取信息');
+    if (!mounted || values == null) return;
+    final raw = values.single;
     final ids = raw
         .split(RegExp(r'[\s,，;；]+'))
         .where((s) => s.isNotEmpty)

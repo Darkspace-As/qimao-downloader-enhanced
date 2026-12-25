@@ -97,7 +97,7 @@ def capture(kind, mode, warmup=False):
                 if page not in {"qimao", "fanqie", "book-settings", "settings", "qimao-detail",
                                 "fanqie-detail", "reviews", "tasks", "accounts", "theme", "library",
                                 "export", "content", "title", "catalog", "title-layout",
-                                "layout", "marker"} or page in captured:
+                                "layout", "marker", "metadata-form", "cleanup-confirm"} or page in captured:
                     raise RuntimeError("Unexpected view")
                 print("Capturing", kind, page, flush=True)
                 path = out / f"{kind}-{page}.png"
@@ -106,7 +106,7 @@ def capture(kind, mode, warmup=False):
                 captured.add(page)
                 ready.unlink()
             time.sleep(.25)
-        if len(captured) != 18 or not (docs / "done").exists():
+        if len(captured) != 20 or not (docs / "done").exists():
             raise RuntimeError(f"Incomplete capture at {stage}: {sorted(captured)}")
         print("Captured", len(captured), "screens", flush=True)
     finally:

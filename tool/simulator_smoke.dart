@@ -18,6 +18,7 @@ import 'package:swiftcat_downloader/ui/screens/library_screen.dart';
 import 'package:swiftcat_downloader/ui/screens/enhanced_export_screen.dart';
 import 'package:swiftcat_downloader/ui/screens/download_center_screen.dart';
 import 'package:swiftcat_downloader/ui/screens/book_review_preview_screen.dart';
+import 'package:swiftcat_downloader/ui/widgets/book_prompts.dart';
 import 'package:swiftcat_downloader/ui/widgets/reader_book_detail.dart';
 import 'package:swiftcat_downloader/ui/widgets/download_epub_dialog.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
@@ -187,6 +188,21 @@ Future<void> drive(File Function(String) signal) async {
   }.entries) {
     nav.push(MaterialPageRoute<void>(builder: (_) => entry.value));
     await capture(entry.key);
+    if (entry.key == 'book-settings' || entry.key == 'settings') {
+      final edit = entry.key == 'book-settings';
+      final context = nav.overlay!.context;
+      if (!context.mounted) throw StateError('Missing overlay');
+      final Future<Object?> prompt = edit
+          ? editBookMetadata(context, book, const {})
+          : confirmClearReviewCache(context);
+      await capture(edit ? 'metadata-form' : 'cleanup-confirm');
+      const channel = MethodChannel('maofan/prompts');
+      if (await channel.invokeMethod<bool>('dismissPrompt') != true ||
+          await prompt.timeout(const Duration(seconds: 5)) !=
+              (edit ? null : false)) {
+        throw StateError('Native prompt did not cancel');
+      }
+    }
     if (entry.key == 'qimao-detail') {
       await openTile('完整目录');
       await capture('catalog');

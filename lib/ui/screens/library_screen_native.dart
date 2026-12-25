@@ -1,4 +1,5 @@
 // SSLA v1.0 or later; non-commercial. Added 2026-12-01.
+import '../widgets/book_prompts.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -107,23 +108,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _organize(LibraryBook book) async {
-    var category = book.category;
-    var tags = book.tags.join(', ');
-    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: Text('整理《${book.title}》'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextFormField(initialValue: category, decoration: const InputDecoration(labelText: '分类'),
-          onChanged: (value) => category = value),
-        const SizedBox(height: 12),
-        TextFormField(initialValue: tags, decoration: const InputDecoration(labelText: '标签（逗号分隔）'),
-          onChanged: (value) => tags = value),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('保存')),
-      ],
-    ));
-    if (confirmed != true || !mounted) return;
+    final values = await showBookEditor(context, '整理书籍', [
+      BookField('分类', value: book.category),
+      BookField('标签（逗号分隔）', value: book.tags.join(', '), multiline: true),
+    ], message: '《${book.title}》');
+    if (values == null || !mounted) return;
+    final category = values[0], tags = values[1];
     await _store!.organize(book.id, category, tags.split(RegExp('[,，]')));
     await _refresh();
   }
@@ -168,13 +158,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<bool> _confirm(String title, String message, String action) async {
     if (!mounted) return false;
-    return await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: Text(title), content: SingleChildScrollView(child: Text(message)),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
-      ],
-    )) == true;
+    return confirmBookAction(context, title, message, confirm: action);
   }
 
   Future<void> _reviews(LibraryBook book) async {
@@ -281,22 +265,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (bytes.length > librarySourceLimit) throw const FormatException('TXT 过大');
     final text = utf8.decode(bytes).replaceFirst(RegExp('^\uFEFF'), '');
     if (text.trim().isEmpty) throw const FormatException('TXT 无正文');
-    var title = p.basenameWithoutExtension(selected.name);
-    var author = '';
     if (!mounted) return;
-    final confirm = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('导入 TXT'),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('仅限自有或获授权文本；按整本正文作为一个章节导入，不猜测章节结构。'),
-        TextFormField(initialValue: title, decoration: const InputDecoration(labelText: '书名'), onChanged: (v) => title = v),
-        TextFormField(decoration: const InputDecoration(labelText: '作者（可留空）'), onChanged: (v) => author = v),
-      ])),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('导入')),
-      ],
-    ));
-    if (confirm != true || !mounted) return;
+    final values = await showBookEditor(context, '导入 TXT', [
+      BookField('书名', value: p.basenameWithoutExtension(selected.name), nonempty: true),
+      const BookField('作者（可留空）'),
+    ], message: '仅限自有或获授权文本。按整本正文作为一个章节导入。', confirm: '导入');
+    if (values == null || !mounted) return;
+    final title = values[0], author = values[1];
     await _store!.importSource(jsonEncode({
       'bookId': 'txt-${sha256.convert(utf8.encode(text))}',
       'title': title, 'author': author,
@@ -327,14 +302,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _remove(LibraryBook book) async {
-    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('删除书籍？'),
-      content: Text('从本地书库删除《${book.title}》及其正文、评论、封面和分类标签。原始导入文件与任务记录不受影响。'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('删除')),
-      ],
-    ));
+    final confirmed = await confirmBookAction(context, '删除书籍？',
+      '从本地书库删除《${book.title}》及其正文、评论、封面和分类标签。原始导入文件与任务记录不受影响。',
+      confirm: '删除', destructive: true);
     if (confirmed != true || !mounted) return;
     await _store!.remove(book.id);
     await _refresh();

@@ -1,4 +1,5 @@
 // SSLA v1.0 or later; non-commercial. Updated 2026-12-01.
+import '../widgets/book_prompts.dart';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import '../widgets/book_page_bar.dart';
@@ -239,27 +240,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
       return;
     }
     if (!mounted) return;
-    var category = saved['category'] ?? '';
-    var date = saved['publishedDate'] ?? '';
-    var status = saved['publicationStatus'] ?? '';
-    final result = await Navigator.of(context).push<Map<String, String>>(MaterialPageRoute(builder: (context) {
-      return Scaffold(appBar: const BookPageBar('本书默认资料'),
-        body: ListView(padding: const EdgeInsets.all(20), children: [
-          Text(book.title, style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 12),
-          const Text('只影响这本书。留空恢复来源提供的资料，缺失时显示未知。'),
-          const SizedBox(height: 16),
-          TextFormField(initialValue: category, maxLength: 80, onChanged: (v) => category = v,
-            decoration: InputDecoration(labelText: '类型', hintText: book.category ?? '自动 / 未知')),
-          TextFormField(initialValue: date, maxLength: 40, onChanged: (v) => date = v,
-            decoration: InputDecoration(labelText: '上架日期', hintText: book.publishedDate ?? '自动 / 未知')),
-          TextFormField(initialValue: status, maxLength: 40, onChanged: (v) => status = v,
-            decoration: InputDecoration(labelText: '连载状态', hintText: book.publicationStatus ?? '自动 / 未知')),
-          FilledButton(onPressed: () => Navigator.pop(context, {'category': category, 'publishedDate': date, 'publicationStatus': status}),
-            child: const Text('保存本书资料')),
-        ]));
-    }));
-    if (!mounted || result == null) return;
+    final values = await editBookMetadata(context, book, saved);
+    if (!mounted || values == null) return;
+    final result = {'category': values[0], 'publishedDate': values[1], 'publicationStatus': values[2]};
     try {
       await DownloadSettings.saveBookMetadata(book.bookId, {...saved, ...result});
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('本书默认资料已保存')));
@@ -516,10 +499,7 @@ class _MaintenanceSettingsScreenState extends ConsumerState<_MaintenanceSettings
           ListTile(leading: const Icon(Icons.storage_outlined), title: const Text('清除评论采集缓存'),
             subtitle: const Text('已完成任务自动清理；未完成评论断点最长保留 24 小时'),
             onTap: ref.watch(downloadProvider).isDownloading ? null : () async {
-              final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-                title: const Text('清除评论缓存？'), content: const Text('已保存的评论采集进度将被清除。'),
-                actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-                  FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('清除'))]));
+              final confirmed = await confirmClearReviewCache(context);
               if (!mounted || confirmed != true || ref.read(downloadProvider).isDownloading) return;
               try {
                 await ReviewCheckpoint.clearAll();
@@ -534,10 +514,8 @@ class _MaintenanceSettingsScreenState extends ConsumerState<_MaintenanceSettings
           ListTile(leading: const Icon(Icons.archive_outlined), title: const Text('清除 EPUB 补评快照'),
             subtitle: const Text('清除原文章节缓存，不删除已经导出的 EPUB'),
             onTap: ref.watch(downloadProvider).isDownloading ? null : () async {
-              final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-                title: const Text('清除补评快照？'), content: const Text('清除后对应文件无法直接自动补评。'),
-                actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-                  FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('清除'))]));
+              final confirmed = await confirmBookAction(context, '清除补评快照？',
+                '清除后对应文件无法直接自动补评。', confirm: '清除', destructive: true);
               if (!mounted || confirmed != true || ref.read(downloadProvider).isDownloading) return;
               try {
                 await EpubSourceSnapshot.clearAll();

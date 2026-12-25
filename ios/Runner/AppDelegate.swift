@@ -1,6 +1,166 @@
 import Flutter
 import UIKit
 
+#if compiler(>=6.2)
+import SwiftUI
+
+private struct BookField {
+  let label: String
+  let hint: String
+  let limit: Int?
+  let number: Bool
+  let multiline: Bool
+  let nonempty: Bool
+
+  init(_ spec: [String: Any]) {
+    label = spec["label"] as? String ?? ""
+    hint = spec["hint"] as? String ?? ""
+    limit = spec["limit"] as? Int
+    number = spec["number"] as? Bool == true
+    multiline = spec["multiline"] as? Bool == true
+    nonempty = spec["nonempty"] as? Bool == true
+  }
+}
+
+// System Form, keyboard, sheet and toolbar materials follow Dynamic Type
+// and Reduce Transparency. Use the same bounds again at the Dart boundary.
+@available(iOS 26.0, *)
+private struct MaoFanEditor: View {
+  let title: String
+  let message: String
+  let confirm: String
+  let fields: [BookField]
+  let total: Int?
+  @State var values: [String]
+  let finish: ([String]?) -> Void
+
+  private var issue: String? {
+    for (i, field) in fields.enumerated() {
+      if field.nonempty && values[i].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return "请输入\(field.label)"
+      }
+      if let limit = field.limit, values[i].count > limit {
+        return "\(field.label)最多 \(limit) 个字符"
+      }
+    }
+    if let total {
+      guard values.count == 2, let first = Int(values[0]), let last = Int(values[1]),
+            first > 0, last >= first, last <= total, last - first < 100 else {
+        return "请选择有效范围，每个副本最多 100 章"
+      }
+    }
+    return nil
+  }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+        ForEach(fields.indices, id: \.self) { i in
+          let field = fields[i]
+          Section {
+            TextField(field.hint, text: $values[i], axis: field.multiline ? .vertical : .horizontal)
+              .accessibilityLabel(Text(field.label))
+              .keyboardType(field.number ? .numberPad : .default)
+              .lineLimit(field.multiline ? 4...10 : 1...1)
+          } header: {
+            Text(field.label)
+          } footer: {
+            if let limit = field.limit {
+              Text("\(values[i].count) / \(limit)").monospacedDigit()
+            }
+          }
+        }
+        if let issue { Text(issue).foregroundStyle(.red) }
+      }
+      .scrollDismissesKeyboard(.interactively)
+      .navigationTitle(title)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("取消") { finish(nil) }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button(confirm) { finish(values) }.disabled(issue != nil)
+        }
+      }
+    }
+  }
+}
+
+private final class MaoFanPrompts: NSObject, UIAdaptivePresentationControllerDelegate {
+  private var pending: FlutterResult?
+  private weak var active: UIViewController?
+  private var closing = false
+
+  @available(iOS 26.0, *)
+  func present(_ args: [String: Any], from presenter: UIViewController, reply: @escaping FlutterResult) {
+    guard pending == nil, presenter.presentedViewController == nil, presenter.view.window != nil else {
+      reply(FlutterError(code: "busy", message: "请先关闭其他窗口", details: nil))
+      return
+    }
+    guard let title = args["title"] as? String, let message = args["message"] as? String,
+          let confirm = args["confirm"] as? String, let fields = args["fields"] as? [[String: Any]] else {
+      reply(FlutterError(code: "invalid", message: "无法打开窗口", details: nil))
+      return
+    }
+    let controller: UIViewController
+    if fields.isEmpty {
+      let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self, weak alert] _ in
+        self?.finish(alert, nil)
+      })
+      alert.addAction(UIAlertAction(title: confirm, style: args["destructive"] as? Bool == true ? .destructive : .default) { [weak self, weak alert] _ in
+        self?.finish(alert, [String]())
+      })
+      controller = alert
+    } else {
+      let form = MaoFanEditor(title: title, message: message, confirm: confirm,
+        fields: fields.map(BookField.init), total: args["rangeTotal"] as? Int,
+        values: fields.map { $0["value"] as? String ?? "" }) { [weak self] values in
+          self?.dismiss(values)
+        }
+      controller = UIHostingController(rootView: form)
+      controller.modalPresentationStyle = .formSheet
+    }
+    controller.overrideUserInterfaceStyle = args["dark"] as? Bool == true ? .dark : .light
+    if let color = args["accent"] as? Int {
+      controller.view.tintColor = UIColor(red: CGFloat((color >> 16) & 255) / 255,
+        green: CGFloat((color >> 8) & 255) / 255, blue: CGFloat(color & 255) / 255, alpha: 1)
+    }
+    pending = reply
+    active = controller
+    controller.presentationController?.delegate = self
+    presenter.present(controller, animated: true)
+  }
+
+  func dismiss(_ values: [String]?, completion: ((Bool) -> Void)? = nil) {
+    guard let controller = active, !closing, controller.presentingViewController != nil else {
+      completion?(false)
+      return
+    }
+    closing = true
+    controller.dismiss(animated: true) { [weak self] in
+      self?.finish(controller, values)
+      completion?(true)
+    }
+  }
+
+  private func finish(_ controller: UIViewController?, _ values: [String]?) {
+    guard let controller, controller === active else { return }
+    let reply = pending
+    active = nil
+    pending = nil
+    closing = false
+    reply?(values)
+  }
+
+  func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    finish(presentationController.presentedViewController, nil)
+  }
+}
+#endif
+
 // Export a copy from the app's Documents container. The system owns the
 // destination picker and can copy large books without passing bytes to Dart.
 private final class MaoFanBookExport: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
@@ -66,6 +226,10 @@ private final class MaoFanBookExport: NSObject, UIDocumentPickerDelegate, UIAdap
   private var transferErrors: [Int: String] = [:]
   private var backgroundEvents: (() -> Void)?
   private var channel: FlutterMethodChannel?
+  #if compiler(>=6.2)
+  private let prompts = MaoFanPrompts()
+  private var promptChannel: FlutterMethodChannel?
+  #endif
   private let bookExport = MaoFanBookExport()
   private var appearanceChannel: FlutterMethodChannel?
   private var glassCapabilityChannel: FlutterMethodChannel?
@@ -92,6 +256,22 @@ private final class MaoFanBookExport: NSObject, UIDocumentPickerDelegate, UIAdap
       if #available(iOS 26.0, *), let registrar = self.registrar(forPlugin: "MaoFanGlassNavigation") {
         registrar.register(MaoFanGlassFactory(messenger: registrar.messenger()), withId: "maofan/glass-navigation")
         registrar.register(MaoFanBookBarFactory(messenger: registrar.messenger()), withId: "maofan/book-bar")
+        let channel = FlutterMethodChannel(name: "maofan/prompts", binaryMessenger: controller.binaryMessenger)
+        promptChannel = channel
+        channel.setMethodCallHandler { [weak self, weak controller] call, reply in
+          guard let self, let controller else { reply(nil); return }
+          #if targetEnvironment(simulator)
+          if call.method == "dismissPrompt" {
+            self.prompts.dismiss(nil) { reply($0) }
+            return
+          }
+          #endif
+          guard call.method == "present", let args = call.arguments as? [String: Any] else {
+            reply(FlutterMethodNotImplemented)
+            return
+          }
+          self.prompts.present(args, from: controller, reply: reply)
+        }
         glassSupported = true
       }
       #endif

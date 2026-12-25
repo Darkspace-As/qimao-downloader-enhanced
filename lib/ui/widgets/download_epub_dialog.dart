@@ -1,3 +1,4 @@
+import 'book_prompts.dart';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -174,16 +175,10 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
                       })),
                 ]),
                 TextButton.icon(onPressed: selectedTags.length >= 8 ? null : () async {
-                  var input = '';
-                  final tag = await showDialog<String>(context: context, builder: (context) => AlertDialog(
-                    title: const Text('添加自定义标签'),
-                    content: TextField(maxLength: 16, autofocus: true, onChanged: (v) => input = v,
-                      decoration: const InputDecoration(hintText: '输入一个标签')),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-                      FilledButton(onPressed: () => Navigator.pop(context, input.trim()), child: const Text('添加')),
-                    ],
-                  ));
+                  final values = await showBookEditor(context, '添加自定义标签', const [
+                    BookField('标签', hint: '输入一个标签', limit: 16, nonempty: true),
+                  ], confirm: '添加');
+                  final tag = values?.single.trim();
                   if (!context.mounted || tag == null || tag.isEmpty || tag.length > 16) return;
                   update(() { availableTags.add(tag); selectedTags.add(tag); });
                 }, icon: const Icon(Icons.add), label: const Text('自定义标签')),

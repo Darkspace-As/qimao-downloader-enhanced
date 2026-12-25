@@ -1,3 +1,4 @@
+import '../widgets/book_prompts.dart';
 import 'package:flutter/material.dart';
 import '../widgets/book_page_bar.dart';
 import 'package:flutter/services.dart';
@@ -17,10 +18,8 @@ class _ReviewDiagnosticsScreenState extends State<ReviewDiagnosticsScreen> {
     appBar: BookPageBar('诊断日志', actions: [
       IconButton(tooltip: '刷新', icon: const Icon(Icons.refresh), onPressed: _refresh),
       IconButton(tooltip: '清空日志', icon: const Icon(Icons.delete_outline), onPressed: () async {
-        final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-          title: const Text('清空诊断日志？'), content: const Text('仅删除诊断记录，不影响书籍与设置。'),
-          actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('清空'))]));
+        final confirmed = await confirmBookAction(context, '清空诊断日志？',
+          '仅删除诊断记录，不影响书籍与设置。', confirm: '清空', destructive: true);
         if (confirmed != true || !mounted) return;
         try {
           await ReviewDiagnostics.clear();

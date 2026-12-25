@@ -1,4 +1,5 @@
 // SSLA v1.0 or later; non-commercial. Added 2026-12-01.
+import '../widgets/book_prompts.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -101,14 +102,8 @@ class _OfflineTaskPanelState extends State<OfflineTaskPanel> {
   }
 
   Future<void> _remove(LocalTask task) async {
-    final confirm = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('删除任务？'),
-      content: const Text('将删除任务记录、本地正文副本及任务内生成的文件。已经另存的文件不受影响。'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('删除')),
-      ],
-    ));
+    final confirm = await confirmBookAction(context, '删除任务？',
+      '将删除任务记录、本地正文副本及任务内生成的文件。已经另存的文件不受影响。', confirm: '删除', destructive: true);
     if (confirm == true && mounted) await _queue!.remove(task.id);
   }
 
