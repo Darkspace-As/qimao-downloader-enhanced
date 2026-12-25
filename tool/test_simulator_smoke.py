@@ -1,12 +1,27 @@
 import pathlib
 import subprocess
 import unittest
+import tempfile
 from unittest.mock import Mock, patch
 
 import run_simulator_smoke as driver
 
 
 class Screenshots(unittest.TestCase):
+    def test_require_swift_handler_in_simulator_binary(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = pathlib.Path(folder)
+            (app / "Runner").write_bytes(b"other")
+            (app / "App.framework").mkdir()
+            (app / "App.framework" / "App").write_bytes(b"keepSimulatorAwake")
+            with self.assertRaisesRegex(RuntimeError, "handler missing"):
+                driver.verify_native_driver(app)
+            (app / "Runner.debug.dylib").write_bytes(b"keepSimulatorAwake")
+            driver.verify_native_driver(app)
+            (app / "Runner.debug.dylib").unlink()
+            (app / "Runner").write_bytes(b"keepSimulatorAwake")
+            driver.verify_native_driver(app)
+
     @patch.object(driver.time, "sleep")
     @patch.object(driver, "sim")
     def test_retry_only_accepts_new_content(self, sim, sleep):

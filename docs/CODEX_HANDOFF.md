@@ -226,3 +226,8 @@ f942255 的 Flutter validation 51659507301 与未签名 Release 51659507352 通�
 - aef0219 固定普通流式导出与补评分开处理。参照 BookCraft App/BookCraftApp.swift 的 BookPageStyle 与 App/DesignViews.swift 的工具栏，将 UIKit 行内导航与菜单接入首页、目录、书评、段评、任务、排版、书库和设置。正文控件与弹窗仍有 Flutter 实现。21 项界面测试覆盖禁用命令、返回、离开路由后的回调、窄屏与辅助显示回退。
 - macOS 26 独立 iPhone 执行器未及时启动，改在已能运行 iPad 的 Intel 执行器用同一构建分别冷启动 iPhone、iPad。两个设备分别上传截图，保留失败判定。用同一 SHA 的 Actions 和交付包确认结果。
 - 后续按设备实测调优，仍需获准的内容、账号和独立章评能力、真机与 Apple Books。不要向仓库提交口令或原始私有响应。
+
+### 55c8ee4 后的模拟器引导修正
+
+- 55c8ee4 已将 UIKit 公用导航接到多级页面。Flutter validation 51725059699、iPhoneOS Release 51725059833 通过。模拟器 51725059677 没有返回首帧。RunnerTests 的 DEBUG 配置不保证 Runner 同样定义。
+- 仅对模拟器编译防休眠处理。启动前校验 Swift 处理方法存在，启动后确认返回值、跟踪首帧与每一页，异常通过失败文件送回主机。iPhone 随编译预热，iPad 仍独立引导。3 项主机驱动回归与入口分析通过。

@@ -31,16 +31,30 @@ Future<void> main() async {
       'failed',
     ).writeAsStringSync(e.exceptionAsString(), mode: FileMode.append);
   };
-  if (await const MethodChannel(
-        'maofan/glass',
-      ).invokeMethod<bool>('supported') !=
-      true) {
-    signal('failed').writeAsStringSync('Missing native bridge');
-    return;
+  try {
+    await drive(signal);
+  } catch (error) {
+    // Report the stage and type without dumping payloads into Actions.
+    signal('failed').writeAsStringSync(
+      'Driver stopped (${error.runtimeType})',
+      mode: FileMode.append,
+    );
+    rethrow;
   }
-  await const MethodChannel(
-    'maofan/glass',
-  ).invokeMethod<void>('keepSimulatorAwake');
+}
+
+Future<void> drive(File Function(String) signal) async {
+  void stage(String name) => signal('stage').writeAsStringSync(name);
+  const glass = MethodChannel('maofan/glass');
+  stage('native support');
+  if (await glass.invokeMethod<bool>('supported') != true) {
+    throw StateError('Missing native bridge');
+  }
+  stage('simulator idle timer');
+  if (await glass.invokeMethod<bool>('keepSimulatorAwake') != true) {
+    throw StateError('Simulator did not disable idle timer');
+  }
+  stage('runApp');
   final navigator = GlobalKey<NavigatorState>();
   final book = Book(
     bookId: '123',
@@ -79,8 +93,10 @@ Future<void> main() async {
       ),
     ),
   );
+  stage('first frame');
   await WidgetsBinding.instance.endOfFrame;
   Future<void> capture(String name) async {
+    stage('render $name');
     await Future<void>.delayed(const Duration(milliseconds: 1250));
     await WidgetsBinding.instance.endOfFrame.timeout(
       const Duration(seconds: 10),

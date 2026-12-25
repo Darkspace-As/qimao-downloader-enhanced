@@ -32,6 +32,14 @@ def capture_frame(uid, path, frames, *, check=None):
     raise RuntimeError(f"Blank, missing or repeated screenshot for {path.name}")
 
 
+def verify_native_driver(app):
+    # Swift strings must be in Runner or its debug dylib, never rely on the
+    # Dart method name in App.framework to prove the native side is present.
+    binaries = [app / "Runner", app / "Runner.debug.dylib"]
+    if not any(f.is_file() and b"keepSimulatorAwake" in f.read_bytes() for f in binaries):
+        raise RuntimeError("Simulator native idle timer handler missing")
+
+
 def capture(kind, mode, warmup=False):
     devices = json.loads(sim("list", "devices", "available", "-j"))["devices"]
     candidates = [(runtime, d) for runtime, entries in devices.items() if "iOS-26-" in runtime
@@ -50,6 +58,7 @@ def capture(kind, mode, warmup=False):
         return
     try:
         app = pathlib.Path("build/ios/iphonesimulator/Runner.app")
+        verify_native_driver(app)
         bundle = plistlib.loads((app / "Info.plist").read_bytes())["CFBundleIdentifier"]
         out = pathlib.Path("build/simulator-evidence")
         out.mkdir(exist_ok=True)
@@ -68,12 +77,19 @@ def capture(kind, mode, warmup=False):
                     time.sleep(10)
         docs = pathlib.Path(sim("get_app_container", uid, bundle, "data")) / "Documents"
         ready = docs / "ready"
+        stage_file = docs / "stage"
+        stage = "waiting for Dart entry"
         captured = set()
         frames = set()
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
+            if stage_file.is_file():
+                current = stage_file.read_text().strip()
+                if current and stage != current:
+                    stage = current
+                    print("App stage", stage, flush=True)
             if (docs / "failed").exists():
-                raise RuntimeError((docs / "failed").read_text()[:2000])
+                raise RuntimeError(f"{stage}: " + (docs / "failed").read_text()[:2000])
             if (docs / "done").exists():
                 break
             if ready.exists() and ready.stat().st_size:
@@ -91,7 +107,7 @@ def capture(kind, mode, warmup=False):
                 ready.unlink()
             time.sleep(.25)
         if len(captured) != 18 or not (docs / "done").exists():
-            raise RuntimeError(f"Incomplete capture: {sorted(captured)}")
+            raise RuntimeError(f"Incomplete capture at {stage}: {sorted(captured)}")
         print("Captured", len(captured), "screens", flush=True)
     finally:
         try:

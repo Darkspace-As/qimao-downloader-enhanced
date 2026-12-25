@@ -97,10 +97,12 @@ private final class MaoFanBookExport: NSObject, UIDocumentPickerDelegate, UIAdap
       #endif
       let supported = glassSupported
       glassCapability.setMethodCallHandler { call, reply in
-        #if DEBUG && targetEnvironment(simulator)
+        // RunnerTests defines DEBUG, but Runner does not always inherit
+        // that Swift flag. Only the simulator driver issues this request.
+        #if targetEnvironment(simulator)
         if call.method == "keepSimulatorAwake" {
           UIApplication.shared.isIdleTimerDisabled = true
-          reply(nil)
+          reply(UIApplication.shared.isIdleTimerDisabled)
           return
         }
         #endif

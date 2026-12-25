@@ -50,6 +50,8 @@ jobs:
         run: |
           python3 tool/test_simulator_smoke.py
           dart compile exe tool/check_simulator_frame.dart -o build/check-frame
+      - name: Start iPhone migration while compiling
+        run: python3 tool/run_simulator_smoke.py --boot iPhone
       - name: Build simulator entry point
         id: simulator
         run: flutter build ios --simulator --debug -t tool/simulator_smoke.dart
