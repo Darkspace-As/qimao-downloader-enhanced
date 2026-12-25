@@ -100,8 +100,11 @@ class ReviewEpubAudit {
       final directory = ZipDirectory();
       ArchiveFile entry(ZipFileHeader header) {
         final raw = header.file!;
-        if (raw.filename != header.filename || raw.uncompressedSize != header.uncompressedSize ||
-            raw.crc32 != header.crc32) throw StateError('ZIP 资源头不一致');
+        if (raw.filename != header.filename ||
+            raw.uncompressedSize != header.uncompressedSize ||
+            raw.crc32 != header.crc32) {
+          throw StateError('ZIP 资源头不一致');
+        }
         raw.verify = true;
         raw.throwOnError = true;
         return ArchiveFile.file(raw.filename, raw.uncompressedSize, raw);

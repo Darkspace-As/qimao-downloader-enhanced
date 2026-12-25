@@ -90,7 +90,9 @@ private struct MaoFanEditor: View {
 
 private final class MaoFanPrompts: NSObject, UIAdaptivePresentationControllerDelegate {
   private var pending: FlutterResult?
-  private weak var active: UIViewController?
+  // UIAlertAction may run after UIKit releases its presentation. Keep
+  // the presenter identity until we have sent the one pending reply.
+  private var active: UIViewController?
   private var closing = false
 
   @available(iOS 26.0, *)
