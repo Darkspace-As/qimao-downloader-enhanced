@@ -1,0 +1,33 @@
+import pathlib
+import subprocess
+import unittest
+from unittest.mock import Mock, patch
+
+import run_simulator_smoke as driver
+
+
+class Screenshots(unittest.TestCase):
+    @patch.object(driver.time, "sleep")
+    @patch.object(driver, "sim")
+    def test_retry_only_accepts_new_content(self, sim, sleep):
+        seen = {"previous"}
+        check = Mock(side_effect=[
+            subprocess.CalledProcessError(1, "blank"), "previous", "new"])
+        driver.capture_frame("device", pathlib.Path("current.png"), seen, check=check)
+        self.assertEqual(seen, {"previous", "new"})
+        self.assertEqual(sim.call_count, 3)
+        self.assertTrue(all(call.kwargs["timeout"] <= 24 for call in sim.call_args_list))
+
+    @patch.object(driver.time, "sleep")
+    @patch.object(driver, "sim")
+    def test_timeout_is_a_failure_and_does_not_acknowledge_the_view(self, sim, sleep):
+        sim.side_effect = subprocess.TimeoutExpired("simctl", 24)
+        seen = set()
+        with self.assertRaisesRegex(RuntimeError, "missing"):
+            driver.capture_frame("device", pathlib.Path("missing.png"), seen)
+        self.assertFalse(seen)
+        self.assertEqual(sim.call_count, 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
