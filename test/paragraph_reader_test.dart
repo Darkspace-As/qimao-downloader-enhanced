@@ -6,7 +6,7 @@ import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/enhanced/library/reading_state.dart';
 import 'package:swiftcat_downloader/ui/screens/paragraph_reader_screen.dart';
 import 'package:swiftcat_downloader/ui/screens/review_tools_body.dart';
-import 'package:swiftcat_downloader/ui/screens/review_tools_screen_native.dart';
+import 'legacy/review_tools_screen_native.dart';
 
 String bodyJson({List<String>? paragraphs}) => jsonEncode({
   'bookId': 'b', 'title': 'Reading test', 'chapters': [

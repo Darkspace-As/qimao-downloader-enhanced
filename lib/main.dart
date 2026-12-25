@@ -4,7 +4,7 @@ import 'providers/appearance_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:window_size/window_size.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 import 'dart:io' show Platform;
 import 'package:path_provider/path_provider.dart';
 import 'enhanced/download/review_diagnostics.dart';
@@ -53,20 +53,23 @@ ThemeData appTheme(AppPalette palette, Brightness brightness, {Color? customColo
     dynamicSchemeVariant: palette==AppPalette.monochrome?DynamicSchemeVariant.monochrome:
       palette==AppPalette.graphite||palette==AppPalette.silver||palette==AppPalette.custom?DynamicSchemeVariant.fidelity:DynamicSchemeVariant.tonalSpot);
   final dark=brightness==Brightness.dark;
+  final font = defaultTargetPlatform == TargetPlatform.iOS ? null : 'HarmonyOSSansSC';
   return ThemeData(
     colorScheme: scheme,
     useMaterial3: true,
-    fontFamily: 'HarmonyOSSansSC',
+    fontFamily: font,
+    listTileTheme:ListTileThemeData(iconColor:scheme.primary,contentPadding:const EdgeInsets.symmetric(horizontal:18,vertical:3)),
+    dividerTheme:DividerThemeData(color:scheme.outlineVariant.withValues(alpha:.55),thickness:.6),
     scaffoldBackgroundColor: Colors.transparent,
     pageTransitionsTheme: PageTransitionsTheme(builders:{
-      for(final platform in TargetPlatform.values) platform: const _GlassPageTransition(),
+      for(final platform in TargetPlatform.values) platform: platform==TargetPlatform.iOS?const CupertinoPageTransitionsBuilder():const _GlassPageTransition(),
     }),
     navigationBarTheme: NavigationBarThemeData(backgroundColor:scheme.surface.withValues(alpha:.74),
       elevation:0,indicatorColor:scheme.primaryContainer.withValues(alpha:.86)),
     dialogTheme: DialogThemeData(backgroundColor:scheme.surfaceContainerHigh,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(28))),
     filledButtonTheme: FilledButtonThemeData(style:FilledButton.styleFrom(minimumSize:const Size(0,48),shape:const StadiumBorder(),animationDuration:const Duration(milliseconds:320))),
     outlinedButtonTheme: OutlinedButtonThemeData(style:OutlinedButton.styleFrom(minimumSize:const Size(0,46),shape:const StadiumBorder(),animationDuration:const Duration(milliseconds:320))),
-    appBarTheme: AppBarTheme(
+    appBarTheme: AppBarTheme(centerTitle:true,titleTextStyle:TextStyle(fontFamily:font,fontSize:18,fontWeight:FontWeight.w600,color:scheme.onSurface),
       backgroundColor: scheme.surface.withValues(alpha:.78),
       foregroundColor: scheme.onSurface,
       elevation: 0,

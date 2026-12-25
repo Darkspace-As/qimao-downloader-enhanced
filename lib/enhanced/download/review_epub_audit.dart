@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:archive/archive.dart';
-import 'package:crypto/crypto.dart';
+import 'photo_digest_web.dart' if (dart.library.io) 'publication_digest.dart' show photoDigest;
 import 'package:xml/xml.dart';
 import 'package:xml/xml_events.dart';
+import '../epub_zip.dart';
 import 'epub_package_index.dart';
+import 'epub_documents.dart';
 import '../reviews/review.dart';
 import 'book_review_images.dart';
 import 'review_marker_audit.dart';
@@ -12,14 +15,25 @@ import 'review_photo_binding.dart';
 /// This cache lives for one document only. Nothing is reused across files
 /// or rounds. Both consumers check the same decoded record and actual bytes.
 class ReviewDocumentChecks {
+  ReviewDocumentChecks({bool releaseContents=false}):_release=releaseContents;
+  final bool _release;
   final _rows = Map<XmlElement, Review?>.identity();
+  final _released = Map<ArchiveFile, bool>.identity();
+
+  // Called after the media reader has verified the type, computed the digest
+  // and retained a safe reference. Keep proof, never a second decoded copy.
+  void releaseVerified(ArchiveFile file, {required bool png}) {
+    if(!_release || !_digests.containsKey(file))return;
+    _released[file]=png;
+    file.clear();
+  }
   final _digests = Map<ArchiveFile, String>.identity();
 
   Review? record(XmlElement article) =>
       _rows.putIfAbsent(article, () => ReviewEpubAudit._record(article));
 
-  String digest(ArchiveFile file) =>
-      _digests.putIfAbsent(file, () => sha256.convert(file.content).toString());
+  String digest(ArchiveFile file, [Uint8List? verified]) =>
+      _digests.putIfAbsent(file, () => photoDigest(verified ?? file.content));
 }
 
 // Bounded managed inflation avoids one native decompressor per short chapter.
@@ -79,6 +93,56 @@ class ReviewEpubAudit {
   final int bookTextRows, bookRatingRows, bookImageRows, paragraphImageRows;
   int get bookUnclassifiedRows => bookRows - bookTextRows - bookRatingRows;
   final List<String> warnings;
+  /// Ordinary, comment-free exports don't require a random-access Archive
+  /// of thousands of live ZIP readers. Read the package first so progress
+  /// uses the actual spine. Any annotation returns to the full link audit.
+  static ReviewEpubAudit? inspectPlain(EpubData data, int expected) {
+    final input = data.open();
+    try {
+      final directory = ZipDirectory();
+      ArchiveFile? opf, nav;
+      final names = EpubZipNames();
+      final pattern = RegExp(r'^EPUB/text/chapter-\d+\.xhtml$');
+      var chapters = 0;
+      for (final header in directory.headers(input, verify: true)) {
+        final name = header.filename;
+        if (!names.add(name)) throw StateError('原 EPUB 资源重名');
+        if (name == 'EPUB/package.opf') opf = EpubDocuments.entry(header);
+        if (name == 'EPUB/nav.xhtml') nav = EpubDocuments.entry(header);
+        if (name == 'EPUB/reviews.xhtml') return null;
+        if (pattern.hasMatch(name)) chapters++;
+      }
+      if (names.length != directory.totalCentralDirectoryEntries ||
+          chapters != expected || opf == null || opf.size > 4 * 1024 * 1024 ||
+          nav == null || nav.size > 16 * 1024 * 1024) {
+        throw StateError('清单、目录或章节不完整');
+      }
+      final index = EpubPackageIndex.fromBytes(opf.content);
+      opf.clear();
+      index.verifyContents(expected, false);
+      for (final path in index.media.keys) {
+        if (!names.contains('EPUB/$path')) throw StateError('清单资源缺失');
+      }
+      index.verifyNavigationBytes(nav.content);
+      nav.clear();
+      final buffer = _ChapterBuffer();
+      var checked = 0;
+      for (final header in directory.headers(input, verify: true)) {
+        if (!names.remove(header.filename)) throw StateError('核验期间目录改变');
+        if (!pattern.hasMatch(header.filename)) continue;
+        final file = EpubDocuments.entry(header);
+        if (!_plainChapter(buffer.decode(file))) return null;
+        file.clear();
+        checked++;
+        data.onChapterChecked?.call(checked, index.chapterCount);
+      }
+      if (names.isNotEmpty || checked != expected) throw StateError('未核验全部章节');
+      return const ReviewEpubAudit(0, 0, []);
+    } finally {
+      input.closeSync();
+    }
+  }
+
   static ReviewEpubAudit inspect(List<int> bytes) =>
     inspectArchive(ZipDecoder().decodeBytes(bytes, verify: true), releaseContents: true);
 
@@ -137,6 +201,7 @@ class ReviewEpubAudit {
 
   /// Reuse an already verified archive rather than decoding a second copy.
   static ReviewEpubAudit inspectArchive(Archive archive, {
+    EpubDocuments? documents,
     void Function(ArchiveFile, XmlDocument, Map<String,String>)? onDocument,
     void Function(XmlDocument)? onPackage,
     void Function(int, int)? onChapterChecked,
@@ -155,15 +220,21 @@ class ReviewEpubAudit {
     final chapterPath = RegExp(r'^EPUB/text/chapter-\d+\.xhtml$');
     if (opf != null) {
       if (opf.size > 4 * 1024 * 1024) throw StateError('清单超出核验容量');
-      final xml = utf8.decode(opf.content);
+      final EpubPackageIndex index;
+      if (documents != null && onPackage == null) {
+        index = EpubPackageIndex.fromBytes(opf.content);
+      } else {
+        final xml = utf8.decode(opf.content);
+        onPackage?.call(XmlDocument.parse(xml));
+        index = EpubPackageIndex.parse(xml);
+      }
       if (releaseContents) opf.clear();
-      onPackage?.call(XmlDocument.parse(xml));
-      final index = EpubPackageIndex.parse(xml);
-      index.verifyContents(archive.where((f) => chapterPath.hasMatch(f.name)).length,
+      index.verifyContents(documents?.chapters ?? archive.where((f) => chapterPath.hasMatch(f.name)).length,
           archive.findFile('EPUB/reviews.xhtml') != null);
       package = index;
       for (var i = 1; i <= index.chapterCount; i++) {
-        if (archive.findFile('EPUB/text/chapter-$i.xhtml') == null) {
+        final path = 'EPUB/text/chapter-$i.xhtml';
+        if (!(documents?.contains(path) ?? (archive.findFile(path) != null))) {
           throw StateError('清单所列章节缺失');
         }
       }
@@ -172,6 +243,7 @@ class ReviewEpubAudit {
     }
     final markers = ReviewMarkerAudit();
     ReviewDocumentChecks? checks;
+    final photos = PhotoBuffer();
     final checkedImages = <String, String>{};
     bool validImage(String src, String? expected) {
       final actual = checkedImages.putIfAbsent(src, () {
@@ -184,11 +256,17 @@ class ReviewEpubAudit {
         if (asset == null || asset.size > BookReviewImages.maxImageBytes || manifest[src] != mime) {
           return '';
         }
-        final bytes = asset.content;
+        final current=checks;
+        if (current!=null && current._released.containsKey(asset)) {
+          if (current._released[asset] != (ext=='png')) return '';
+          final digest=current._digests[asset]!;
+          return incremental == null || digest == incremental.group(1) ? digest : '';
+        }
+        final bytes = photos.verifiedImage(asset);
         try {
           if (!BookReviewImages.supportedBytes(bytes)) return '';
           if ((ext == 'png') != (bytes.first == 137)) return '';
-          final digest = checks?.digest(asset) ?? sha256.convert(bytes).toString();
+          final digest = checks?.digest(asset, bytes) ?? photoDigest(bytes);
           return incremental == null || digest == incremental.group(1) ? digest : '';
         } finally {
           if (releaseContents) asset.clear();
@@ -227,7 +305,7 @@ class ReviewEpubAudit {
       if (package != null) onChapterChecked?.call(++checked, package.chapterCount);
     }
     final buffer = _ChapterBuffer();
-    for (final file in archive.files) {
+    for (final file in documents?.consume() ?? archive.files) {
       if (file.name != 'EPUB/reviews.xhtml' && !chapterPath.hasMatch(file.name)) continue;
       final xml = buffer.decode(file);
       if (onDocument == null && onRecovery == null && file.name != 'EPUB/reviews.xhtml' &&
@@ -239,7 +317,7 @@ class ReviewEpubAudit {
       final doc = XmlDocument.parse(xml);
       onDocument?.call(file, doc, manifest);
       if (onRecovery != null) {
-        checks = ReviewDocumentChecks();
+        checks = ReviewDocumentChecks(releaseContents:releaseContents);
         onRecovery(file, doc, manifest, checks);
       }
       if (releaseContents) file.clear();
@@ -340,7 +418,11 @@ class ReviewEpubAudit {
     if (package != null) {
       final nav = archive.findFile('EPUB/nav.xhtml');
       if (nav == null || nav.size > 16 * 1024 * 1024) throw StateError('目录缺失或超限');
-      package.verifyNavigation(utf8.decode(nav.content));
+      if (documents != null) {
+        package.verifyNavigationBytes(nav.content);
+      } else {
+        package.verifyNavigation(utf8.decode(nav.content));
+      }
       if (releaseContents) nav.clear();
     }
     for (final href in markers.missing.toList()) {

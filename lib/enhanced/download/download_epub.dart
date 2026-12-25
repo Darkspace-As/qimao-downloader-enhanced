@@ -1,7 +1,7 @@
 // SSLA v1.0 or later; non-commercial.
 import 'dart:typed_data';
 import 'dart:convert';
-import 'package:crypto/crypto.dart';
+import 'book_review_images.dart';
 
 import '../../models/book.dart';
 import '../epub_zip.dart';
@@ -9,6 +9,7 @@ import '../reviews/review.dart';
 import 'review_diagnostics.dart';
 import 'review_epub_audit.dart';
 import 'epub_review_recovery.dart';
+import 'epub_documents.dart';
 import 'preserved_epub_media.dart';
 export 'preserved_epub_media.dart' show PreservedEpubMedia;
 import 'paragraph_collection_plan.dart';
@@ -281,7 +282,7 @@ EpubRender downloadRender(Book book, Map<String, String> chapters, {
   bool verifyRecovery = false,
 }) {
   final rows = reviews.withImages(const {});
-  return EpubRender(reviews.images, (writer, images) => buildDownloadEpub(book, chapters,
+  return EpubRender(options.commentImages ? reviews.images : const {}, (writer, images) => buildDownloadEpub(book, chapters,
     options: options, reviews: rows.withImages(images), cover: cover, modified: modified,
     chapterImages: chapterImages, preservedReviews: preservedReviews, preservedMedia: preservedMedia,
     writer: writer, verifyRecovery: verifyRecovery), chapterCount: book.catalog.length);
@@ -311,13 +312,13 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   }
   final ids = book.catalog.map((c) => c.id).toSet();
   final selected = <Review>[...preservedReviews];
-  final originals = {for (final row in preservedReviews) EpubReviewRecovery.identity(row): row};
+  final originals = {for (final row in preservedReviews) EpubReviewRecovery.lookupKey(row): row};
   if (originals.length != preservedReviews.length || preservedReviews.any((r) => r.bookId != book.bookId)) {
     throw StateError('原评论重复或与当前书籍不匹配');
   }
   // Both source adapters feed this boundary. Resolve identity in input order,
   // before a popularity sort can promote a conflicting copy and its photos.
-  final fresh = <String, Review>{};
+  final fresh = <Object, Review>{};
   var invalid = false, conflict = false;
   for (final row in reviews.reviews) {
     if (row.bookId != book.bookId ||
@@ -329,7 +330,7 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
       invalid = true;
       continue;
     }
-    final key = EpubReviewRecovery.identity(row);
+    final key = EpubReviewRecovery.lookupKey(row);
     final first = originals[key] ?? fresh[key];
     if (first == null) {
       fresh[key] = row;
@@ -397,35 +398,26 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
   }
   final config = options.typography;
   final images = <Review, List<EpubIllustration>>{
-    if (options.commentImages) ...reviews.images,
     ...preservedMedia.bind(preservedReviews, ids),
   };
   if (options.commentImages) {
     var photoConflict = false;
     final included = selected.toSet();
+    // Source map iteration order does not select the winning owner. Match
+    // accepted objects first. Preserved media always has priority.
+    for (final row in selected) {
+      final photos = reviews.images[row];
+      if (photos != null && photos.isNotEmpty) images.putIfAbsent(row, () => photos);
+    }
     for (final entry in reviews.images.entries) {
-      final key = EpubReviewRecovery.identity(entry.key);
+      final key = EpubReviewRecovery.lookupKey(entry.key);
       final owner = originals[key] ?? fresh[key];
       if (owner == null || !included.contains(owner) || owner.body != entry.key.body ||
           owner.rating != entry.key.rating || entry.value.isEmpty) {
         continue;
       }
       final first = images.putIfAbsent(owner, () => entry.value);
-      if (identical(first, entry.value)) continue;
-      if (first.length != entry.value.length) {
-        photoConflict = true;
-        continue;
-      }
-      for (var i = 0; i < first.length; i++) {
-        final a = first[i], b = entry.value[i];
-        // Stored slices are revalidated by the writer before publication.
-        String digest(EpubIllustration image) =>
-            image.storage?.digest ?? sha256.convert(image.bytes).toString();
-        if (a.byteLength != b.byteLength || !identical(a, b) && digest(a) != digest(b)) {
-          photoConflict = true;
-          break;
-        }
-      }
+      if (!BookReviewImages.samePhotos(first, entry.value)) photoConflict = true;
     }
     if (photoConflict) warnings.add('同一评价配图冲突，保留原有图片和顺序');
   }
@@ -476,17 +468,23 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
   }
   final ReviewEpubAudit audit;
   if (verifyRecovery || !preservedMedia.isEmpty) {
-    final recovered = EpubReviewRecovery.readData(result.data, book, reuse: preservedMedia,
+    final recovered = EpubReviewRecovery.readData(result.data, book, reuse: preservedMedia, expectedRows: selected,
         expectedPhotos: {for (final row in selected)
           if (images.containsKey(row)) PreservedEpubMedia.owner(row): images[row]!});
-    EpubReviewRecovery.verifyPreserved(recovered, preservedReviews, media: preservedMedia);
+    // Verify the exact new selection as well as the previous publication.
+    // Equal counts alone cannot detect a substituted or reassigned row.
+    preservedMedia.verifyIn(recovered.media);
     audit = recovered.audit;
-    if (recovered.rows.length != audit.bookRows + audit.paragraphRows) {
+    if (recovered.rows.length != selected.length || recovered.rows.length != audit.bookRows + audit.paragraphRows) {
       throw StateError('最终 EPUB 评论核验不一致');
     }
   } else {
-    audit = result.data.inspect((archive) => ReviewEpubAudit.inspectArchive(archive,
-        onChapterChecked: result.data.onChapterChecked, releaseContents: true));
+    final plain = selected.isEmpty && book.catalog.length >= 256
+        ? ReviewEpubAudit.inspectPlain(result.data, book.catalog.length) : null;
+    audit = plain ?? EpubDocuments.inspect(result.data, book.catalog.length,
+        (archive, documents) => ReviewEpubAudit.inspectArchive(archive, documents: documents,
+          onChapterChecked: result.data.onChapterChecked, releaseContents: true),
+        maxExpanded: EpubReviewRecovery.maxExpandedBytes, maxDocument: EpubReviewRecovery.maxMetadataBytes);
   }
   warnings.addAll(audit.warnings);
   final expectedBookRows = selected.where((r) => r.type == ReviewType.book);

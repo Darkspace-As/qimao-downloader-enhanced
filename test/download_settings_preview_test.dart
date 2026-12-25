@@ -50,6 +50,31 @@ void main() {
     expect(result?.typography.fontSize, 18);
   });
 
+  testWidgets('switching a legacy title to reflow keeps saved typography', (tester) async {
+    final layout = const TitlePageLayout().withValue('footerSize', 20);
+    final old = EpubTitlePageOptions(layout: layout).toJson()..remove('fixedLayout');
+    final initial = DownloadEpubOptions(titlePage: EpubTitlePageOptions.fromJson(old));
+    DownloadEpubOptions? saved;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) =>
+      TextButton(onPressed: () async {
+        saved = await showDownloadEpubOptions(context, initial,
+          sourceAvailable: false, settingsOnly: true, section: 'title');
+      }, child: const Text('open'))))));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('无法编辑整本 EPUB'), findsOneWidget);
+    await tester.tap(find.text('可重排扉页'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('适合 BookCraft 编辑'), findsOneWidget);
+    expect(find.textContaining('无法编辑整本 EPUB'), findsNothing);
+    await tester.tap(find.text('保存默认设置'));
+    await tester.pumpAndSettle();
+    final result = DownloadEpubOptions.fromJson(saved!.toJson());
+    expect(result.titlePage.fixedLayout, isFalse);
+    expect(result.titlePage.layout['footerSize'], 20);
+    expect(initial.titlePage.fixedLayout, isTrue);
+  });
+
   testWidgets('title layout font preset updates preview, survives apply and saves', (tester) async {
     DownloadEpubOptions? result;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) =>

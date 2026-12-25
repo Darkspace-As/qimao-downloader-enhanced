@@ -201,7 +201,7 @@ jobs:
           import plistlib
           with open('build/ios/iphoneos/Runner.app/Info.plist', 'rb') as stream:
               icons = plistlib.load(stream).get('CFBundleIcons', {}).get('CFBundleAlternateIcons', {})
-          assert {'MaoFanMono', 'MaoFanOcean'}.issubset(icons), f'Alternate app icons missing: {list(icons)}'
+          assert {'MaoFanMono', 'MaoFanOcean', 'MaoFanTeal'}.issubset(icons), f'Alternate app icons missing: {list(icons)}'
           PY
 
       - name: Package and verify unsigned candidate

@@ -26,8 +26,56 @@ abstract class EpubImageRef {
 class PhotoBuffer {
   Uint8List _bytes = Uint8List(0);
 
+  // For synchronous verification only. Never cache this view in ArchiveFile.
+  // A stored JPEG/PNG is already encoded. Reuse the same bytes for CRC,
+  // signature and digest checks instead of inflating it into its own buffer.
+  Uint8List verifiedImage(ArchiveFile file) {
+    final raw = file.rawContent;
+    final size = file.size;
+    if (size < 16384 ||
+        size > 5 * 1024 * 1024 ||
+        raw is! ZipFile ||
+        raw.compressionMethod != CompressionType.none ||
+        raw.flags & 1 != 0 ||
+        raw.header == null ||
+        raw.header!.compressionMethod != 0) {
+      return file.content;
+    }
+    final header = raw.header!;
+    if (header.filename != file.name ||
+        raw.filename != file.name ||
+        header.compressedSize != size ||
+        header.uncompressedSize != size ||
+        raw.compressedSize != size ||
+        raw.uncompressedSize != size) {
+      throw EpubPhotoChanged();
+    }
+    final source = raw.getStream(decompress: false);
+    if (source.position != 0) throw EpubPhotoChanged();
+    final bytes = take(size);
+    try {
+      if (source.length != size) throw EpubPhotoChanged();
+      var at = 0;
+      while (at < size) {
+        final n = source.readInto(bytes, at, size - at);
+        if (n <= 0 || n > size - at) throw EpubPhotoChanged();
+        at += n;
+      }
+    } finally {
+      source.setPosition(0);
+    }
+    final crc = getCrc32(bytes);
+    if (crc != raw.crc32 || crc != header.crc32) throw EpubPhotoChanged();
+    return bytes.asUnmodifiableView();
+  }
+
   Uint8List take(int length) {
-    if (_bytes.length < length) _bytes = Uint8List(length);
+    if (_bytes.length < length) {
+      // A sequence of slightly larger photos otherwise reallocates this
+      // buffer for every image. Keep at most 64 KiB of unused capacity.
+      final size = length < 16384 ? length : (length + 65535) & ~65535;
+      _bytes = Uint8List(size);
+    }
     return Uint8List.sublistView(_bytes, 0, length);
   }
 }
@@ -79,14 +127,15 @@ abstract class EpubData {
   T inspect<T>(T Function(Archive archive) visit) {
     final input = open();
     try {
-      final names = <String>{};
+      // Archive indexes by name and replaces duplicates. Compare the
+      // physical entry count before exposing the archive to any consumer.
+      var entries = 0;
       final archive = ZipDecoder().decodeStream(
         input,
         verify: true,
-        callback: (file) {
-          if (!names.add(file.name)) throw StateError('原 EPUB 资源重名');
-        },
+        callback: (_) => entries++,
       );
+      if (entries != archive.length) throw StateError('原 EPUB 资源重名');
       return visit(archive);
     } finally {
       input.closeSync();
@@ -110,6 +159,68 @@ EpubData memoryEpub(Iterable<ArchiveFile> entries) {
   return MemoryEpub(buffer.takeBytes());
 }
 
+/// Exact set of physical ZIP names. The numbered chapter paths from the
+/// built-in writer are dense, so 8 KiB represents every ZIP32 chapter.
+/// Noncanonical paths, even aliases such as chapter-01, stay distinct.
+class EpubZipNames {
+  final _other = <String>{};
+  Uint32List? _bits;
+  int _chapters = 0;
+  int get length => _other.length + _chapters;
+  bool get isEmpty => length == 0;
+  bool get isNotEmpty => length != 0;
+
+  static int chapterNumber(
+    String name, {
+    String start = 'EPUB/text/chapter-',
+    String suffix = '.xhtml',
+  }) {
+    final end = name.length - suffix.length;
+    if (end <= start.length ||
+        end > start.length + 5 ||
+        !name.startsWith(start) ||
+        !name.endsWith(suffix) ||
+        name.codeUnitAt(start.length) == 48) {
+      return 0;
+    }
+    var number = 0;
+    for (var i = start.length; i < end; i++) {
+      final digit = name.codeUnitAt(i) - 48;
+      if (digit < 0 || digit > 9) return 0;
+      number = number * 10 + digit;
+    }
+    return number < 65536 ? number : 0;
+  }
+
+  bool contains(String name) {
+    final n = chapterNumber(name);
+    if (n == 0) return _other.contains(name);
+    return ((_bits?[n >> 5] ?? 0) & (1 << (n & 31))) != 0;
+  }
+
+  bool add(String name) {
+    final n = chapterNumber(name);
+    if (n == 0) return _other.add(name);
+    final bits = _bits ??= Uint32List(2048);
+    final mask = 1 << (n & 31);
+    if (bits[n >> 5] & mask != 0) return false;
+    bits[n >> 5] |= mask;
+    _chapters++;
+    return true;
+  }
+
+  bool remove(String name) {
+    final n = chapterNumber(name);
+    if (n == 0) return _other.remove(name);
+    final bits = _bits;
+    final mask = 1 << (n & 31);
+    if (bits == null || bits[n >> 5] & mask == 0) return false;
+    bits[n >> 5] &= ~mask;
+    _chapters--;
+    return true;
+  }
+}
+
 /// The sink consumes each chunk before requesting another chapter. Only
 /// central directory records survive between entries on disk.
 void writeEpubZip(
@@ -126,9 +237,25 @@ void writeEpubZip(
 
   // Compact central records as we go. The file-backed sink consumes both
   // temporary photo and DEFLATE buffers synchronously.
-  final central = BytesBuilder();
+  // Keep directory bytes in fixed pages. No doubling or final whole-directory
+  // copy on a file-backed publication, and no retained per-entry views.
+  final pages = <Uint8List>[];
+  const pageSize = 32768;
+  var directoryLength = 0;
+  void record(Uint8List bytes) {
+    var start = 0;
+    while (start < bytes.length) {
+      final offset = directoryLength % pageSize;
+      if (offset == 0) pages.add(Uint8List(pageSize));
+      final count = (bytes.length - start).clamp(0, pageSize - offset);
+      pages.last.setRange(offset, offset + count, bytes, start);
+      directoryLength += count;
+      start += count;
+    }
+  }
+
   final scratch = photoBuffer == null ? null : OutputMemoryStream(size: 8192);
-  final names = <String>{};
+  final names = EpubZipNames();
   for (final file in files) {
     if ((names.isEmpty && file.name != 'mimetype') || names.length >= 65534) {
       throw StateError('Invalid EPUB entry order or count');
@@ -200,20 +327,24 @@ void writeEpubZip(
       ..setUint16(4, 20, Endian.little);
     common(ch, 6);
     ch.setUint32(42, offset, Endian.little);
-    central.add(ch.buffer.asUint8List());
-    central.add(name);
+    record(ch.buffer.asUint8List());
+    record(name);
   }
   if (names.isEmpty) throw StateError('Missing EPUB mimetype');
-  if (length + central.length >= 0xffffffff) {
+  if (length + directoryLength >= 0xffffffff) {
     throw StateError('EPUB exceeds ZIP32 limits');
   }
   final end = ByteData(22)
     ..setUint32(0, 0x06054b50, Endian.little)
     ..setUint16(8, names.length, Endian.little)
     ..setUint16(10, names.length, Endian.little)
-    ..setUint32(12, central.length, Endian.little)
+    ..setUint32(12, directoryLength, Endian.little)
     ..setUint32(16, length, Endian.little);
-  append(central.takeBytes());
+  for (final page in pages) {
+    final count = directoryLength.clamp(0, pageSize);
+    append(Uint8List.sublistView(page, 0, count));
+    directoryLength -= count;
+  }
   append(end.buffer.asUint8List());
 }
 

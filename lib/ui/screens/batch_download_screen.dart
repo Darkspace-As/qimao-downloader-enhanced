@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../widgets/book_page_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import '../../core/book_downloader.dart';
@@ -93,7 +94,7 @@ class _BatchDownloadScreenState extends ConsumerState<BatchDownloadScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(downloadProvider);
     final parsed = _parsed;
-    return PopScope(canPop: !_busy, child: Scaffold(appBar: AppBar(title: const Text('批量导入')),
+    return PopScope(canPop: !_busy, child: Scaffold(appBar: const BookPageBar('批量导入'),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         const Text('粘贴小说 ID 或支持的七猫书籍链接，每行一项，最多 30 本。只下载拥有合法使用权的内容。'),
         const SizedBox(height: 12),

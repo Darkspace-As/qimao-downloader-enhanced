@@ -1,3 +1,5 @@
+import '../widgets/book_report.dart';
+import '../widgets/book_prompts.dart';
 import '../../enhanced/download/file_digest.dart';
 import '../../enhanced/download/staged_epub.dart';
 import '../../core/ios_book_transfer.dart';
@@ -6,6 +8,8 @@ import '../../enhanced/download/fanqie_novel_bundle.dart';
 import 'dart:io' show File, Platform, FileSystemEntity, FileSystemEntityType;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../widgets/book_actions.dart';
+import '../widgets/book_page_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:open_file/open_file.dart';
@@ -26,7 +30,8 @@ import 'paragraph_management_screen.dart';
 import '../widgets/review_task_budget_dialog.dart';
 import '../widgets/publication_activity.dart';
 import '../widgets/paragraph_coverage_chart.dart';
-import 'long_review_archive_screen_stub.dart' if (dart.library.io) 'long_review_archive_screen.dart';
+import 'dart:convert';
+import '../../providers/reader_tasks.dart';
 
 Future<(FanqieNovelBundle, EpubReviewRecovery)> _readSupplement(
     String path, Map<String, dynamic> record, String json) =>
@@ -101,17 +106,13 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<bool> _confirm(String title, String detail) async =>
-    await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      scrollable: true, title: Text(title), content: Text(detail), actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('确认')),
-      ])) ?? false;
+  Future<bool> _confirm(String title, String detail, {bool destructive = false}) =>
+    confirmBookAction(context, title, detail, destructive: destructive, confirm: destructive ? '删除' : '确认');
 
   Future<void> _remove(List<String> ids, {required bool fileOnly, bool both = false}) async {
     if (_busy || ids.isEmpty || ref.read(downloadProvider).isDownloading) return;
     final confirmed = await _confirm(both ? '同时删除文件与记录？' : fileOnly ? '删除下载文件？' : '删除历史记录？',
-      both ? '永久删除所选文件与历史记录。文件校验或删除失败时保留该条记录。' : fileOnly ? '删除所选已校验的 EPUB / TXT 文件，保留历史记录。旧记录或已变化文件不会自动删除。' : '只删除所选历史记录，不会删除实际文件。');
+      both ? '永久删除所选文件与历史记录。文件校验或删除失败时保留该条记录。' : fileOnly ? '删除所选已校验的 EPUB / TXT 文件，保留历史记录。旧记录或已变化文件不会自动删除。' : '只删除所选历史记录，不会删除实际文件。', destructive: true);
     if (!mounted || !confirmed || _busy || ref.read(downloadProvider).isDownloading) return;
     setState(() => _busy = true);
     var succeeded = 0;
@@ -191,45 +192,33 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
   }
 
   Future<(int, int)?> _chooseSupplementRange(int total, {(int, int)? suggested, bool mergeWhole = false, bool scan = false}) async {
-    var first = suggested?.$1 ?? 1, last = suggested?.$2 ?? (total < 100 ? total : 100);
-    String? error;
-    return showDialog<(int, int)>(context: context, builder: (dialogContext) =>
-      StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
-        scrollable: true,
-        title: Text(scan ? '扫描章节气泡' : mergeWhole ? '指定章节补评 · 全书副本' : '按章节范围补评并另存'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(scan ? '共 $total 章。本轮最多100章，仅核验气泡，不请求评论详情、不生成文件。' : mergeWhole ? '共 $total 章。仅采集选中范围（最多100章），输出完整小说新副本，不覆盖原 EPUB。'
-            : '共 $total 章。选择连续范围，每个副本最多 100 章；不覆盖原 EPUB。'),
-          if (suggested != null) const Text('已根据核验过的历史报告预填未完成范围。'),
-          TextFormField(initialValue: '$first', keyboardType: TextInputType.number, textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(labelText: '起始章节（序号）'),
-            onChanged: (v) => first = int.tryParse(v) ?? 0),
-          TextFormField(initialValue: '$last', keyboardType: TextInputType.number, textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(labelText: '结束章节（序号）'),
-            onChanged: (v) => last = int.tryParse(v) ?? 0),
-          if (error != null) Text(error!),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
-          FilledButton(onPressed: () {
-            if (first < 1 || last < first || last > total || last - first + 1 > 100) {
-              setDialogState(() => error = '请选择有效范围，每个副本最多 100 章');
-              return;
-            }
-            Navigator.pop(dialogContext, (first, last));
-          }, child: const Text('确认')),
-        ],
-      )));
+    final first = suggested?.$1 ?? 1, last = suggested?.$2 ?? (total < 100 ? total : 100);
+    final message = scan ? '共 $total 章。本轮最多 100 章，仅核验气泡，不请求评论详情、不生成文件。'
+        : mergeWhole ? '共 $total 章。仅采集选中范围（最多 100 章），输出完整小说新副本，不覆盖原 EPUB。'
+        : '共 $total 章。选择连续范围，每个副本最多 100 章。原 EPUB 将保留。';
+    final values = await showBookEditor(context,
+      scan ? '扫描章节气泡' : mergeWhole ? '指定章节补评 · 全书副本' : '按章节范围补评并另存',
+      [BookField('起始章节（序号）', value: '$first', number: true),
+       BookField('结束章节（序号）', value: '$last', number: true)],
+      message: suggested == null ? message : '$message\n已根据核验过的历史报告预填未完成范围。',
+      rangeTotal: total, confirm: '确认');
+    if (!mounted || values == null) return null;
+    return (int.parse(values.first, radix: 10), int.parse(values.last, radix: 10));
   }
 
   Future<void> _supplementFanqie(Map<String,dynamic> record) async {
     if (_busy || ref.read(downloadProvider).isDownloading) return;
-    final legacy = record['fanqieCatalog'] == null;
-    if (!await _confirm('为番茄 EPUB 补评', [
-      legacy ? '旧历史没有章节编号。请选择同书、同范围的授权番茄 JSON，须包含原章节及新增评论。将逐章核对正文。'
-          : '请选择同书的授权评论 JSON。原评论、图片和脚注会一并核验。',
-      '只在本机处理，按当前排版和数量设置另存副本。原文件不会被覆盖。',
-    ].join('\n\n'))) {
+    final client=ref.read(fanqieContentProvider);
+    if(client==null || record['fanqieCatalog']==null){
+      _notify('缺少获准的番茄来源或原书章节身份，已保留原文件');
+      return;
+    }
+    final revision=ref.read(reviewAccessRevisionProvider);
+    bool revoked()=>!mounted || revision!=ref.read(reviewAccessRevisionProvider) ||
+        ref.read(reviewConsentProvider).asData?.value!=true ||
+        !identical(client,ref.read(fanqieContentProvider));
+    if(!await ref.read(reviewConsentProvider.future) || revoked()){
+      if(mounted)_notify('请在账号管理中确认评论访问权限');
       return;
     }
     if (!mounted || _busy || ref.read(downloadProvider).isDownloading) return;
@@ -238,22 +227,30 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     var pending = false;
     StagedPublication? stage;
     try {
-      final picked = await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json'],withData:false);
-      if (picked == null || !mounted || ref.read(downloadProvider).isDownloading) return;
-      final input = picked.files.single;
-      final inputPath = input.path;
-      if (inputPath == null || input.size > FanqieNovelBundle.maxBytes ||
-          await File(inputPath).length() > FanqieNovelBundle.maxBytes) {
-        throw StateError('资料过大或不可读取');
-      }
       _activity('正在核验原书、评论和配图');
       final sourcePath = await DownloadHistory.verifiedPath(record['recordId'] as String);
       if (sourcePath == null || await File(sourcePath).length() > EpubReviewRecovery.maxFileBytes) {
         throw StateError('原书不可用或超限');
       }
-      final json = await File(inputPath).readAsString();
-      final (bundle, old) = await _readSupplement(sourcePath, record, json);
       final settings = await DownloadSettings.load();
+      final rawId=(record['bookId'] as String).replaceFirst(RegExp('^fanqie:'),'');
+      final report=settings.bookReviews?await client.previewBookReviews(rawId,settings.bookReviewLimit,
+        forPublication:true,cancelled:revoked):null;
+      final input=jsonEncode({'version':1,'reviews':report?.rows??[]});
+      final (original, old) = await _readSupplement(sourcePath,record,input);
+      if(revoked())return;
+      var bundle=original.withSourceResult(report?.complete??false,warnings:report?.warnings??const []);
+      if(settings.paragraphReviews && client.paragraphSource!=null){
+        final details=await client.detail(rawId);
+        if(revoked())return;
+        final byId={for(final chapter in details.catalog)chapter.id:chapter.title};
+        if(details.title!=original.book.title || details.author!=original.book.author ||
+           original.book.catalog.any((c)=>byId[c.id]!=c.title)) {
+          throw StateError('目录已更改');
+        }
+        bundle=bundle.withSourceNotes(await client.paragraphSource!(details.copyWith(catalog:original.book.catalog),original.chapters));
+      }
+      if(revoked())return;
       if (!settings.wantsReviews) {
         _notify('请先在书籍设置开启书评或段评');
         return;
@@ -266,13 +263,13 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       _activity(null);
       final added = result.bookReviewCount + result.paragraphReviewCount - old.rows.length;
       final imageDelta = (result.bookImageCount ?? 0) + (result.paragraphImageCount ?? 0) - old.media.reviewCount;
-      if (!mounted || ref.read(downloadProvider).isDownloading) return;
+      if (revoked() || ref.read(downloadProvider).isDownloading) return;
       if (added == 0 && imageDelta == 0) {
         _notify('没有可新增的评论或图片，请检查重复记录、内容冲突和收录上限');
         return;
       }
-      if (!await _confirm('保存补评副本？', '保留原评论 ${old.rows.length} 条、配图 ${old.media.reviewCount} 张、正文插图 ${old.media.chapterCount} 张。新增评论 $added 条、配图 $imageDelta 张。仅核验本地资料，未确认来源全量。')) return;
-      if (!mounted || ref.read(downloadProvider).isDownloading) return;
+      if (!await _confirm('保存补评副本？', '保留原评论 ${old.rows.length} 条、配图 ${old.media.reviewCount} 张、正文插图 ${old.media.chapterCount} 张。新增评论 $added 条、配图 $imageDelta 张。已核验副本，未确认来源全量。')) return;
+      if (revoked() || ref.read(downloadProvider).isDownloading) return;
       _activity('正在保存并核验补评副本');
       final path = await unusedBookPath(p.join(dir.path,'番茄-${safeBookFileName(book.title,book.bookId)}-补评.epub'));
       final history = <String,dynamic>{'source':'fanqie','bookId':book.bookId,'title':book.title,
@@ -282,10 +279,11 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final task = await DownloadHistory.begin(history);
       id = task;
       await stage.commit(path,onPrepared:(digest) async {
+        if(revoked())throw StateError('评论授权已变化');
         await DownloadHistory.update(task,{...history,'status':'待确认文件','outputCommitVersion':1,
           'preparedStatus':'部分完成','completedChapters':book.catalog.length,
           'reviewFinalized':true,'outputSha256':digest,'bytes':result.length,
-          'warnings':['仅核验本地资料，未确认来源全量',...result.warnings],
+          'warnings':['已核验副本，未确认来源全量',...result.warnings],
           'metrics':{...result.bookWriteMetrics,'writtenParagraph':result.paragraphReviewCount,
             'writtenParagraphChapters':result.paragraphChapterCount,'outputEpubSha256':digest,
             'preservedReviewImages':old.media.reviewCount,'preservedChapterImages':old.media.chapterCount,
@@ -487,26 +485,27 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         final entries = await EpubSourceSnapshot.inventory();
         if (!mounted) return;
         final total = entries.fold<int>(0,(sum,e)=>sum+e.bytes);
-        final chosen = await showDialog<EpubSnapshotInfo>(context: context, builder: (dialogContext) =>
-          AlertDialog(title: const Text('正文快照管理'), content: SizedBox(width: 420,
-            child: ListView(shrinkWrap: true, children: [
-              Text('${entries.length} / 32 份 · ${(total/1048576).toStringAsFixed(1)} MiB / 4 GiB'),
-              const Text('仅清理补评使用的正文快照，不删除 EPUB 或其中的评论。清单正常不代表原文件及正文已通过完整校验。'),
-              if (entries.isEmpty) const Padding(padding: EdgeInsets.all(12),child: Text('暂无正文快照')),
-              for (final item in entries) ListTile(
-                title: Text(item.title),
-                subtitle: Text('${item.chapters} 章 · ${(item.bytes/1048576).toStringAsFixed(1)} MiB\n'
-                  '${item.legacy ? '旧版' : '新版'} · ${item.manifestValid ? '清单正常' : '清单异常'} · ${item.digest.substring(0,8)}'),
-                trailing: IconButton(tooltip:'清理此快照',icon: const Icon(Icons.delete_outline),
-                  onPressed:()=>Navigator.pop(dialogContext,item))),
-            ])), actions: [TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('关闭'))]));
+        final locked = await ContinuousReviewWorkspace.reservedSnapshots();
+        if (!mounted) return;
+        final chosen = await chooseBookAction(context,'正文快照管理',[
+          for (final item in entries)
+            BookAction(item,item.title,locked.contains(item.digest)?'lock':'trash',
+              enabled:!locked.contains(item.digest),destructive:!locked.contains(item.digest),
+              detail:'${item.chapters} 章 · ${(item.bytes/1048576).toStringAsFixed(1)} MiB · '
+                '${item.legacy ? '旧版' : '新版'} · ${item.manifestValid ? '清单正常' : '清单异常'}'
+                '${locked.contains(item.digest) ? '\n任务恢复需要，已保护' : '\n清理此快照'}'),
+        ],empty:'暂无正文快照',message:'${entries.length} / 32 份 · ${(total/1048576).toStringAsFixed(1)} MiB / 4 GiB\n'
+          '清理快照不会删除 EPUB 或评论。清单正常不代表原文件及正文已通过完整校验。');
         if (chosen == null || !mounted) return;
-        if (!await _confirm('清理正文快照？','仅删除所选快照。原 EPUB 保留，但此文件以后可能无法直接补评。')) continue;
+        if (!await confirmBookAction(context,'清理正文快照？',
+          '仅删除《${chosen.title}》的所选快照。原 EPUB 保留，但此文件以后可能无法直接补评。',
+          confirm:'清理',destructive:true)) {continue;}
         if (!mounted || ref.read(downloadProvider).isDownloading) return;
-        await EpubSourceSnapshot.discardSnapshot(chosen.digest,legacy:chosen.legacy);
-        _notify('已清理所选正文快照');
+        final removed=await ContinuousReviewWorkspace.discardIdleSnapshot(chosen);
+        if (!mounted) return;
+        _notify(removed?'已清理所选正文快照':'这份快照仍用于任务恢复，已保留');
       }
-    } catch (e) { _notify('快照操作失败：$e'); }
+    } catch (e) { _notify('快照操作失败，请检查存储空间并重试'); }
     finally { if (mounted) setState(() => _busy = false); }
   }
 
@@ -532,61 +531,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
   }
 
   Future<void> _showCoverage(ParagraphCoverage coverage, Map<dynamic, dynamic> metrics) async {
-    final historical = ParagraphCoverage.parse(metrics['historicalParagraphCoverageV1'],
-      expectedChapters: coverage.states.length);
-    await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
-      title: const Text('段评收录报告'),
-      content: SizedBox(width: 440, child: ListView(shrinkWrap: true, children: [
-        const Text('以本次任务的章节顺序为准，达到目标不等于收录来源所有评论。'),
-        if (metrics['collectionFirst'] != null)
-          Text('本轮仅采集第 ${metrics['collectionFirst']}–${metrics['collectionLast']} 章；其余章节保留原评论，输出全书。'),
-        const SizedBox(height: 8),
-        ParagraphCoverageChart(coverage: coverage),
-        if (historical != null) ...[
-          const Divider(),
-          const Text('跨轮历史来源观察（本副本章节范围）'),
-          Text('曾核验章节：${historical.states.length - historical.count('U')} / ${historical.states.length} 章'),
-          ParagraphCoverageChart(coverage: historical, compact: true),
-          const Text('未重新核验的章节沿用历史状态；不保证来源当前完整，也不保证已写入全部评论。'),
-          for (final span in historical.ranges.take(100))
-            Text('第 ${span.first}–${span.last} 章 · ${ParagraphCoverage.labels[span.state]}'),
-        ],
-        const Divider(),
-        Text('已匹配来源段评：${metrics['matchedSourceRows'] ?? '未知'} 条（仅已匹配段落）'),
-        Text('这些段落的收录目标：${metrics['matchedTargetRows'] ?? '未知'} 条'),
-        if (metrics['rc16PlannedGap'] != null) Text('本轮识别缺口：${metrics['rc16PlannedGap']} 条 · 已有评论满足 ${metrics['rc16SatisfiedScopes']} 段'),
-        if (metrics['rc16Unmatched'] is List)
-          for (final reason in (metrics['rc16Unmatched'] as List).take(100)) Text(reason.toString()),
-        Text('实际 EPUB 写入段评：${metrics['writtenParagraph'] ?? '未知'} 条'),
-        if (metrics['writtenParagraphChapters'] is int) ...[
-          Text('本 EPUB 含段评章节：${metrics['writtenParagraphChapters']} / ${coverage.states.length} 章'),
-          const Text('只统计本副本至少含一条已定位段评的章节；不代表来源完整率。'),
-        ],
-        if (metrics['independentReviewCopy'] == true)
-          const Text('独立评论新版：未继承原 EPUB 评论，不是跨文件累计收录。'),
-        if (metrics['preservedReviewRows'] != null && metrics['independentReviewCopy'] != true) ...[
-          Text('本次核验保留原评论（含书评）：${metrics['preservedReviewRows']} 条'),
-          Text('原段评 ${metrics['preservedParagraphRows']} 条 · 新增 ${metrics['addedParagraphRows']} 条'),
-          const Text('累计评论数以本副本实际写入为准；历史来源观察另列。'),
-        ],
-        const Divider(),
-        for (final span in coverage.ranges.take(100))
-          Text('第 ${span.first}${span.first == span.last ? '' : '–${span.last}'} 章 · ${ParagraphCoverage.labels[span.state]}'),
-        if (coverage.ranges.length > 100) const Text('仅显示前 100 个连续范围；上方统计包含全部章节。'),
-      ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('关闭'))],
-    ));
-  }
-
-  Future<void> _openLargeReview(Map<String,dynamic> record) async {
-    final id=record['recordId'],book=record['bookId'];
-    if(id is! String||book is! String||ref.read(downloadProvider).isDownloading)return;
-    String? path;
-    try { path = await DownloadHistory.verifiedPath(id); } catch (_) { /* unavailable */ }
-    if (!mounted) return;
-    if (path == null) { _notify('文件缺失或校验未通过，请确认原文件'); return; }
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>LongReviewArchiveScreen(initialBookId:book,initialSourcePath:path)));
-    if(mounted)_refresh();
+    await showCoverageReport(context, coverage, metrics);
   }
 
   Future<void> _resumeContinuous(Map<String,dynamic> record,bool exportOnly) async {
@@ -619,7 +564,9 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
     final id = record['recordId'];
     final exists = record['existingPath'] != null && record['status'] != '待确认文件';
     final status = record['status'] == '进行中' && !active ? '中断或未确认' : record['status']?.toString() ?? '未知';
-    final manageable = id is String && !active && !_busy;
+    final queued=ref.watch(readerTasksProvider).any((item)=>item.id==id);
+    final manageable = id is String && !active && !_busy && !queued;
+    final kind=ReaderAction.values.where((a)=>a.name==record['taskKind']).firstOrNull;
     final fileKind = ['epub', 'singleTxt'].contains(record['format']);
     final finalized = record['reviewFinalized'] == true;
     final pendingContinuous=record['rc19Continuous']==true&&!exists&&!finalized;
@@ -629,12 +576,14 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         (record['rc17Incremental'] == true && record['format'] == 'epub' && record['outputCommitVersion'] == 3));
     final large=record['rc17Incremental']==true;
     final fanqie = record['source']=='fanqie' && record['format']=='epub' && !large;
+    final canSupplementFanqie=fanqie && record['fanqieCatalog']!=null && ref.watch(fanqieContentProvider)!=null;
     final bookId = record['bookId'];
     final metrics = record['metrics'];
     final requested = record['requestedChapters'];
     final coverage = metrics is Map && requested is int
       ? ParagraphCoverage.parse(metrics['paragraphCoverageV1'], expectedChapters: requested) : null;
     final details = [
+      if(kind!=null)'${record['source']=='fanqie'?'番茄':'七猫'} · ${kind.label}',
       record['format']?.toString().toUpperCase() ?? '',
       if (record['requestedChapters'] != null) '${record['completedChapters'] ?? '?'} / ${record['requestedChapters']} 章',
       if (record['bytes'] is num) '${((record['bytes'] as num) / 1024 / 1024).toStringAsFixed(2)} MB',
@@ -668,7 +617,6 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
             enabled: !_busy, onSelected: (action) async {
               if (action == 'open') { await _open(id); }
               if (action == 'export') { await _export(id); }
-              if (action == 'largeReview') { await _openLargeReview(record); }
               if (action == 'paragraphManagement') { await _manageParagraphs(record); }
               if (action == 'fanqie') { await _supplementFanqie(record); }
               if (action == 'supplement') { await _supplement(id); }
@@ -683,9 +631,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
             itemBuilder: (_) => [
               PopupMenuItem(value: 'open', enabled: exists, child: const Text('打开文件')),
               PopupMenuItem(value: 'export', enabled: exists, child: const Text('另存 / 再次导出文件')),
-              if (fanqie) PopupMenuItem(value:'fanqie',enabled:manageable&&exists,
-                child:const Text('从授权资料补评')),
-              if (!fanqie && record['format'] == 'epub' && !kIsWeb) PopupMenuItem(value:'largeReview',enabled:manageable&&exists,child:const Text('大容量评论处理')),
+              if (canSupplementFanqie) PopupMenuItem(value:'fanqie',enabled:manageable&&exists,
+                child:const Text('自动补评并另存')),
               if (!fanqie && record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'paragraphManagement', enabled: manageable && exists, child: const Text('段评管理中心')),
               if (!fanqie && record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'supplement', enabled: manageable && exists, child: const Text('补充评论 / 继续采集')),
               if (!fanqie && record['format'] == 'epub' && !finalized && !large) PopupMenuItem(value: 'supplementWhole', enabled: manageable && exists, child: const Text('指定章节补评 · 全书副本')),
@@ -708,13 +655,38 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         if (pendingCommit && id is String && !_selecting)
           FilledButton.tonalIcon(onPressed: manageable ? () => _recoverPrepared(id) : null,
             icon: const Icon(Icons.fact_check_outlined), label: const Text('核验已保存文件')),
+        if(queued && id is String && ref.read(readerTasksProvider).first.id!=id)
+          TextButton.icon(icon:const Icon(Icons.remove_circle_outline),label:const Text('取消排队'),onPressed:()async{
+            try{await ref.read(readerTasksProvider.notifier).cancelWaiting(id);}
+            catch(_){if(mounted)_notify('任务状态已变化，请刷新记录');}
+          }),
+        if(kind!=null && !queued && ['等待中','进行中','失败','已暂停','已取消'].contains(record['status']) &&
+           record['rc19Continuous']!=true && !exists && !pendingCommit && !_selecting)...[
+          if(record['message'] is String)Text(record['message'] as String),
+          TextButton.icon(icon:const Icon(Icons.play_arrow_rounded),label:Text(record['status']=='失败'?'重试下载':'继续下载'),
+            onPressed:!manageable?null:()async{
+              setState(()=>_busy=true);
+              try{await ref.read(readerTasksProvider.notifier).retry(record);}
+              catch(_){if(mounted)_notify('请确认来源可用且书籍信息未变更');}
+              finally{if(mounted)setState(()=>_busy=false);}
+            }),
+        ],
         if (details.isNotEmpty) Text(details, style: Theme.of(context).textTheme.bodySmall),
         if (!pendingCommit && !pendingContinuous && metrics is Map &&
             (metrics['writtenBook'] is int || metrics['writtenParagraph'] is int))
           Text('实际写入：书评 ${metrics['writtenBook'] ?? '—'} · 段评 ${metrics['writtenParagraph'] ?? '—'}'),
-        if (fanqie && exists && !_selecting)
+        if(fanqie && !canSupplementFanqie && exists && kind!=ReaderAction.bookReviews && !_selecting)
+          TextButton.icon(icon:const Icon(Icons.info_outline),label:const Text('为何无法自动补评？'),
+            onPressed:()=>showBookReport(context, '补评条件', [
+              BookReportSection('自动补评暂不可用', [
+                ('',record['fanqieCatalog']==null?
+                  '旧历史没有章节编号，无法逐章核对评论归属。已保留原书、图片和脚注。':
+                  '当前来源未提供获准的番茄评论服务。原文件可继续使用。'),
+              ]),
+            ])),
+        if (canSupplementFanqie && exists && !_selecting)
           TextButton.icon(onPressed:manageable ? () => _supplementFanqie(record) : null,
-            icon:const Icon(Icons.add_photo_alternate_outlined),label:const Text('从授权资料补评')),
+            icon:const Icon(Icons.add_photo_alternate_outlined),label:const Text('自动补评并另存')),
         if (!fanqie && id is String && exists && record['format'] == 'epub' && status == '部分完成' && !finalized && !_selecting && !large)
           TextButton.icon(onPressed: manageable ? () => _supplement(id) : null,
             icon: const Icon(Icons.play_arrow), label: const Text('继续采集评论')),
@@ -729,7 +701,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
               if(record['reviewTaskBudget'] is int) Text('采集模式：${record['reviewTaskBudget']==0?'单轮（上限见实际请求统计）':'连续 ${record['reviewTaskBudget']} 次总额度'}'),
               if (record['metrics'] case final Map values) ...[
                 if (values['bookReceived'] is int && values['bookCollected'] is int && !pendingContinuous)
-                  Text('本轮响应 ${values['bookReceived']} 条 · 接受 ${values['bookCollected']} 条书评'),
+                  Text('${values['bookPreviewReused'] == true ? '复用预览' : '本轮响应'} ${values['bookReceived']} 条 · 接受 ${values['bookCollected']} 条书评'),
+                if (values['bookCompletion'] == 'reported_total') const Text('已收录来源报告的数量，未明确结束'),
                 if (values['bookReportedTotal'] is int) Text('来源报告 ${values['bookReportedTotal']} 条评价'),
                 if (values['bookCompletion'] == 'target') const Text('达到本次上限，未核实全量'),
                 if (values['bookCompletion'] == 'source_end') const Text('来源明确结束'),
@@ -755,9 +728,6 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
                 Text('全书副本 · 本轮补评第 ${record['collectionFirst']}–${record['collectionLast']} 章'),
               if (record['independentReviewCopy'] == true) const Text('独立评论新版 · 原文件评论未合并'),
               if (large && metrics is Map) Text('大容量增量：原评论 ${metrics['rc17OriginalRows'] ?? '—'} · 新增 ${metrics['rc17AddedRows'] ?? '—'}（含各类评论）'),
-              if (large) TextButton.icon(onPressed:manageable&&exists?()=>_openLargeReview(record):null,
-                icon:const Icon(Icons.book_outlined),label:const Text('继续大容量补评')),
-              if (large) const Text('通过大容量处理区续采；保留最初的正文快照'),
               if (large && metrics is Map && metrics['rc17BookTexts'] is int) ...[
                 Text('副本核验 · 文字书评 ${metrics['rc17BookTexts']} · 仅评分 ${metrics['rc17Ratings']} · 段评 ${metrics['rc17ParagraphRows']}'),
                 Text('书评图 ${metrics['rc17BookImages']} · 段评图 ${metrics['rc17ParagraphImages']} · 旧版未分类 ${metrics['rc17Legacy']}'),
@@ -776,6 +746,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final jobs=ref.watch(readerTasksProvider);
+    ref.listen<int>(readerHistoryRevision,(_,_) {if(mounted && !kIsWeb)_refresh();});
     final state = ref.watch(downloadProvider);
     final metrics = ref.watch(downloadMetricsProvider);
     if (_wasDownloading && !state.isDownloading && !kIsWeb) _history = _load();
@@ -785,7 +757,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       _selecting = !_selecting;
       _selected.clear();
     });
-    return Scaffold(appBar: AppBar(title: const Text('任务管理', maxLines: 1, overflow: TextOverflow.ellipsis), actions: [
+    return Scaffold(appBar: BookPageBar('任务管理', actions: [
       if (!kIsWeb) IconButton(tooltip: '正文快照管理', onPressed: _busy || state.isDownloading ? null : _manageSnapshots, icon: const Icon(Icons.storage)),
       if (!kIsWeb) IconButton(tooltip: '刷新历史与文件状态', onPressed: _busy ? null : _refresh, icon: const Icon(Icons.refresh)),
       if (!kIsWeb && compact)
@@ -799,6 +771,13 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
           constraints.maxHeight >= 460;
       final current = Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('当前任务', style: Theme.of(context).textTheme.titleMedium),
+        if(jobs.isNotEmpty)...[
+          Text(jobs.first.label),
+          if(jobs.length>1)Text('另有 ${jobs.length-1} 项等待中'),
+          if(jobs.first.canPause)
+            OutlinedButton.icon(icon:const Icon(Icons.pause),label:Text(jobs.first.pause?'正在暂停':jobs.first.action==ReaderAction.bookReviews?'暂停收录书评':'暂停下载'),
+              onPressed:jobs.first.pause?null:()=>ref.read(readerTasksProvider.notifier).pause(jobs.first.id)),
+        ],
         const SizedBox(height: 8),
         if (!state.isDownloading && state.status.isNotEmpty) SelectableText(state.status),
         if (!state.isDownloading && (state.status.startsWith('错误:') || state.status.contains('失败') || state.status.contains('部分内容不可用') || state.status.contains('补评副本已保存'))) const DiagnosticExportButton(),

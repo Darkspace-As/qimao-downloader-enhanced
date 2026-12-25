@@ -245,6 +245,18 @@ class WorkspaceEpubMedia {
           }
         }
         var pixels = cache[digest];
+        // Older sessions may have thousands of loose thumbnails. Keep
+        // those file-backed too, using only the checked digest as a name.
+        if (pixels == null && !packed && record['scope'] == 'review') {
+          final ref = FilePhoto.localReviewImage(
+            File(p.join(root.path, digest)),
+            buffer,
+          );
+          if (ref.length != size || ref.digest != digest) {
+            throw StateError('原图内容与清单不符，保留任务与原书');
+          }
+          pixels = cache[digest] = EpubIllustration.stored(ref);
+        }
         if (pixels == null) {
           final defer =
               (packed || size >= FilePhoto.threshold) &&

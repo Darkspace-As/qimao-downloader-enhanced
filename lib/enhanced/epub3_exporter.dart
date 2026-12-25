@@ -181,7 +181,7 @@ a { text-decoration: none; }
   }) {
     final result = Archive();
     for (final entry in entries(book, modified: modified, css: css,
-        configuration: configuration, deferChapters: deferChapters)) {
+        configuration: configuration, deferChapters: deferChapters, retainIndexes: true)) {
       result.addFile(entry);
     }
     return result;
@@ -191,20 +191,21 @@ a { text-decoration: none; }
   /// and serialized indexes survive the chapter loop.
   Iterable<ArchiveFile> entries(EpubBook book, {
     bool deferChapters = true,
+    bool retainIndexes = false,
     DateTime? modified,
     String? css,
     EpubConfiguration? configuration,
   }) sync* {
     final time = (modified ?? DateTime.now()).toUtc();
     final seconds = time.millisecondsSinceEpoch ~/ 1000;
-    for (final entry in _entries(book, time, css, configuration, deferChapters)) {
+    for (final entry in _entries(book, time, css, configuration, deferChapters, retainIndexes)) {
       entry.lastModTime = seconds;
       yield entry;
     }
   }
 
   Iterable<ArchiveFile> _entries(EpubBook book, DateTime time, String? css,
-      EpubConfiguration? configuration, bool deferChapters) sync* {
+      EpubConfiguration? configuration, bool deferChapters, bool retainIndexes) sync* {
     final config = configuration ?? const EpubConfiguration();
     config.validate();
     _required(book.identifier, 'identifier');
@@ -280,11 +281,12 @@ a { text-decoration: none; }
       titlePage.validate();
       manifest.write(_item('title-page', 'title-page.xhtml', 'application/xhtml+xml'));
       manifest.write(_item('title-page-css', 'styles/title-page.css', 'text/css'));
-      spine.write(_element('itemref', {'idref': 'title-page', 'properties': 'rendition:layout-pre-paginated rendition:spread-none'}));
+      spine.write(_element('itemref', {'idref': 'title-page', if(titlePage.fixedLayout)'properties': 'rendition:layout-pre-paginated rendition:spread-none'}));
       if (titlePage.showInContents) {
         links.write(_element('li', {}, [_element('a', {'href': 'title-page.xhtml'}, [XmlText('扉页')])]));
       }
-      addText('EPUB/styles/title-page.css', _titlePageCss(titlePage.layout, titlePage.style));
+      addText('EPUB/styles/title-page.css', titlePage.fixedLayout
+        ? _titlePageCss(titlePage.layout, titlePage.style) : _flowTitlePageCss(titlePage.layout,titlePage.style));
       addText('EPUB/title-page.xhtml', _buildTitlePage(book, titlePage, imagePath));
     }
     if (imagePath != null && (book.includeCoverPage || (titleEnabled && titlePage.showCover))) {
@@ -341,6 +343,36 @@ a { text-decoration: none; }
     final spineFront = spine.toString(), linksFront = links.toString();
     spine.clear();
     links.clear();
+    // Stream each index in complete XML fragments. A review archive keeps
+    // compact edit points across passes instead of retaining all chunks.
+    final manifestParts = <Uint8List>[], spineParts = <Uint8List>[], navParts = <Uint8List>[];
+    void flush(StringBuffer text, List<Uint8List> parts) {
+      if (text.length < 4096) return;
+      parts.add(utf8.encode(text.toString()));
+      text.clear();
+    }
+    ArchiveFile index(String name, String start, String front, StringBuffer chapters,
+        String end, List<Uint8List> parts, {bool package = false}) {
+      if (retainIndexes) {
+        final file = EpubIndexEntry._(name, package ? '$start$manifest' : start, front,
+            chapters.toString(), end);
+        return deferChapters ? file : ArchiveFile.bytes(name, file.content);
+      }
+      final bytes = BytesBuilder(copy: false)..add(utf8.encode(start));
+      if (package) {
+        for (final part in manifestParts) {
+          bytes.add(part);
+        }
+        bytes.add(utf8.encode(manifest.toString()));
+      }
+      bytes.add(utf8.encode(front));
+      for (final part in parts) {
+        bytes.add(part);
+      }
+      bytes.add(utf8.encode(chapters.toString()));
+      bytes.add(utf8.encode(end));
+      return ArchiveFile.bytes(name, bytes.takeBytes());
+    }
     String? previousVolume;
     var volumeOpen = false;
     for (var i = 0; i < book.chapters.length; i++) {
@@ -402,15 +434,26 @@ a { text-decoration: none; }
         // Preserve empty paragraphs and consume CRLF as a single separator.
         final text = chapter.content;
         var start = 0;
+        var escape = false;
         void paragraph(int end) {
+          final line = text.substring(start, end);
           page
             ..write('<p>')
-            ..write(defaultEntityMapping.encodeText(text.substring(start, end)))
+            ..write(escape ? defaultEntityMapping.encodeText(line) : line)
             ..write('</p>');
+          escape = false;
         }
         for (var j = 0; j < text.length; j++) {
           final c = text.codeUnitAt(j);
-          if (c != 10 && c != 13) continue;
+          if (c != 10 && c != 13) {
+            // Feed markup delimiters (including ]]>), C0 and C1 controls to
+            // the same XML encoder. Ordinary prose needs no second scan.
+            if (c == 38 || c == 60 || c == 62 || c < 32 ||
+                (c >= 127 && c <= 159)) {
+              escape = true;
+            }
+            continue;
+          }
           paragraph(j);
           if (c == 13 && j + 1 < text.length && text.codeUnitAt(j + 1) == 10) {
             j++;
@@ -423,6 +466,11 @@ a { text-decoration: none; }
         }
         return (page..write('</section></body></html>')).toString();
       }
+      if (!retainIndexes) {
+        flush(manifest, manifestParts);
+        flush(spine, spineParts);
+        flush(links, navParts);
+      }
       if (deferChapters) {
         yield _ChapterEntry('EPUB/$href', renderChapter);
       } else {
@@ -430,12 +478,10 @@ a { text-decoration: none; }
       }
     }
     if (volumeOpen) links.write('</ol></li>');
-    ArchiveFile indexFile(EpubIndexEntry index) =>
-        deferChapters ? index : ArchiveFile.bytes(index.name, index.content);
     final nav = _startPage(book, '目录', 'styles/book.css')
       ..write('<nav epub:type="toc" id="toc"><h1>目录</h1><ol>');
-    yield indexFile(EpubIndexEntry._('EPUB/nav.xhtml', nav.toString(), linksFront,
-        links.toString(), '</ol></nav></body></html>'));
+    yield index('EPUB/nav.xhtml', nav.toString(), linksFront,
+        links, '</ol></nav></body></html>', navParts);
     final metadata =
       _element('metadata', {'xmlns:dc': 'http://purl.org/dc/elements/1.1/'}, [
         _element('dc:identifier', {'id': 'book-id'}, [XmlText(book.identifier)]),
@@ -448,10 +494,10 @@ a { text-decoration: none; }
           _element('dc:rights', {}, [XmlText(book.copyright!)]),
         _element('meta', {'property': 'dcterms:modified'}, [XmlText(timestamp)]),
       ]);
-    yield indexFile(EpubIndexEntry._('EPUB/package.opf',
+    yield index('EPUB/package.opf',
         '$_declaration<package xmlns="http://www.idpf.org/2007/opf" '
-        'version="3.0" unique-identifier="book-id">$metadata<manifest>$manifest',
-        '</manifest><spine>$spineFront', spine.toString(), '</spine></package>'));
+        'version="3.0" unique-identifier="book-id">$metadata<manifest>',
+        '</manifest><spine>$spineFront', spine, '</spine></package>', spineParts, package: true);
   }
 
 
@@ -460,7 +506,7 @@ a { text-decoration: none; }
     final layout = options.layout;
     XmlElement paragraph(String text, String css) {
       _validateXml(text, 'title page');
-      return _element('p', {'class': css}, [XmlText(layout.fit(text, css))]);
+      return _element('p', {'class': css}, [XmlText(options.fixedLayout ? layout.fit(text, css) : text)]);
     }
     final fields = book.titlePageMetadata.entries.where((e) => e.value.trim().isNotEmpty).toList();
     return _page(book, '扉页', [
@@ -469,9 +515,15 @@ a { text-decoration: none; }
           _element('div', {'class': 'platform'}, [paragraph(render(options.platform), 'platform-label')]),
         if (options.showCover && imagePath != null)
           _element('div', {'class': 'title-cover'}, [_element('img', {'src': imagePath, 'alt': book.title})]),
-        _element('h1', {}, [XmlText(layout.fit(book.title, 'title'))]),
+        _element('h1', {}, [XmlText(options.fixedLayout ? layout.fit(book.title, 'title') : book.title)]),
         paragraph(book.author, 'author'),
-        if (options.showMetadata && fields.isNotEmpty)
+        if(options.showMetadata && fields.isNotEmpty && !options.fixedLayout)
+          _element('div',{'class':'metadata'},[
+            for(final field in fields)_element('div',{'class':'meta-cell'},[
+              paragraph(field.value,'meta-value'),paragraph(field.key,'meta-label'),
+            ]),
+          ]),
+        if (options.showMetadata && fields.isNotEmpty && options.fixedLayout)
           _element('div', {'class': 'metadata'}, [
             _element('div', {'class': 'meta-row'}, [
               for (final field in fields) _element('div', {'class': 'meta-cell'}, [paragraph(field.value, 'meta-value')]),
@@ -491,10 +543,37 @@ a { text-decoration: none; }
             if (options.footer2.trim().isNotEmpty) paragraph(render(options.footer2), 'footer-line'),
           ]),
       ]),
-    ], cssHref: 'styles/title-page.css', fixedViewport: true);
+    ], cssHref: 'styles/title-page.css', fixedViewport: options.fixedLayout);
   }
 
-  // Only the title page is pre-paginated; ordinary chapters remain reflowable.
+  // An EPUB with even one fixed item is read-only in the BookCraft editor.
+  // Flow mode keeps full text, scalable type and normal document order.
+  static String _flowTitlePageCss(TitlePageLayout l,TitlePageStyle style) {
+    String em(String key)=>(l[key]/18).toStringAsFixed(3);
+    return """
+body { margin: 0; padding: 0; font-family: sans-serif; line-height: 1.55; }
+.title-page { text-align: center; margin: 1em auto; padding: 0 6%; max-width: 34em; overflow-wrap: break-word; }
+.title-page p { text-indent: 0; margin: 0.25em 0; }
+.platform-label { font-size: ${em('platformSize')}em; font-weight: 600; }
+.title-cover { margin: 1em auto; }
+.title-cover img { display: block; margin: auto; width: 10em; max-width: 65%; height: auto; }
+.title-page h1 { font-size: ${em('titleSize')}em; font-weight: ${l.cssWeight('title')}; margin: 0.5em 0; }
+.author { font-size: ${em('authorSize')}em; font-weight: ${l.cssWeight('author')}; }
+.metadata { margin: 1em auto; }
+.meta-cell { display: inline-block; max-width: 100%; padding: 0.25em 0.6em; break-inside: avoid; }
+.meta-value { font-size: ${em('valueSize')}em; font-weight: ${l.cssWeight('meta-value')}; }
+.meta-label { font-size: ${em('labelSize')}em; font-weight: ${l.cssWeight('meta-label')}; }
+.message { margin: 1.5em auto; }
+.message::before, .message::after { content: ""; display: block; margin: 0.8em auto; }
+.message::before { width: ${l['topLineLength']}%; border-top: ${l['topLineWidth']}px ${l.lineStyle('top',style)} ${l.lineColor('top')}; }
+.message::after { width: ${l['bottomLineLength']}%; border-top: ${l['bottomLineWidth']}px ${l.lineStyle('bottom',style)} ${l.lineColor('bottom')}; }
+.message-text { text-align: left; font-size: ${em('messageSize')}em; font-weight: ${l.cssWeight('message-text')}; }
+.signature { text-align: right; font-size: ${em('signatureSize')}em; font-weight: ${l.cssWeight('signature')}; }
+.footer-line { text-align: ${l.footerAlignment}; font-size: ${em('footerSize')}em; font-weight: ${l.cssWeight('footer-line')}; }
+""";
+  }
+
+  // Fixed mode is kept for existing projects and single-page typography.
   // Fixed pixel typography is isolated from the body stylesheet.
   static String _titlePageCss(TitlePageLayout l, TitlePageStyle template) => '''
 html, body { width: 600px; height: 1300px; margin: 0; padding: 0; }

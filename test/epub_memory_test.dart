@@ -3,7 +3,9 @@ import 'dart:io';
 import 'dart:math' show Random;
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart' show Archive, ArchiveFile, ZipDecoder;
+import 'package:archive/archive.dart'
+    show Archive, ArchiveFile, ZipDecoder, ZipFile;
+import 'package:swiftcat_downloader/enhanced/download/file_photo.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/bounded_epub_zip.dart';
 import 'package:swiftcat_downloader/enhanced/reviews/streaming_epub_zip.dart';
@@ -19,6 +21,129 @@ import 'package:xml/xml.dart';
 import '../tool/export_download_sample.dart' show fixturePng;
 
 void main() {
+  test(
+    'loose review thumbnails stay file-backed after restart and detect replacement',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('loose-review-');
+      addTearDown(() => dir.delete(recursive: true));
+      final src = PreservedEpubMedia.checked(
+        {
+          'a' * 64: [
+            EpubIllustration(bytes: fixturePng(1, 2), alt: '一'),
+            EpubIllustration(bytes: fixturePng(1, 3), alt: '二'),
+          ],
+        },
+        {},
+        null,
+      );
+      final hash = await WorkspaceEpubMedia.save(dir, src);
+      final data = await WorkspaceEpubMedia.load(dir, hash);
+      src.verifyIn(data);
+      final photos = data.reviews.values.single;
+      expect(photos.every((e) => e.storage != null), isTrue);
+      final file = File((photos.first.storage as FilePhoto).path);
+      await file.writeAsBytes((await file.readAsBytes())..last ^= 1);
+      expect(() => photos.first.bytes, throwsA(isA<EpubPhotoChanged>()));
+      await expectLater(WorkspaceEpubMedia.load(dir, hash), throwsStateError);
+    },
+  );
+  test(
+    'physical ZIP names distinguish aliases and duplicate chapters across bit boundaries',
+    () {
+      final names = EpubZipNames();
+      final paths = [
+        for (final number in [
+          '0',
+          '1',
+          '01',
+          '31',
+          '32',
+          '33',
+          '4000',
+          '65535',
+          '65536',
+          '-1',
+          '1a',
+        ])
+          'EPUB/text/chapter-$number.xhtml',
+        'EPUB/text/chapter-1.xhtml\n',
+        'EPUB/package.opf',
+      ];
+      for (final path in paths) {
+        expect(names.add(path), isTrue);
+        expect(names.add(path), isFalse);
+      }
+      expect(names.length, paths.length);
+      for (final path in paths.reversed) {
+        expect(names.contains(path), isTrue);
+        expect(names.remove(path), isTrue);
+        expect(names.contains(path), isFalse);
+        expect(names.remove(path), isFalse);
+      }
+      expect(names.isEmpty, isTrue);
+    },
+  );
+
+  test(
+    'a borrowed photo cannot change a retained illustration or bypass either ZIP CRC',
+    () {
+      final buffer = PhotoBuffer();
+      final a = Uint8List(52000)..setAll(0, fixturePng(1, 1));
+      final b = Uint8List.fromList(a)..last = 42;
+      final epub = memoryEpub([
+        ArchiveFile.string('mimetype', 'application/epub+zip'),
+        ArchiveFile.bytes('EPUB/images/review-1-1.png', a),
+        ArchiveFile.bytes('EPUB/images/review-2-1.png', b),
+      ]);
+      epub.inspect((archive) {
+        final first = archive.files[1];
+        final one = buffer.verifiedImage(first);
+        final retained = EpubIllustration(bytes: one);
+        final two = buffer.verifiedImage(archive.files[2]);
+        expect(one.buffer, equals(two.buffer));
+        expect(two, orderedEquals(b));
+        expect(retained.bytes, orderedEquals(a));
+        expect(buffer.verifiedImage(first), orderedEquals(a));
+        final raw = first.rawContent as ZipFile;
+        raw.crc32 ^= 1;
+        expect(
+          () => buffer.verifiedImage(first),
+          throwsA(isA<EpubPhotoChanged>()),
+        );
+        raw.crc32 ^= 1;
+        raw.header!.crc32 ^= 1;
+        expect(
+          () => buffer.verifiedImage(first),
+          throwsA(isA<EpubPhotoChanged>()),
+        );
+      });
+    },
+  );
+
+  test(
+    'local review images are bounded and rechecked on replay even at equal size',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('photo-ref-');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/local.png');
+      final buffer = PhotoBuffer();
+      final pixels = fixturePng(8, 9);
+      await file.writeAsBytes(pixels);
+      final ref = FilePhoto.localReviewImage(file, buffer);
+      buffer.take(pixels.length).last = 1;
+      expect(ref.read(buffer), orderedEquals(pixels));
+      await file.writeAsBytes(Uint8List.fromList(pixels)..last ^= 1);
+      expect(() => ref.read(buffer), throwsA(isA<EpubPhotoChanged>()));
+      for (final n in [3, 50, 5 * 1024 * 1024 + 1]) {
+        await file.writeAsBytes(Uint8List(n));
+        expect(
+          () => FilePhoto.localReviewImage(file, buffer),
+          throwsA(isA<EpubPhotoChanged>()),
+        );
+      }
+    },
+  );
+
   test(
     'incremental ZIP preserves exact raw DEFLATE and CRC at the scratch boundary',
     () async {
@@ -195,6 +320,81 @@ void main() {
   );
 
   test(
+    'streaming audit verifies every chapter and defers annotated books to full inspection',
+    () {
+      const path = 'EPUB/text/chapter-257.xhtml';
+      final book = EpubBook(
+        identifier: 'plain',
+        title: '样书',
+        author: '作者',
+        chapters: [
+          for (var i = 1; i <= 257; i++)
+            EpubChapter(id: '$i', title: '第$i章', content: '正文 & 章节 $i'),
+        ],
+      );
+      final files = Epub3Exporter()
+          .entries(book, modified: DateTime.utc(2026))
+          .toList();
+      EpubData build({
+        String? omit,
+        String? change,
+        String? content,
+        bool reviews = false,
+      }) => memoryEpub([
+        for (final file in files)
+          if (file.name != omit)
+            file.name == change
+                ? ArchiveFile.string(file.name, content!)
+                : file,
+        if (reviews) ArchiveFile.string('EPUB/reviews.xhtml', '<html/>'),
+      ]);
+      final plain = build();
+      final audit = ReviewEpubAudit.inspectPlain(plain, 257);
+      expect(audit, isNotNull);
+      expect(audit!.warnings, isEmpty);
+      expect(audit.paragraphRows, 0);
+      expect(() => ReviewEpubAudit.inspectPlain(plain, 256), throwsStateError);
+      for (final name in [
+        path,
+        'EPUB/package.opf',
+        'EPUB/nav.xhtml',
+        'EPUB/styles/book.css',
+      ]) {
+        expect(
+          () => ReviewEpubAudit.inspectPlain(build(omit: name), 257),
+          throwsStateError,
+          reason: name,
+        );
+      }
+      expect(
+        () => ReviewEpubAudit.inspectPlain(
+          build(change: path, content: '<html><p></html>'),
+          257,
+        ),
+        throwsA(anything),
+      );
+      expect(
+        ReviewEpubAudit.inspectPlain(
+          build(change: path, content: '<html><aside id="note"/></html>'),
+          257,
+        ),
+        isNull,
+      );
+      expect(ReviewEpubAudit.inspectPlain(build(reviews: true), 257), isNull);
+      final bytes = Uint8List.fromList(plain.bytes);
+      final offset = latin1.decode(bytes).lastIndexOf(path) - 46;
+      final header = ByteData.sublistView(bytes);
+      final local = header.getUint32(offset + 42, Endian.little);
+      bytes[offset + 16] ^= 1;
+      bytes[local + 14] ^= 1;
+      expect(
+        () => ReviewEpubAudit.inspectPlain(MemoryEpub(bytes), 257),
+        throwsStateError,
+      );
+    },
+  );
+
+  test(
     'chapter decoder rejects a false CRC, undersized output and malformed plain XML',
     () {
       final raw = encodeEpubZip(
@@ -225,6 +425,38 @@ void main() {
       expect(
         () => ReviewEpubAudit.inspectArchive(xml),
         throwsA(isA<XmlTagException>()),
+      );
+    },
+  );
+
+  test(
+    'ordinary text keeps the XML encoder rules for C1, markup and line breaks',
+    () {
+      final document = EpubBook(
+        identifier: 'escaped',
+        title: '书',
+        author: '作者',
+        description: '',
+        chapters: [
+          EpubChapter(
+            id: '1',
+            title: '一',
+            content: '短句\r\n&<]]>\n\u0081\n\n尾声',
+          ),
+        ],
+      );
+      final archive = Epub3Exporter().buildArchive(
+        document,
+        modified: DateTime.utc(2026),
+      );
+      final chapter = utf8.decode(
+        archive.findFile('EPUB/text/chapter-1.xhtml')!.content,
+      );
+      expect(
+        chapter,
+        contains(
+          '<p>短句</p><p>&amp;&lt;]]&gt;</p><p>&#x81;</p><p></p><p>尾声</p>',
+        ),
       );
     },
   );

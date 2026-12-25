@@ -1,4 +1,6 @@
+import '../widgets/book_report.dart';
 import 'package:flutter/material.dart';
+import '../widgets/book_page_bar.dart';
 import '../../enhanced/reviews/review.dart';
 import '../../enhanced/reviews/review_exporter.dart';
 import '../widgets/book_review_summary.dart';
@@ -61,7 +63,7 @@ class _BookReviewPreviewScreenState extends State<BookReviewPreviewScreen> {
       sort: _sort,
     );
     return Scaffold(
-      appBar: AppBar(title: Text('${widget.source}书评预览')),
+      appBar: BookPageBar('${widget.source}书评预览'),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -167,6 +169,8 @@ class _BookReviewPreviewScreenState extends State<BookReviewPreviewScreen> {
                           spacing: 12,
                           runSpacing: 4,
                           children: [
+                            if ((row.body?.length ?? 0) > 80 || (row.body?.contains('\n') ?? false))
+                              TextButton(onPressed: () => showReviewDetail(context, row), child: const Text('查看全文')),
                             if (row.likes != null)
                               Text('点赞 ${row.likes}', style: Theme.of(context).textTheme.bodySmall),
                             if (row.time != null)

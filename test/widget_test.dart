@@ -121,7 +121,10 @@ void main() {
       expect(find.text('短剧'), findsNothing);
       await tester.tap(find.text('设置').first);
       await tester.pumpAndSettle();
-      for (final label in ['主题显示', '高级离线导出', '独立评论工具', '评论临时处理区', '我的书库', '使用指南']) {
+      for(final removed in ['独立评论工具','评论临时处理区','准备就绪']){
+        expect(find.text(removed),findsNothing);
+      }
+      for (final label in ['主题显示', '高级离线导出', '账号管理', '我的书库', '使用指南']) {
         expect(find.text(label), findsOneWidget);
       }
       expect(find.text('任务管理'), findsNothing);

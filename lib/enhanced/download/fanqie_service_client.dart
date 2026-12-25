@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import '../../models/book.dart';
+import 'download_epub.dart';
 import 'fanqie_novel_bundle.dart';
 import 'fanqie_book_review_page.dart';
 import 'review_diagnostics.dart';
@@ -43,10 +44,10 @@ class FanqieBookReviewResult {
 }
 
 class FanqieServiceClient {
-  FanqieServiceClient(this.read);
+  FanqieServiceClient(this.read, {this.paragraphSource, this.interval = const Duration(milliseconds: 500)});
   final FanqieRead read;
-  static const maxChapters = 60;
-  static const maxCalls = 100;
+  final Future<DownloadReviewData> Function(Book, Map<String,String>)? paragraphSource;
+  final Duration interval;
 
   /// Public metadata only, no credentials, signatures, verification bypass,
   /// local index or fabricated search results. The HTTP contract was observed
@@ -71,7 +72,11 @@ class FanqieServiceClient {
         catalogBook = null;
         catalog = null;
         return {'book_id': id, 'book_name': page['bookName'],
-          'author': page['authorName'] ?? page['author'], 'abstract': page['abstract']};
+          'author': page['authorName'] ?? page['author'], 'abstract': page['abstract'],
+          'cover':page['thumbUrl'], 'word_count':page['wordNumber'],
+          'category':page['category'], 'tags':page['tags'],
+          'score':page['score'], 'score_count':page['scoreCount'],
+          'chapter_total':page['chapterTotal'], 'status_text':page['statusText']};
       }
       if (path == '/api/book') {
         final id = _id(query['book_id']);
@@ -237,19 +242,45 @@ class FanqieServiceClient {
     return rows;
   }
 
-  Future<Book> detail(String id) async {
+  Future<Book> detail(String id, {bool includeCatalog = true}) async {
     _id(id);
     final data = await read('/api/detail', {'book_id': id});
     if (_id(data['book_id']) != id) throw const FormatException('详情书籍身份不一致');
     final title = _text(data['book_name']);
     if (title.trim().isEmpty) throw const FormatException('书名缺失');
     final chapters = <BookChapter>[];
+    Book resolved() {
+      final rawTags=data['tags'];
+      final tags=rawTags is List ? rawTags.whereType<String>().take(80).join('、'):_text(rawTags);
+      final url=Uri.tryParse(_text(data['cover']));
+      return Book(bookId: id, title: title, author: _text(data['author'], '未知作者'),
+        intro: _text(data['abstract']), wordsNum: int.tryParse('${data['word_count']}') ?? 0,
+        tags:tags, category:Book.displayField(data['category']),
+        publicationStatus:Book.displayField(data['status_text']), scoreText:Book.displayField(data['score']),
+        evaluationCount:Book.displayField(data['score_count']),
+        imgUrl:url!=null && url.scheme=='https' && url.host.isNotEmpty && url.userInfo.isEmpty ? url.toString():'',
+        catalog: List.unmodifiable(chapters));
+    }
+    // A standalone review retry checks identity only. A failed or
+    // inaccessible table of contents cannot affect this publication.
+    if (!includeCatalog) return resolved();
     final seen = <String>{};
     var offset = 0;
+    int? declared;
     for (var page = 0; page < 50; page++) {
       final result = await read('/api/book', {'book_id': id, 'offset': '$offset', 'limit': '200'});
       if (_id(result['book_id']) != id) throw const FormatException('目录书籍身份不一致');
+      final total = result['total'];
+      if(total!=null) {
+        if (total is! int || total<1 || total>10000 || declared!=null && declared!=total) {
+          throw const FormatException('目录报告数量异常或中途变化');
+        }
+        declared=total;
+      }
       for (final raw in _list(result['chapters'])) {
+        if (chapters.length>=10000 || declared!=null && chapters.length>=declared) {
+          throw const FormatException('来源返回的目录超过报告数量或容量');
+        }
         final row = _map(raw);
         final chapterId = _id(row['item_id']);
         final label = _text(row['title']);
@@ -259,8 +290,11 @@ class FanqieServiceClient {
       }
       if (result['has_more'] == false) {
         if (chapters.isEmpty || result['total'] != chapters.length) throw const FormatException('目录计数不一致');
-        return Book(bookId: id, title: title, author: _text(data['author'], '未知作者'),
-          intro: _text(data['abstract']), wordsNum: 0, tags: '', imgUrl: '', catalog: chapters);
+        final expected=data['chapter_total'];
+        if(expected!=null && int.tryParse('$expected')!=chapters.length) {
+          throw const FormatException('详情与实际目录数量不一致，请刷新后重试');
+        }
+        return resolved();
       }
       final next = result['next_offset'];
       if (result['has_more'] != true || next is! int || next <= offset || next != chapters.length) {
@@ -271,17 +305,27 @@ class FanqieServiceClient {
     throw const FormatException('目录超过安全分页范围');
   }
 
-  /// Explicit book-review test: no chapter body calls and no persistent cache.
+  /// A preview never requests body chapters. Stop between pages on revocation.
   Future<FanqieBookReviewResult> previewBookReviews(String bookId, int limit, {
-    Duration interval = const Duration(milliseconds: 500),
+    Duration interval = const Duration(milliseconds: 500), bool Function()? cancelled,
+    bool forPublication = false,
   }) async {
     _id(bookId);
-    if (limit < 1 || limit > 100 || interval.isNegative) throw const FormatException('书评测试参数无效');
+    if (limit < 1 || limit > 100 || interval.isNegative) throw const FormatException('书评参数无效');
     var calls = 0;
     return _collectBookReviews(bookId, limit, (path, query) async {
       if (calls++ > 0) await Future<void>.delayed(interval);
-      return read(path, query);
-    }, preview: true);
+      if(cancelled?.call()==true)throw const FanqiePaused();
+      final Map<String,dynamic> data;
+      try {
+        data = await read(path, query);
+      } catch (_) {
+        if (cancelled?.call() == true) throw const FanqiePaused();
+        rethrow;
+      }
+      if (cancelled?.call() == true) throw const FanqiePaused();
+      return data;
+    }, preview: !forPublication);
   }
 
   /// Shared preview/download pagination; only source-provided continuation.
@@ -307,11 +351,19 @@ class FanqieServiceClient {
           (reportedTotal != null && response.reportedTotal != null && reportedTotal != response.reportedTotal);
         reportedTotal ??= response.reportedTotal;
         var conflict = false;
-        final overflow = <String>{};
+        final overflow = <String, Map<String, dynamic>>{};
         for (final row in response.rows) {
           final id = row['id'] as String;
           if (seen.length == limit && !seen.containsKey(id)) {
-            overflow.add(id);
+            // Count unique observations, including a server's surplus,
+            // without admitting them to the quota or retaining another page.
+            final first = overflow.putIfAbsent(id, () => row);
+            if (first['body'] != row['body'] || first['rating'] != row['rating']) {
+              conflict = true;
+              rejected++;
+            } else if (!identical(first, row)) {
+              duplicates++;
+            }
             continue;
           }
           // Mutable likes, nickname and optional timestamp are not identity.
@@ -368,6 +420,8 @@ class FanqieServiceClient {
         }
         cursors.add(next);
         cursor = next;
+      } on FanqiePaused {
+        rethrow;
       } catch (_) {
         if (page == 0) {
           ReviewDiagnostics.record('fanqie.book.failure', {'source': 'fanqie', 'pages': pages,
@@ -401,47 +455,106 @@ class FanqieServiceClient {
     return report;
   }
 
-  /// One explicitly initiated range. No automatic retry, extra tasks, or
-  /// access to locked/paid chapters. Website visibility is not App completeness.
-  Future<FanqieNovelBundle> download(Book book, int first, int last, {
-    required int reviewLimit, void Function(String)? onStatus,
+  /// Stream one authorized chapter per request. A scoped checkpoint may
+  /// supply an already verified prefix after interruption.
+  Future<FanqieNovelBundle> download(Book book,int first,int last,{
+    required int reviewLimit,void Function(String)? onStatus,
+    Future<String?> Function(BookChapter)? restore,
+    Future<void> Function(BookChapter,String)? checkpoint,
+    Future<void> Function(int count)? onVerified,
+    bool Function()? cancelled, bool includeParagraphs=false,
   }) async {
     _id(book.bookId);
-    if (first < 1 || last < first || last > book.catalog.length ||
-        last - first + 1 > maxChapters || reviewLimit < 0 || reviewLimit > 100) {
-      throw const FormatException('每次最多 60 章、100 条书评');
+    if(first<1 || last<first || last>book.catalog.length || reviewLimit<0 || reviewLimit>100 ||
+       interval.isNegative || book.catalog.length>10000){
+      throw const FormatException('章节范围或书评数量无效');
     }
-    var calls = 0;
-    Future<Map<String, dynamic>> get(String path, Map<String, String> params) async {
-      if (++calls > maxCalls) throw StateError('达到本次请求上限');
-      if (calls > 1) await Future<void>.delayed(const Duration(milliseconds: 500));
-      return read(path, params);
+    void check() {
+      if(cancelled?.call()==true) throw const FanqiePaused();
     }
-    final selected = book.catalog.sublist(first - 1, last);
-    final chapters = <Map<String, dynamic>>[];
-    var units = 0;
-    for (final chapter in selected) {
-      onStatus?.call('正在读取官网可见正文 ${chapters.length + 1}/${selected.length}');
-      final row = await get('/api/chapter', {'item_id': chapter.id});
-      final text = _text(row['content']);
-      if (_id(row['book_id']) != book.bookId || _id(row['item_id']) != chapter.id ||
-          row['completeness'] != 'website_visible_content' || text.trim().isEmpty) {
-        throw const FormatException('章节身份或正文范围校验失败');
+    var calls=0;
+    Future<Map<String,dynamic>> get(String path,Map<String,String> params) async {
+      if(calls++>0 && interval>Duration.zero) await Future<void>.delayed(interval);
+      check();
+      try {
+        final response=await read(path,params);
+        // A successful in-flight body belongs to the durable prefix once
+        // validated. Never consume a late review page after revocation.
+        if(path!='/api/chapter')check();
+        return response;
+      } catch (_) {
+        check();
+        rethrow;
       }
-      units += text.length;
-      if (units > 6000000) throw const FormatException('正文过大，请缩小章节范围');
-      chapters.add({'id': chapter.id, 'title': chapter.title, 'content': text, 'volume': chapter.volume});
     }
-    final reviewResult = await _collectBookReviews(book.bookId, reviewLimit, get, onStatus: onStatus);
-    return FanqieNovelBundle.parse(jsonEncode({'version': 1, 'source': 'fanqie',
-      'bookId': book.bookId, 'title': book.title, 'author': book.author,
-      if (book.intro.trim().isNotEmpty) 'intro': book.intro,
-      'chapters': chapters, 'reviews': reviewResult.rows})).withSourceResult(reviewResult.complete,
-        warnings: reviewResult.warnings, metrics: {
-          'bookReceived': reviewResult.received, 'bookCollected': reviewResult.rows.length,
-          'bookTarget': reviewLimit, 'bookCompletion': reviewResult.stopReason,
-          if (!reviewResult.complete) 'bookStopReason': reviewResult.statusLabel,
-          'bookReportedTotal': ?reviewResult.reportedTotal,
-        });
+    final selected=book.catalog.sublist(first-1,last);
+    final chapters=<String,String>{};
+    var units=0;
+    for(final chapter in selected) {
+      check();
+      final id=_id(chapter.id);
+      if(chapters.containsKey(id)) throw const FormatException('目录含重复章节');
+      var text=await restore?.call(chapter);
+      check();
+      final cached=text!=null;
+      if(!cached) {
+        final row=await get('/api/chapter',{'item_id':id});
+        if(_id(row['book_id'])!=book.bookId || _id(row['item_id'])!=id ||
+          row['completeness']!='website_visible_content') {
+          throw const FormatException('章节身份或正文范围校验失败');
+        }
+        text=_text(row['content']);
+      }
+      if(text.trim().isEmpty || text.length>2000000 || (units+=text.length)>6000000) {
+        throw const FormatException('正文为空或超过移动端容量，请缩小范围');
+      }
+      if(!cached)await checkpoint?.call(chapter,text);
+      chapters[id]=text;
+      if (onVerified != null) await onVerified(chapters.length);
+      check();
+      onStatus?.call('已核对正文 ${chapters.length}/${selected.length} 章');
+    }
+    check();
+    FanqieBookReviewResult report;
+    try{
+      report=await _collectBookReviews(book.bookId,reviewLimit,get,onStatus:onStatus);
+    } on FanqiePaused {
+      rethrow;
+    } catch (_) {
+      report=FanqieBookReviewResult(const [],reviewLimit,1,0,'source_error');
+    }
+    check();
+    var bundle=FanqieNovelBundle.fromVerified(book.copyWith(catalog:selected),chapters,units,report.rows)
+      .withSourceResult(report.complete,warnings:report.warnings,metrics:{
+        'bookReceived':report.received,'bookCollected':report.rows.length,
+        'bookPages':report.pages,'bookRejected':report.rejected,'bookDuplicates':report.duplicates,
+        'bookTarget':reviewLimit,'bookCompletion':report.stopReason,
+        if(!report.complete)'bookStopReason':report.statusLabel,
+        'bookReportedTotal':?report.reportedTotal,
+      });
+    if(includeParagraphs){
+      final source=paragraphSource;
+      FanqieNovelBundle incomplete(String reason,String message) => bundle.withSourceResult(
+        report.complete,warnings:[...report.warnings,message],
+        metrics:{...bundle.reviewMetrics,'paragraphCollected':0,'paragraphCompletion':reason});
+      if(source==null){
+        return incomplete('unavailable','当前来源未提供获准的段评，已保留正文和已有书评');
+      }
+      final DownloadReviewData notes;
+      try {
+        notes=await source(book.copyWith(catalog:selected),bundle.chapters);
+      } on FanqiePaused {
+        rethrow;
+      } on Exception {
+        check();
+        return incomplete('source_error','段评请求失败，已保留正文和已有书评，可稍后重试');
+      }
+      check();
+      // Never downgrade invalid ownership or anchoring into a successful merge.
+      bundle=bundle.withSourceNotes(notes);
+    }
+    return bundle;
   }
 }
+
+class FanqiePaused implements Exception {const FanqiePaused();}

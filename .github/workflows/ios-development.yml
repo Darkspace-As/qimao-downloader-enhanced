@@ -1,11 +1,25 @@
 name: MaoFan iOS 26 development candidate
 on:
   push:
-    branches: ['dev/maofan-v3']
+    branches: ['dev/maofan-v3', 'dev/maofan-v3-codex-unified']
     paths:
       - '.github/workflows/ios-development.yml'
       - 'ios/**'
       - 'lib/ui/widgets/native_glass_navigation.dart'
+      - 'lib/ui/widgets/book_page_bar.dart'
+      - 'lib/ui/widgets/reader_book_detail.dart'
+      - 'lib/enhanced/epub3_exporter.dart'
+      - 'lib/enhanced/epub_title_page.dart'
+      - 'lib/ui/widgets/download_epub_dialog.dart'
+      - 'lib/ui/widgets/review_task_budget_dialog.dart'
+      - 'lib/ui/widgets/book_prompts.dart'
+      - 'lib/ui/widgets/book_actions.dart'
+      - 'lib/ui/screens/download_center_screen.dart'
+      - 'lib/ui/screens/fanqie_novel_screen.dart'
+      - 'lib/ui/screens/paragraph_reader_screen.dart'
+      - 'lib/ui/screens/library_screen_native.dart'
+      - 'lib/ui/widgets/appearance_controls.dart'
+      - 'lib/ui/screens/epub_configuration_editor.dart'
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,7 +28,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   native_candidate:
-    if: ${{ github.ref == 'refs/heads/dev/maofan-v3' }}
+    if: ${{ github.ref == 'refs/heads/dev/maofan-v3' || github.ref == 'refs/heads/dev/maofan-v3-codex-unified' }}
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
@@ -46,8 +60,41 @@ jobs:
           plutil -lint ios/Runner/Info.plist
       - name: Compile actual native bridge and unsigned device app
         run: flutter build ios --release --no-codesign
+      - name: Verify compiled alternate icons
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          with open('build/ios/iphoneos/Runner.app/Info.plist', 'rb') as f:
+              data = plistlib.load(f)
+          for key in ('CFBundleIcons', 'CFBundleIcons~ipad'):
+              names = data.get(key, data['CFBundleIcons'])['CFBundleAlternateIcons']
+              assert {'MaoFanMono', 'MaoFanTeal', 'MaoFanOcean'} <= names.keys(), key
+          PY
       - name: Verify and package unsigned candidate
         run: sh tool/package_ios_candidate.sh
+      - name: Prepare named development deliverables
+        run: |
+          set -euo pipefail
+          out=dist/ios-candidate
+          git archive --format=zip --prefix=MaoFan/ -o "$out/MaoFan-Source.zip" HEAD
+          cp CHANGELOG.md TEST_REPORT.md "$out/"
+          cd "$out"
+          mv qimao-ios-unsigned.ipa MaoFan.ipa
+          shasum -a 256 MaoFan.ipa > SHA256SUMS
+          python3 - <<'PY'
+          import json, os, pathlib
+          p = pathlib.Path("manifest.json")
+          m = json.loads(p.read_text())
+          assert m["commit"] == os.environ["GITHUB_SHA"]
+          m["file"] = "MaoFan.ipa"
+          p.write_text(json.dumps(m, ensure_ascii=False, indent=2) + "\n")
+          with open("TEST_REPORT.md", "a") as report:
+              print("\n本次未签名 iPhoneOS Release 源码提交", m["commit"], file=report)
+              print("构建记录", os.environ["GITHUB_SERVER_URL"] + "/" + os.environ["GITHUB_REPOSITORY"] + "/actions/runs/" + os.environ["GITHUB_RUN_ID"], file=report)
+          PY
+          zip -q -0 MaoFan-iOS.zip MaoFan.ipa manifest.json CHANGELOG.md TEST_REPORT.md
+          shasum -a 256 MaoFan.ipa MaoFan-iOS.zip MaoFan-Source.zip CHANGELOG.md TEST_REPORT.md manifest.json > SHA256SUMS.txt
+          shasum -a 256 -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: maofan-dev-ios26-${{ github.run_id }}

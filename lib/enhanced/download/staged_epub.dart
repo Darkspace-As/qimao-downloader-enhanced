@@ -3,7 +3,7 @@ import 'dart:isolate';
 import 'download_epub.dart';
 import 'dart:typed_data';
 import 'package:archive/archive_io.dart';
-import 'package:crypto/crypto.dart';
+import 'publication_digest.dart';
 import 'file_digest.dart';
 import 'publication_cleanup.dart';
 import 'publication_progress.dart';
@@ -110,14 +110,15 @@ class StagedPublication {
       final path = _reserve().path;
       final photos = File(p.join(_temp!.path, 'review-photos.tmp'));
       if (job.images.isNotEmpty) onStatus?.call('正在整理本轮评论配图');
-      final prepared = await stagePhotos(
+      // Release the original eager batch before the long worker await.
+      job = await stagePhotos(
         job,
         photos,
         () => _photos = photos,
         onStatus: onStatus,
       );
       onStatus?.call('正在准备 EPUB 正文与目录');
-      final (output, digest) = await _worker(this, prepared, events?.sendPort);
+      final (output, digest) = await _worker(this, job, events?.sendPort);
       final data = output.data;
       if (data is! FileEpub || data._file.path != path) {
         throw StateError('后台生成的 EPUB 文件不匹配');
@@ -190,18 +191,35 @@ class StagedPublication {
     try {
       final file = _reserve();
       final handle = file.openSync(mode: FileMode.write);
-      final sink = DigestSink();
-      final hash = sha256.startChunkedConversion(sink);
       var length = 0;
       try {
-        produce((bytes) {
-          handle.writeFromSync(bytes);
-          hash.add(bytes);
-          length += bytes.length;
+        final digest = publicationDigest((hash) {
+          // Combine short headers and compressed chapters. Never retain the
+          // writer's scratch views, which may change on the very next call.
+          final block = Uint8List(64 * 1024);
+          var used = 0;
+          void flushBlock() {
+            if (used == 0) return;
+            handle.writeFromSync(block, 0, used);
+            hash(block, used);
+            used = 0;
+          }
+
+          produce((bytes) {
+            if (bytes.length > block.length - used) flushBlock();
+            if (bytes.length >= block.length) {
+              handle.writeFromSync(bytes);
+              hash(bytes, bytes.length);
+            } else {
+              block.setRange(used, used + bytes.length, bytes);
+              used += bytes.length;
+            }
+            length += bytes.length;
+          });
+          flushBlock();
         });
-        hash.close();
         handle.flushSync();
-        _digest = sink.value.toString();
+        _digest = digest;
         return _output = FileEpub(file, length);
       } finally {
         handle.closeSync();

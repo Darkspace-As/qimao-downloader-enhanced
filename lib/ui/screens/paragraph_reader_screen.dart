@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../widgets/book_actions.dart';
+import '../widgets/book_page_bar.dart';
 import '../../enhanced/library/reading_state.dart';
 
 import '../../enhanced/reviews/reader_review_index.dart';
@@ -106,15 +108,10 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
   }
 
   Future<void> _showBookmarks() async {
-    final selected = await showDialog<String>(context: context, builder: (context) => SimpleDialog(
-      title: const Text('章节书签'),
-      children: [
-        if (_bookmarks.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('暂无书签')),
-        for (final id in _bookmarks.keys.where(widget.body.chapters.containsKey))
-          SimpleDialogOption(onPressed: () => Navigator.pop(context, id),
-            child: Text(_chapterTitle(id))),
-      ],
-    ));
+    final selected = await chooseBookAction(context, '章节书签', [
+      for (final id in _bookmarks.keys.where(widget.body.chapters.containsKey))
+        BookAction(id, _chapterTitle(id), 'bookmark'),
+    ], empty:'暂无书签');
     if (!mounted || selected == null) return;
     _selectChapter(selected, offset: _bookmarks[selected]);
   }
@@ -196,8 +193,8 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
       onPopInvokedWithResult: (didPop, result) { if (didPop) unawaited(_saveNow()); },
       child: Scaffold(
       backgroundColor: background,
-      appBar: _immersive ? null : AppBar(title: Text(body.title?.trim().isNotEmpty == true
-          ? body.title! : '段评阅读'), actions: [
+      appBar: _immersive ? null : BookPageBar(body.title?.trim().isNotEmpty == true
+          ? body.title! : '段评阅读', actions: [
         IconButton(tooltip: '字号与行高', constraints: const BoxConstraints(
           minWidth: 48, minHeight: 48),
           onPressed: () => setState(() => _settings = !_settings),
@@ -225,7 +222,20 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               if (id != null) Semantics(label: '选择阅读章节', child:
-                DropdownButton<String>(value: id, isExpanded: true,
+                Theme.of(context).platform == TargetPlatform.iOS
+                ? ListTile(contentPadding:EdgeInsets.zero, title:Text(_chapterTitle(id)),
+                    trailing:const Icon(Icons.chevron_right), onTap:() async {
+                      final chosen = await chooseBookAction(context, '选择阅读章节', [
+                        for(final key in body.chapters.keys)
+                          BookAction(key,_chapterTitle(key),key==id?'book.fill':'book',
+                            detail:key==id?'当前章节':''),
+                      ]);
+                      if(mounted && chosen!=null && chosen!=_chapterId &&
+                          widget.body.chapters.containsKey(chosen)) {
+                        _selectChapter(chosen);
+                      }
+                    })
+                : DropdownButton<String>(value: id, isExpanded: true,
                   itemHeight: null,
                   items: body.chapters.keys.map((key) => DropdownMenuItem(
                     value: key, child: ConstrainedBox(

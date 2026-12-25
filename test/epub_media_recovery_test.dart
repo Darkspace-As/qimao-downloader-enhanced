@@ -1,4 +1,7 @@
+import 'package:xml/xml.dart';
 import 'dart:convert';
+import 'package:swiftcat_downloader/enhanced/download/review_epub_audit.dart';
+import 'package:swiftcat_downloader/enhanced/download/preserved_epub_media.dart';
 import 'dart:io';
 import 'package:swiftcat_downloader/enhanced/download/staged_photos.dart';
 import 'package:swiftcat_downloader/enhanced/download/fanqie_novel_bundle.dart';
@@ -132,6 +135,71 @@ DownloadEpubResult _interrupted(EpubWriter writer, ReviewPhotos photos) {
 }
 
 void main() {
+  test('photos with increasing byte lengths share bounded scratch space', () {
+    final buffer = PhotoBuffer();
+    final first = buffer.take(16400);
+    expect(first.length, 16400);
+    first[0] = 33;
+    for (var n = 16401; n <= 65536; n += 31) {
+      final next = buffer.take(n);
+      expect(next.length, n);
+      expect(next[0], 33);
+      expect(next.buffer.lengthInBytes, lessThanOrEqualTo(n + 65535));
+    }
+    expect(buffer.take(65537).length, 65537);
+  });
+
+  test(
+    'many photos in one document release archive data after each verified owner',
+    () {
+      final rows = [for (var i = 1; i <= 40; i++) row('fanqie', 'r$i')];
+      final pictures = {
+        for (var i = 0; i < rows.length; i++) rows[i]: [picture(i)],
+      };
+      final result = buildDownloadEpub(
+        book,
+        text,
+        options: const DownloadEpubOptions(
+          bookReviewLimit: 40,
+          paragraphReviews: false,
+          cover: false,
+        ),
+        reviews: DownloadReviewData(
+          bookComplete: true,
+          reviews: rows,
+          images: pictures,
+        ),
+      );
+      expect(result.bookImageCount, 40);
+      final archive = ZipDecoder().decodeBytes(result.bytes);
+      final files = {for (final f in archive.files) f.name: f};
+      final reader = EpubMediaReader(files, data: result.data);
+      int count = 0;
+      final audit = ReviewEpubAudit.inspectArchive(
+        archive,
+        releaseContents: true,
+        onRecovery: (file, doc, manifest, checks) {
+          if (file.name != 'EPUB/reviews.xhtml') return;
+          for (final article in doc.findAllElements('article')) {
+            final r = checks.record(article)!;
+            reader.article(article, r, manifest, checks);
+            final src = article
+                .findAllElements('img')
+                .single
+                .getAttribute('src')!;
+            final resource = files['EPUB/$src']!;
+            expect(resource.rawContent, isNull);
+            expect(resource.content, isEmpty);
+            count++;
+          }
+        },
+      );
+      expect(count, 40);
+      expect(audit.warnings, isEmpty);
+      expect(audit.bookImageRows, 40);
+      expect(EpubReviewRecovery.read(result.bytes, book).media.reviewCount, 40);
+    },
+  );
   test(
     'chapter illustrations are borrowed one at a time and rechecked after restart',
     () async {
@@ -336,6 +404,38 @@ void main() {
       );
     });
   }
+
+  test(
+    'metadata variants share one staged slice and disabling new photos skips staging',
+    () async {
+      final root = await Directory.systemTemp.createTemp('photo-variants-');
+      addTearDown(() => root.delete(recursive: true));
+      final file = File('${root.path}/incoming.tmp');
+      final first = picture(101);
+      final note = row('qimao-response', 'one');
+      EpubRender render(bool enabled) => downloadRender(
+        book,
+        text,
+        options: DownloadEpubOptions(commentImages: enabled),
+        reviews: DownloadReviewData(
+          reviews: [note],
+          images: {
+            note: [first, first.withMetadata('另一处', 123, 456)],
+          },
+        ),
+      );
+      final disabled = render(false);
+      expect(disabled.images, isEmpty);
+      await stagePhotos(disabled, file, () => fail('unexpected write'));
+      final prepared = await stagePhotos(render(true), file, () {});
+      final images = prepared.images[note]!;
+      expect(await file.length(), first.byteLength);
+      expect(images.last.storage, same(images.first.storage));
+      expect(images.last.alt, '另一处');
+      expect(images.last.height, 456);
+      expect(images.last.bytes, first.bytes);
+    },
+  );
 
   test(
     'new photos stage once, verify every slice and never overwrite an existing file',
@@ -761,6 +861,21 @@ void main() {
   );
 
   for (final source in ['fanqie', 'qimao-response']) {
+    test('$source duplicate owners cannot replace the first accepted photo', () {
+      final first = row(source, 'same'), again = row(source, 'same');
+      final copy = buildDownloadEpub(book, text,
+        options: const DownloadEpubOptions(allowWithoutReviews:true),
+        verifyRecovery:true,
+        reviews: DownloadReviewData(bookComplete:true,paragraphComplete:true,
+          reviews:[first,again], images:{again:[a],first:[b]}));
+      expect(copy.warnings, contains(contains('配图冲突')));
+      final saved=EpubReviewRecovery.read(copy.bytes,book);
+      expect(saved.media.reviews.values.single.single.bytes, orderedEquals(b.bytes));
+      final altered=Review.fromJson({...first.toJson(),'nickname':'另一名读者'});
+      expect(()=>EpubReviewRecovery.verifyPreserved(saved,[altered]),throwsStateError);
+      expect(()=>EpubReviewRecovery.verifyPreserved(saved,[first,first]),throwsStateError);
+    });
+
     test(
       '$source reports changed photo order without replacing accepted photos',
       () {

@@ -16,6 +16,8 @@ import 'package:swiftcat_downloader/enhanced/download/workspace_epub_media.dart'
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 
 import 'dart:typed_data';
+import 'package:swiftcat_downloader/enhanced/download/file_photo.dart';
+import 'package:swiftcat_downloader/enhanced/epub_zip.dart';
 import 'dart:math' show Random;
 import 'package:archive/archive.dart' show getCrc32;
 
@@ -57,7 +59,8 @@ Future<void> main(List<String> args) async {
     }
     return;
   }
-  final fixtures = args.length == 2 && args.first == '--read-photos'
+  final stream = args.length == 2 && args.first == '--stream-photos';
+  final fixtures = args.length == 2 && (args.first == '--read-photos' || stream)
       ? Directory(args.last)
       : null;
   if (fixtures == null &&
@@ -65,7 +68,7 @@ Future<void> main(List<String> args) async {
       (args.length != 1 ||
           !const ['--photos', '--body'].contains(args.single))) {
     throw ArgumentError(
-      'Expected --photos, --body, --make-photos DIR or --read-photos DIR',
+      'Expected --photos, --body, --make-photos DIR, --stream-photos DIR or --read-photos DIR',
     );
   }
   final dir = await Directory.systemTemp.createTemp('maofan-supplement-');
@@ -75,6 +78,7 @@ Future<void> main(List<String> args) async {
       fixtures != null || args.contains('--photos'),
       args.contains('--body'),
       fixtures: fixtures,
+      stream: stream,
     );
   } finally {
     await dir.delete(recursive: true);
@@ -86,11 +90,17 @@ Future<void> runTrial(
   bool heavy,
   bool body, {
   Directory? fixtures,
+  bool stream = false,
 }) async {
+  final buffer = stream ? PhotoBuffer() : null;
   EpubIllustration photo(int seed) {
     if (fixtures == null) return picture(seed);
     final file = File('${fixtures.path}/$seed.png');
     if (file.lengthSync() > 65536) throw StateError('Unexpected fixture size');
+    if (buffer != null) {
+      return EpubIllustration.stored(
+        FilePhoto.localReviewImage(file, buffer), alt: '测试图$seed');
+    }
     return EpubIllustration(bytes: file.readAsBytesSync(), alt: '测试图$seed');
   }
 
@@ -138,6 +148,13 @@ Future<void> runTrial(
     rating: 3,
   );
   final watch = Stopwatch()..start();
+  final phaseMs = <String, int>{};
+  var previous = 0;
+  void mark(String phase) {
+    final now = watch.elapsedMilliseconds;
+    phaseMs[phase] = now - previous;
+    previous = now;
+  }
   if (body) {
     final stage = StagedPublication(dir);
     try {
@@ -153,8 +170,10 @@ Future<void> runTrial(
           chapterImages: art,
         ),
       );
+      mark('render');
       if (result.warnings.isNotEmpty) throw StateError('Invalid book');
       await stage.commit('${dir.path}/body.epub');
+      mark('commit');
       stdout.writeln(
         jsonEncode({
           'chapters': n,
@@ -163,6 +182,7 @@ Future<void> runTrial(
             (sum, text) => sum + utf8.encode(text).length,
           ),
           'elapsedMs': watch.elapsedMilliseconds,
+          'phaseMs': phaseMs,
           'peakRssBytes': ProcessInfo.maxRss,
           'epubBytes': result.length,
         }),
@@ -175,6 +195,7 @@ Future<void> runTrial(
   List<Review> prior = [];
   PreservedEpubMedia media = PreservedEpubMedia.empty;
   for (var round = 1; round <= 2; round++) {
+    previous = watch.elapsedMilliseconds;
     final next = List.generate(
       n,
       (i) => Review(
@@ -213,8 +234,10 @@ Future<void> runTrial(
           preservedMedia: media,
         ),
       );
+      mark('render');
       final path = '${dir.path}/round$round.epub';
       final digest = await stage.commit(path);
+      mark('commit');
       final recovered = await FileEpub.verified(
         File(path),
         digest,
@@ -233,19 +256,24 @@ Future<void> runTrial(
         throw StateError('Invalid merge');
       }
       prior = recovered.rows;
+      mark('readBack');
       final hash = await WorkspaceEpubMedia.save(dir, recovered.media);
+      mark('pack');
       media = await WorkspaceEpubMedia.load(dir, hash);
       recovered.media.verifyIn(media);
+      mark('reload');
       stdout.writeln(
         jsonEncode({
           'round': round,
           'distinctPhotos': heavy,
           'prebuiltPhotos': fixtures != null,
+          'streamPhotos': stream,
           'chapters': n,
           'rows': prior.length,
           'reviewImages': media.reviewCount,
           'bodyImages': media.chapterCount,
           'elapsedMs': watch.elapsedMilliseconds,
+          'phaseMs': phaseMs,
           'peakRssBytes': ProcessInfo.maxRss,
           'epubBytes': b.length,
         }),

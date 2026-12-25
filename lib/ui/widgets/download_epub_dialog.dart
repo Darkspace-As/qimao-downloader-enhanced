@@ -1,6 +1,10 @@
+import 'book_prompts.dart';
+import 'appearance_controls.dart' show bookColorHex, pickBookColor;
+import '../screens/epub_configuration_editor.dart';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'book_page_bar.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:file_picker/file_picker.dart';
 import '../../enhanced/download/download_epub.dart';
@@ -35,12 +39,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     var continuousStrategy=initial.continuousStrategy;
     var continuousExportPartial=initial.continuousExportPartial;
     var sort = initial.sort;
-    var fontSize = initial.customTypography.fontSize;
-    var lineHeight = initial.customTypography.lineHeight;
-    var spacing = initial.customTypography.paragraphSpacing;
-    var indent = initial.customTypography.textIndent;
-    var margin = initial.customTypography.marginLeft;
-    var alignment = initial.customTypography.alignment;
+    var typography = initial.customTypography;
     var markerColor = initial.markerColor;
     var markerScale = initial.markerScale;
     var paragraphCountMode = initial.paragraphCountMode;
@@ -54,6 +53,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     final initialTitle = initial.titlePage;
     var titleLayout = initialTitle.layout;
     var titleEnabled = initialTitle.enabled;
+    var fixedTitle = initialTitle.fixedLayout;
     var titleStyle = initialTitle.style;
     var titlePlatform = initialTitle.showPlatform;
     var titleCover = initialTitle.showCover;
@@ -70,12 +70,9 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     var tagOverride = book != null && initialTitle.tagBookId == book.bookId;
     final selectedTags = <String>{...initialTitle.tagsFor(book?.bookId ?? '', book?.tags ?? '').where((s) => s.length <= 16).take(8)};
     final availableTags = <String>{...sourceTags, ...selectedTags};
-    EpubConfiguration customConfig() => EpubConfiguration(fontSize: fontSize,
-      lineHeight: lineHeight, paragraphSpacing: spacing, textIndent: indent, alignment: alignment,
-      marginTop: margin, marginBottom: margin, marginLeft: margin, marginRight: margin);
-    EpubConfiguration effectiveConfig() => DownloadEpubOptions(layout: layout, customTypography: customConfig()).typography;
+    EpubConfiguration effectiveConfig() => DownloadEpubOptions(layout: layout, customTypography: typography).typography;
     EpubTitlePageOptions titleOptions() => EpubTitlePageOptions(
-      enabled: titleEnabled, style: titleStyle, layout: titleLayout, showPlatform: titlePlatform,
+      enabled: titleEnabled, fixedLayout:fixedTitle, style: titleStyle, layout: titleLayout, showPlatform: titlePlatform,
       showCover: titleCover, showMetadata: titleMetadata, showInContents: titleContents,
       showMessage: titleMessage, showFooter: titleFooter, platform: platform,
       message: message, signature: signature, footer1: footer1, footer2: footer2,
@@ -86,10 +83,10 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     bool picking = false;
     return Navigator.of(context).push<DownloadEpubOptions>(MaterialPageRoute(
       builder: (context) => StatefulBuilder(builder: (context, update) => Scaffold(
-        appBar: AppBar(title: Text(switch (section) {
+        appBar: BookPageBar(switch (section) {
           'layout' => '正文排版', 'title' => '扉页与书籍资料',
           'content' => '内容收录', 'marker' => '段评气泡', _ => '本次下载设置',
-        })),
+        }),
         body: SafeArea(child: ListView(padding: const EdgeInsets.all(20), children: [
           if (section == 'layout' || section == 'all') ...[
           const Text('排版'),
@@ -105,27 +102,23 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
           const SizedBox(height: 16),
           _TypographyPreview(config: effectiveConfig()),
           const SizedBox(height: 20),
-          if (layout == DownloadEpubLayout.custom) ...[
-            _slider('字号', fontSize, 12, 32, 20, (v) => update(() => fontSize = v)),
-            _slider('行高', lineHeight, 1, 3, 20, (v) => update(() => lineHeight = v)),
-            _slider('段距 em', spacing, 0, 2, 20, (v) => update(() => spacing = v)),
-            _slider('首行缩进 em', indent, 0, 4, 8, (v) => update(() => indent = v)),
-            _slider('页边距 %', margin, 0, 15, 15, (v) => update(() => margin = v)),
-            Wrap(spacing: 8, children: [for (final item in ['start', 'justify', 'center'])
-              ChoiceChip(label: Text(item == 'start' ? '左对齐' : item == 'justify' ? '两端对齐' : '居中'),
-                selected: alignment == item, onSelected: (_) => update(() => alignment = item))]),
-          ],
+          if (layout == DownloadEpubLayout.custom)
+            EpubConfigurationEditor(value: typography,
+              onChanged: (value) => update(() => typography = value)),
           ],
           if (section == 'title' || section == 'all') ...[
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('封面前加入扉页'),
             subtitle: const Text('独立书籍展示页，位于正式封面之前'),
             value: titleEnabled, onChanged: (v) => update(() => titleEnabled = v)),
           if (titleEnabled) ...[
-            const Text('整页预览 · 长文会缩短显示，完整书名及资料保留在书籍信息页。'),
+            SwitchListTile.adaptive(contentPadding: EdgeInsets.zero,title:const Text('可重排扉页'),
+              subtitle:Text(fixedTitle?'当前使用固定版式，BookCraft 无法编辑整本 EPUB。':'适合 BookCraft 编辑。字号和分页随阅读器调整。'),
+              value:!fixedTitle,onChanged:(v)=>update(()=>fixedTitle=!v)),
+            if(fixedTitle)const Text('整页预览 · 长文会缩短显示，完整书名及资料保留在书籍信息页。'),
             const SizedBox(height: 12),
             _TitlePreview(options: titleOptions(), book: book),
             TextButton.icon(onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => Scaffold(
-              backgroundColor: Colors.white, appBar: AppBar(title: const Text('全屏扉页预览'), backgroundColor: Colors.white),
+              backgroundColor: Colors.white, appBar: BookPageBar('全屏扉页预览', backgroundColor: Colors.white),
               body: SafeArea(child: Center(child: _TitlePreview(options: titleOptions(), book: book, fullScreen: true))),
             ))), icon: const Icon(Icons.fullscreen), label: const Text('全屏预览')),
             const SizedBox(height: 12),
@@ -169,16 +162,10 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
                       })),
                 ]),
                 TextButton.icon(onPressed: selectedTags.length >= 8 ? null : () async {
-                  var input = '';
-                  final tag = await showDialog<String>(context: context, builder: (context) => AlertDialog(
-                    title: const Text('添加自定义标签'),
-                    content: TextField(maxLength: 16, autofocus: true, onChanged: (v) => input = v,
-                      decoration: const InputDecoration(hintText: '输入一个标签')),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-                      FilledButton(onPressed: () => Navigator.pop(context, input.trim()), child: const Text('添加')),
-                    ],
-                  ));
+                  final values = await showBookEditor(context, '添加自定义标签', const [
+                    BookField('标签', hint: '输入一个标签', limit: 16, nonempty: true),
+                  ], confirm: '添加');
+                  final tag = values?.single.trim();
                   if (!context.mounted || tag == null || tag.isEmpty || tag.length > 16) return;
                   update(() { availableTags.add(tag); selectedTags.add(tag); });
                 }, icon: const Icon(Icons.add), label: const Text('自定义标签')),
@@ -301,6 +288,12 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
             Wrap(spacing: 8, children: [for (final color in ['#9a9a9a', '#5b819b', '#4b8e87', '#b77c94', '#806a4a'])
               ChoiceChip(label: _MarkerPreview(marker: marker, color: _color(color), scale: 1, png: customMarker), avatar: CircleAvatar(backgroundColor: _color(color)),
                 selected: markerColor == color, onSelected: (_) => update(() => markerColor = color))]),
+            ListTile(contentPadding: EdgeInsets.zero, leading: CircleAvatar(backgroundColor: _color(markerColor)),
+              title: const Text('自定义气泡颜色'), subtitle: Text(markerColor), trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                final result = await pickBookColor(context, _color(markerColor), title: '自定义气泡颜色');
+                if (result != null && context.mounted) update(() => markerColor = bookColorHex(result));
+              }),
             _slider('气泡大小', markerScale, .6, 1.8, 12, (v) => update(() => markerScale = v)),
             if (marker == DownloadReviewMarker.customImage) ...[
               OutlinedButton.icon(onPressed: picking ? null : () async {
@@ -358,7 +351,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               continuousRequests: continuousRequests,continuousStrategy:continuousStrategy,continuousExportPartial:continuousExportPartial,
               markerColor: markerColor, markerScale: markerScale, customMarkerBase64: customMarker,
               illustrations: illustrations, preserveVolumes: preserveVolumes,
-              unvolumedMode: unvolumedMode, chaptersPerVolume: chaptersPerVolume, charactersPerVolume: charactersPerVolume, titlePage: titleOptions(), customTypography: customConfig())),
+              unvolumedMode: unvolumedMode, chaptersPerVolume: chaptersPerVolume, charactersPerVolume: charactersPerVolume, titlePage: titleOptions(), customTypography: typography)),
             child: Text(settingsOnly ? '保存默认设置' : '应用本次设置')),
         )),
       ))));
@@ -440,7 +433,7 @@ class _TitleLayoutScreenState extends State<_TitleLayoutScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('扉页文字与布局')),
+      appBar: const BookPageBar('扉页文字与布局'),
       body: SafeArea(child: Column(children: [
         Flexible(flex: 5, child: Container(color: Colors.white, width: double.infinity,
           child: _TitlePreview(options: options, book: widget.book, fullScreen: true))),
@@ -455,9 +448,9 @@ class _TitleLayoutScreenState extends State<_TitleLayoutScreen> {
                 onSelected: (_) => setState(() => layout = layout.withFontPreset(item.$2))),
           ]),
           const SizedBox(height: 8),
-          const Text('正数向下，负数向上。调整只影响扉页，不影响正文。长文可能缩短以保持单页。'),
+          Text(options.fixedLayout?'正数向下，负数向上。调整只影响扉页，不影响正文。长文可能缩短以保持单页。':'可重排扉页使用相对字号，保留完整文案。'),
           ExpansionTile(title: const Text('高级字号'), children: [for (final key in TitlePageLayout.fontKeys) control(key)]),
-          ExpansionTile(title: const Text('区域位置与间距'), children: [
+          if(options.fixedLayout)ExpansionTile(title: const Text('区域位置与间距'), children: [
             for (final key in TitlePageLayout.positionKeys) control(key),
           ]),
           ExpansionTile(title: const Text('字体加重与底部对齐'), children: [
@@ -507,6 +500,36 @@ class _TitlePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = options.layout;
+    if(!options.fixedLayout){
+      Widget rule(String edge)=>FractionallySizedBox(widthFactor:l['${edge}LineLength']/100,child:_line(edge));
+      Widget line(String text,String region,String size,{TextAlign align=TextAlign.center})=>
+        Padding(padding:const EdgeInsets.symmetric(vertical:4),child:Text(text,textAlign:align,style:TextStyle(
+          fontSize:l[size].toDouble(),fontWeight:l.bold(region)?FontWeight.w600:FontWeight.normal,color:const Color(0xff292929))));
+      final page=ColoredBox(color:Colors.white,child:Padding(padding:const EdgeInsets.symmetric(vertical:18,horizontal:16),
+        child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          if(options.showPlatform)line(_render(options.platform),'platform-label','platformSize'),
+          if(options.showCover)Padding(padding:const EdgeInsets.symmetric(vertical:12),
+            child:book?.imgUrl.startsWith('https://')==true?Image.network(book!.imgUrl,height:144,cacheWidth:320,fit:BoxFit.contain,
+              errorBuilder:(_,_,_)=>const Icon(Icons.menu_book_outlined,size:52,color:Color(0xff527c78))):
+              const Icon(Icons.menu_book_outlined,size:52,color:Color(0xff527c78))),
+          line(book?.title??'星光下的旅行','title','titleSize'),
+          line(book?.author??'示例作者','author','authorSize'),
+          if(options.showMetadata)Wrap(alignment:WrapAlignment.center,spacing:18,children:[
+            for(final entry in _metadata)Column(mainAxisSize:MainAxisSize.min,children:[
+              line(entry.$1,'meta-value','valueSize'),line(entry.$2,'meta-label','labelSize')])
+          ]),
+          if(options.showMessage)...[
+            const SizedBox(height:12),rule('top'),
+            if(options.message.trim().isNotEmpty)line(_render(options.message),'message-text','messageSize',align:TextAlign.left),
+            if(options.signature.trim().isNotEmpty)line(_render(options.signature),'signature','signatureSize',align:TextAlign.right),
+            rule('bottom'),const SizedBox(height:12)
+          ],
+          if(options.showFooter)for(final text in [options.footer1,options.footer2])
+            if(text.trim().isNotEmpty)line(_render(text),'footer-line','footerSize',align:switch(l.footerAlignment){
+              'left'=>TextAlign.left,'right'=>TextAlign.right,_=>TextAlign.center}),
+        ])));
+      return fullScreen?SingleChildScrollView(child:page):page;
+    }
     final page = FittedBox(fit: BoxFit.contain, child: Container(width: 600, height: 1300,
       color: Colors.white, child: Stack(children: [
         if (options.showPlatform && options.platform.trim().isNotEmpty) Positioned(top: l.platformTop.toDouble(), left: 60, width: 480,
@@ -611,7 +634,7 @@ class _TypographyPreview extends StatelessWidget {
           Text('实时预览 · ${size.toStringAsFixed(0)} px / 行高 ${config.lineHeight}',
             key: const ValueKey('typography-preview-summary'), style: const TextStyle(fontSize: 12, color: Color(0xff6b665c))),
           const SizedBox(height: 12),
-          Text('第一章　夜色', textAlign: TextAlign.center, textScaler: TextScaler.noScaling,
+          Text(config.formatTitle('第一章　夜色', 1, '卷一'), textAlign: TextAlign.center, textScaler: TextScaler.noScaling,
             style: TextStyle(fontSize: size * 1.2, color: const Color(0xff292929))),
           SizedBox(height: size * 1.2),
           for (final paragraph in const [

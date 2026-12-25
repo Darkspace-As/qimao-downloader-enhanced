@@ -501,7 +501,7 @@ void main() {
       catalog: [BookChapter(id: 'one', title: '一', sort: 1)]);
     final cover = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5XkAAAAASUVORK5CYII=');
     const options = DownloadEpubOptions(bookReviews: false, paragraphReviews: false,
-      titlePage: EpubTitlePageOptions(message: '阅读 {title} <测试>', signature: '作者：{author}',
+      titlePage: EpubTitlePageOptions(fixedLayout: true, message: '阅读 {title} <测试>', signature: '作者：{author}',
         footer1: '自定义第一行', footer2: '自定义第二行'));
     final result = buildDownloadEpub(book, {'one': '原创正文'}, options: options, cover: cover);
     final zip = ZipDecoder().decodeBytes(result.bytes, verify: true);
@@ -563,7 +563,7 @@ void main() {
 
   test('selected title tags are scoped to the book and actually exported', () {
     final book = sample();
-    final options = const DownloadEpubOptions(bookReviews: false, paragraphReviews: false)
+    final options = const DownloadEpubOptions(titlePage:EpubTitlePageOptions(fixedLayout:true),bookReviews: false, paragraphReviews: false)
       .withBookTags(book.bookId, '["恐怖","无限流"]');
     expect(options.bookTagsJson(book.bookId), '["恐怖","无限流"]');
     expect(options.bookTagsJson('other'), isNull);
@@ -611,8 +611,23 @@ void main() {
     expect(layout.fit(List.filled(1000, '字').join(), 'footer-line'), endsWith('…'));
   });
 
+  test('new publications reflow, retaining the full title text and legacy fixed layouts',(){
+    final message='阅读山川与海风。'*12;
+    final options=DownloadEpubOptions(titlePage:EpubTitlePageOptions(message:message));
+    final output=buildDownloadEpub(sample(),chapters,reviews:data,options:options);
+    final zip=ZipDecoder().decodeBytes(output.bytes,verify:true);
+    expect(read(zip,'EPUB/package.opf'),isNot(contains('layout-pre-paginated')));
+    expect(read(zip,'EPUB/title-page.xhtml'),isNot(contains('viewport')));
+    expect(read(zip,'EPUB/title-page.xhtml'),contains(message));
+    expect(read(zip,'EPUB/styles/title-page.css'),isNot(contains('position: absolute')));
+    expect(read(zip,'EPUB/nav.xhtml'),contains('title-page.xhtml'));
+    expect(DownloadEpubOptions.fromJson(options.toJson()).titlePage.fixedLayout,isFalse);
+    final old=options.titlePage.toJson()..remove('fixedLayout');
+    expect(EpubTitlePageOptions.fromJson(old).fixedLayout,isTrue);
+  });
+
   test('custom title layout changes actual CSS without changing chapter typography', () {
-    final initial = const DownloadEpubOptions();
+    final initial = const DownloadEpubOptions(titlePage:EpubTitlePageOptions(fixedLayout:true));
     final json = initial.toJson();
     final title = Map<String, dynamic>.from(initial.titlePage.toJson());
     title['layout'] = const TitlePageLayout().withValue('footerSize', 20)
@@ -635,7 +650,7 @@ void main() {
   });
 
   test('RC5 title decoration roundtrips and updates actual EPUB styles', () {
-    final base = const DownloadEpubOptions(bookReviews: false, paragraphReviews: false);
+    final base = const DownloadEpubOptions(titlePage:EpubTitlePageOptions(fixedLayout:true),bookReviews: false, paragraphReviews: false);
     final json = base.toJson();
     final layout = const TitlePageLayout().withValue('footerAlign', 0)
       .withValue('titleBold', 1).withValue('footerBold', 1)

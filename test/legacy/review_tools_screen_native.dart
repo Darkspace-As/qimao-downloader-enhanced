@@ -7,12 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-import '../../enhanced/reviews/review.dart';
-import '../../enhanced/reviews/review_exporter.dart';
-import '../../enhanced/reviews/review_epub_exporter.dart';
-import '../../enhanced/reviews/review_store.dart';
-import 'review_tools_body.dart';
-import 'paragraph_reader_screen.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review_exporter.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review_epub_exporter.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review_store.dart';
+import 'package:swiftcat_downloader/ui/screens/review_tools_body.dart';
+import 'package:swiftcat_downloader/ui/screens/paragraph_reader_screen.dart';
 
 /// Optional I/O injection keeps widget tests local and independent of plugins.
 class ReviewToolsScreen extends StatefulWidget {

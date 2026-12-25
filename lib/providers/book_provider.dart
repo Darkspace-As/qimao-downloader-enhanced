@@ -58,7 +58,7 @@ class BookNotifier extends StateNotifier<BookState> {
       // Review lookup is independent of successful book search.
       try { await onBookLoaded?.call(fullBook); } catch (_) { /* provider reports review failure */ }
     } catch (e) {
-      if (mounted && generation == _generation) state = BookState(error: e.toString());
+      if (mounted && generation == _generation) state = BookState(error: '未取到完整资料，请检查网络与来源状态');
     }
   }
 
@@ -299,7 +299,20 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     }
   }
 
+  Future<void> runPublication(Future<String> Function(void Function(String)) task) async {
+    if (state.isDownloading) throw StateError('已有任务正在下载');
+    state=DownloadState(isDownloading:true,status:'正在准备文件');
+    try{
+      final result=await task((message)=>state=state.copyWith(status:message));
+      state=DownloadState(status:result,progress:1);
+    }catch(_){
+      state=DownloadState(status:'当前任务未完成，请在任务记录中查看');
+      rethrow;
+    }
+  }
+
   Future<void> startDownload({
+    String? reservedId, String? taskKind,
     required Book book,
     required DownloadFormat format,
     required String savePath,
@@ -317,6 +330,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     var pending = false;
     ReviewDiagnostics.record('task.route',{'revision':'rc22','entry':'download','selectedBudget':epubOptions.continuousRequests,'mode':continuous?'continuous':'single'});
     final record = <String, dynamic>{
+      if(taskKind!=null)...{'taskKind':taskKind,'source':'qimao'},
       if(format==DownloadFormat.epub&&epubOptions.paragraphReviews&&epubOptions.authorizedOnlineReviews&&!kIsWeb) 'reviewTaskBudget':epubOptions.continuousRequests,
       if (continuous) 'rc19Continuous':true,
       'title': book.title, 'author': book.author, 'bookId': book.bookId, 'format': format.name,
@@ -327,9 +341,14 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
     String? historyId;
     if (!kIsWeb) {
       try {
-        historyId = await DownloadHistory.begin(record);
+        if(reservedId!=null){
+          await DownloadHistory.update(reservedId,record);
+          historyId=reservedId;
+        }else{
+          historyId=await DownloadHistory.begin(record);
+        }
       } catch (error) {
-        state = DownloadState(status: '无法保存下载历史：$error');
+        state = DownloadState(status: '无法写入下载历史，请检查存储空间');
         return;
       }
     }
@@ -409,7 +428,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
       state = state.copyWith(status:e.reason);
     } catch (e) {
       ReviewDiagnostics.record('task.failed',{'revision':'rc22','entry':'download','kind':e.runtimeType.toString()});
-      state = state.copyWith(status: '错误: ${e.toString()}');
+      state = state.copyWith(status: '错误: 下载未完成，请检查网络、访问权限和存储空间');
     } finally {
       if (historyId != null) {
         await checkpoints;
@@ -444,7 +463,7 @@ class DownloadNotifier extends StateNotifier<DownloadState> {
             state = state.copyWith(status: '${state.status}；部分中间进度未保存');
           }
         } catch (error) {
-          state = state.copyWith(status: '${state.status}；历史保存失败：$error');
+          state = state.copyWith(status: '${state.status}，历史记录未能保存，请刷新后核对文件');
         }
       }
       await IosBookTransfer.end();
@@ -463,13 +482,44 @@ final qimaoReviewSessionsProvider = StateProvider<Map<String, QimaoReviewSession
 
 // Native consent is stored separately from EPUB defaults, and can be revoked.
 final reviewConsentProvider = FutureProvider<bool>((ref) => DownloadSettings.loadReviewConsent());
+// In-flight responses must not repopulate the session after a revoke and re-enable.
+final reviewAccessRevisionProvider = StateProvider<int>((ref) => 0);
 final autoReviewStatusProvider = StateProvider<Map<String, String>>((ref) => const {});
 final verifiedPreviewProvider=StateProvider<Map<String,(DateTime,ReviewSort,QimaoBookReviews)>>((ref)=>const {});
+
+/// Only reuse a complete preview from the same book, order and access session.
+/// A smaller new quota always takes the provider prefix, never the display order.
+QimaoBookReviews? reusableBookPreview(
+  (DateTime, ReviewSort, QimaoBookReviews)? entry,
+  String bookId,
+  DownloadEpubOptions options,
+) {
+  if (entry == null || entry.$2 != options.sort || !options.bookReviews) return null;
+  final age = DateTime.now().difference(entry.$1);
+  final page = entry.$3;
+  final rows = page.inSourceOrder;
+  if (age.isNegative || age >= const Duration(minutes: 10) ||
+      page.warning != null || page.totalInvalid || page.cursorInvalid ||
+      page.skippedRows != 0 || page.pagesRead == null || page.received == null ||
+      page.received! < rows.length || rows.length != page.reviews.length ||
+      rows.any((row) => row.bookId != bookId || row.source != 'qimao-response' ||
+          row.type != ReviewType.book)) {
+    return null;
+  }
+  if (rows.length < options.bookReviewLimit && !page.sourceExhausted &&
+      (page.nextId != null || page.evaluation.commentCount != rows.length)) {
+    return null;
+  }
+  return page;
+}
+
 final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provider<Future<void> Function(Book)>((ref) {
   final fetched = <String, DateTime>{};
   Future<void>? active;
   return (book) async {
-    if (!await ref.read(reviewConsentProvider.future)) return;
+    final revision = ref.read(reviewAccessRevisionProvider);
+    bool expired() => revision != ref.read(reviewAccessRevisionProvider);
+    if (!await ref.read(reviewConsentProvider.future) || expired()) return;
     if (ref.read(downloadProvider).isDownloading) return;
     final id = book.bookId;
     final previous = fetched[id];
@@ -485,11 +535,12 @@ final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provi
         !(await ref.read(reviewConsentProvider.future))) {
       return;
     }
-    if (active != null) return;
+    if (active != null || expired()) return;
     final finished = Completer<void>();
     active = finished.future;
     final status = ref.read(autoReviewStatusProvider.notifier);
     void setStatus(String message) {
+      if (expired()) return;
       final entries = Map<String, String>.of(status.state)..remove(id);
       entries[id] = message;
       if (entries.length > 32) entries.remove(entries.keys.first);
@@ -500,20 +551,26 @@ final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provi
       final defaults = await DownloadSettings.load();
       final client = QimaoReviewClient();
       final (data, warning) = await QimaoReviewImport.loadBookPreview(id, defaults.bookReviewLimit, (cursor) async {
-        if (!(await ref.read(reviewConsentProvider.future)) ||
+        if (!(await ref.read(reviewConsentProvider.future)) || expired() ||
             ref.read(bookProvider).book?.bookId != id ||
             ref.read(downloadProvider).isDownloading) {
           throw StateError('自动书评查询已停止');
         }
         return client.fetchBook(id, nextId: cursor, sort: defaults.sort == ReviewSort.hot ? '0' : '1');
       });
-      if (!await ref.read(reviewConsentProvider.future) || ref.read(downloadProvider).isDownloading ||
+      if (!await ref.read(reviewConsentProvider.future) || expired() || ref.read(downloadProvider).isDownloading ||
           ref.read(bookProvider).book?.bookId != id) {
         return;
       }
       final provider = ref.read(qimaoReviewSessionsProvider.notifier);
       final entries = Map<String, QimaoReviewSession>.of(provider.state);
-      entries[id] = (entries[id] ?? const QimaoReviewSession()).withBook(data);
+      entries[id] = (entries.remove(id) ?? const QimaoReviewSession()).withBook(data);
+      // Evict only automatic previews, never a pending supplement with media.
+      if (entries.length > 32) {
+        final oldest = entries.entries.where((e) => e.key != id &&
+          e.value.paragraphs.isEmpty && e.value.reviewImages.isEmpty).firstOrNull;
+        if (oldest != null) entries.remove(oldest.key);
+      }
       provider.state = entries;
       final preview=ref.read(verifiedPreviewProvider.notifier);
       final verified=Map<String,(DateTime,ReviewSort,QimaoBookReviews)>.of(preview.state)..remove(id);
@@ -526,7 +583,13 @@ final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provi
       setStatus('已自动加载 ${data.reviews.length}/${defaults.bookReviewLimit} 条书评${data.sourceExhausted ? ' · 来源已读完' : warning == null ? '' : ' · $warning'}');
     } catch (_) {
       setStatus('评价来源暂不可用，正文搜索不受影响');
-    } finally { active = null; finished.complete(); }
+    } finally {
+      if (!expired() && status.state[id] == '正在自动加载评分与书评') {
+        status.state = Map.of(status.state)..remove(id);
+      }
+      active = null;
+      finished.complete();
+    }
   };
 });
 
@@ -609,11 +672,11 @@ final downloadProvider =
       }
       var bookDone=workspace.bookComplete;
       var evaluation=workspace.evaluation;
-      final preview=ref.read(verifiedPreviewProvider)[book.bookId];
-      if(authorized&&!bookDone && preview!=null && preview.$2==original.sort && DateTime.now().difference(preview.$1)<const Duration(minutes:10) &&
-          (preview.$3.reviews.length>=original.bookReviewLimit || preview.$3.sourceExhausted)) {
-        await workspace.persist(QimaoReviewImport.mergePages(preview.$3.inSourceOrder,limit:original.bookReviewLimit));
-        evaluation={...evaluation,...preview.$3.evaluation.fields};
+      final preview = reusableBookPreview(
+        ref.read(verifiedPreviewProvider)[book.bookId], book.bookId, original);
+      if (authorized && !bookDone && preview != null) {
+        await workspace.persist(QimaoReviewImport.mergePages(preview.inSourceOrder, limit: original.bookReviewLimit));
+        evaluation = {...evaluation, ...preview.evaluation.fields};
         bookDone=true;
       }
       if(ref.read(downloadReviewSourceProvider)!=null) throw const ContinuousReviewPending('自定义评论来源不支持此连续采集模式');
@@ -628,9 +691,18 @@ final downloadProvider =
       }
       final source = ref.read(downloadReviewSourceProvider);
       if (source != null && options.wantsReviews) return source(book, options);
+      final revision = ref.read(reviewAccessRevisionProvider);
       final imported = ref.read(qimaoReviewSessionsProvider)[book.bookId]?.toDownload(book);
-      if (!options.authorizedOnlineReviews || !(await ref.read(reviewConsentProvider.future))) return imported ?? const DownloadReviewData();
-      final result = await ref.read(qimaoCollectorProvider).collect(book, chapters, options, status);
+      if (!options.authorizedOnlineReviews || !(await ref.read(reviewConsentProvider.future)) ||
+          revision != ref.read(reviewAccessRevisionProvider)) {
+        return const DownloadReviewData();
+      }
+      final collector = ref.read(qimaoCollectorProvider);
+      final result = await collector.collect(book, chapters, options, status);
+      if (revision != ref.read(reviewAccessRevisionProvider)) {
+        collector.clearCache();
+        return const DownloadReviewData();
+      }
       final snapshots = ref.read(qimaoTaskReviewsProvider.notifier);
       final valuesByBook = Map<String, DownloadReviewData>.of(snapshots.state)..remove(book.bookId);
       valuesByBook[book.bookId] = result;

@@ -194,14 +194,14 @@ class IncrementalReviewAudit {
       zip.require('EPUB/package.opf'),
       limit: 4 * 1024 * 1024,
     );
-    final index = EpubPackageIndex.parse(utf8.decode(opf));
+    final index = EpubPackageIndex.fromBytes(opf);
     if (index.identifier != bookId) throw StateError('成品书籍身份不匹配');
     index.verifyContents(
       chapterIds.length,
       zip.entries.any((e) => e.name == 'EPUB/reviews.xhtml'),
     );
     final nav = await zip.bytes(zip.require('EPUB/nav.xhtml'), limit: limit);
-    index.verifyNavigation(utf8.decode(nav));
+    index.verifyNavigationBytes(nav);
     String? media(String path) =>
         path.startsWith('EPUB/') ? index.media[path.substring(5)] : null;
     var checked = 0;

@@ -1,6 +1,7 @@
 // SSLA v1.0 or later; non-commercial.
 import 'dart:convert';
 import 'dart:io';
+import 'fanqie_chapter_cache.dart';
 import 'file_digest.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -88,6 +89,10 @@ class DownloadHistory {
     return dir;
   }
 
+  /// Look up one bounded private receipt, never the entire library.
+  static Future<Map<String, dynamic>> readRecord(String id, {Directory? supportDirectory}) =>
+      _read(id,supportDirectory);
+
   static Future<Map<String, dynamic>> _read(String id, Directory? supportDirectory) async {
     final dir = await _recordDir(id, supportDirectory);
     return _readFile(File(p.join(dir.path, 'record.json')));
@@ -105,6 +110,7 @@ class DownloadHistory {
 
   static Future<void> removeRecord(String id, {Directory? supportDirectory}) async {
     final dir = await _recordDir(id, supportDirectory);
+    await FanqieChapterCache.remove(supportDirectory ?? await getApplicationSupportDirectory(), id);
     // Do not recursively delete directories or anything at the output path.
     for (final name in ['record.json', 'record.tmp']) {
       final file = File(p.join(dir.path, name));

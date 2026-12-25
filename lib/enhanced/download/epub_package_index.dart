@@ -1,4 +1,82 @@
+import 'dart:collection';
+import 'dart:convert';
 import 'package:xml/xml_events.dart';
+import '../epub_zip.dart' show EpubZipNames;
+
+class _Events implements Sink<List<XmlEvent>> {
+  final batch = <XmlEvent>[];
+  @override
+  void add(List<XmlEvent> data) => batch.addAll(data);
+  @override
+  void close() {}
+}
+
+// Keep one annotator across chunks. Cut only after an ASCII '>' so a
+// multibyte character or an XML entity cannot straddle two UTF-8 decodes.
+// The decoder carries unfinished markup, including comments and CDATA.
+Iterable<XmlEvent> _events(List<int> bytes) sync* {
+  const block = 8192;
+  final output = _Events();
+  final parser = XmlEventDecoder(
+    validateDocument: true,
+    validateNesting: true,
+    withParent: true,
+  ).startChunkedConversion(output);
+  var start = 0;
+  while (start < bytes.length) {
+    var end = (start + block).clamp(0, bytes.length);
+    while (end < bytes.length && bytes[end - 1] != 62) {
+      end++;
+    }
+    // A BOM is only a signature at byte zero. Keep embedded U+FEFF.
+    final prefix =
+        start != 0 &&
+            end - start >= 3 &&
+            bytes[start] == 239 &&
+            bytes[start + 1] == 187 &&
+            bytes[start + 2] == 191
+        ? '\ufeff'
+        : '';
+    parser.add(prefix + const Utf8Decoder().convert(bytes, start, end));
+    yield* output.batch;
+    output.batch.clear();
+    start = end;
+  }
+  parser.close();
+  yield* output.batch;
+}
+
+// The built-in writer emits a contiguous prefix of chapter-N identifiers
+// paired with text/chapter-N.xhtml. Two counters can represent its manifest
+// and consumed spine without retaining thousands of strings. All other
+// entries, including noncanonical aliases, stay in the exact lookup tables.
+class _Manifest extends UnmodifiableMapBase<String, String> {
+  static const xhtml = 'application/xhtml+xml';
+  final other = <String, String>{};
+  int chapters = 0;
+
+  bool hasNumber(String value, String prefix, String suffix) {
+    final n = EpubZipNames.chapterNumber(value, start: prefix, suffix: suffix);
+    return n > 0 && n <= chapters;
+  }
+
+  @override
+  String? operator [](Object? path) =>
+      path is String && hasNumber(path, 'text/chapter-', '.xhtml')
+      ? xhtml
+      : other[path];
+
+  @override
+  bool containsKey(Object? key) => this[key] != null;
+
+  @override
+  Iterable<String> get keys sync* {
+    yield* other.keys;
+    for (var n = 1; n <= chapters; n++) {
+      yield 'text/chapter-$n.xhtml';
+    }
+  }
+}
 
 /// A single OPF pass for the app's ordinary and incremental publications.
 /// The temporary ID table is released before chapter verification starts.
@@ -23,21 +101,27 @@ class EpubPackageIndex {
     return null;
   }
 
-  static EpubPackageIndex parse(String xml) {
-    final media = <String, String>{};
-    final paths = <String, String>{};
-    final spine = <String>{};
+  static EpubPackageIndex parse(String xml) => _parse(
+    parseEvents(
+      xml,
+      validateDocument: true,
+      validateNesting: true,
+      withParent: true,
+    ),
+  );
+  static EpubPackageIndex fromBytes(List<int> xml) => _parse(_events(xml));
+
+  static EpubPackageIndex _parse(Iterable<XmlEvent> events) {
+    final media = _Manifest();
+    // A consumed id remains reserved for duplicate detection. Release its
+    // destination and avoid a second set of every spine id.
+    final paths = <String, String?>{};
     var chapters = 0, manifests = 0, spines = 0;
     var foundId = false, foundDescription = false;
     int? reviewsAfter;
     final identifier = StringBuffer(), description = StringBuffer();
     StringBuffer? capture;
-    for (final event in parseEvents(
-      xml,
-      validateDocument: true,
-      validateNesting: true,
-      withParent: true,
-    )) {
+    for (final event in events) {
       if (event is XmlStartElementEvent) {
         final parent = event.parent?.localName;
         final name = event.localName;
@@ -61,20 +145,34 @@ class EpubPackageIndex {
               mime == null ||
               mime.isEmpty ||
               paths.containsKey(id) ||
+              media.hasNumber(id, 'chapter-', '') ||
               media.containsKey(path)) {
             throw StateError('清单资源缺失或重复');
           }
-          media[path] = mime;
-          paths[id] = path;
+          if (media.chapters < 65535 &&
+              mime == _Manifest.xhtml &&
+              id == 'chapter-${media.chapters + 1}' &&
+              path == 'text/$id.xhtml') {
+            media.chapters++;
+          } else {
+            media.other[path] = mime == _Manifest.xhtml
+                ? _Manifest.xhtml
+                : mime;
+            paths[id] = path;
+          }
         } else if (parent == 'spine' && name == 'itemref') {
           final id = _attribute(event, 'idref');
+          if (chapters < media.chapters && id == 'chapter-${chapters + 1}') {
+            chapters++;
+            continue;
+          }
           final path = paths[id];
           if (id == null ||
-              !spine.add(id) ||
               path == null ||
               media[path] != 'application/xhtml+xml') {
             throw StateError('书脊资源重复或不存在');
           }
+          paths[id] = null;
           if (path.startsWith('text/chapter-')) {
             chapters++;
             if (path != 'text/chapter-$chapters.xhtml') {
@@ -108,7 +206,10 @@ class EpubPackageIndex {
         !foundId ||
         identifier.isEmpty ||
         media['nav.xhtml'] != 'application/xhtml+xml' ||
-        media.keys.where((k) => k.startsWith('text/chapter-')).length !=
+        media.chapters +
+                media.other.keys
+                    .where((k) => k.startsWith('text/chapter-'))
+                    .length !=
             chapters ||
         media.containsKey('reviews.xhtml') != (reviewsAfter != null)) {
       throw StateError('书籍元数据、清单或书脊不完整');
@@ -128,17 +229,22 @@ class EpubPackageIndex {
     }
   }
 
-  void verifyNavigation(String xml) {
+  void verifyNavigation(String xml) => _verifyNavigation(
+    parseEvents(
+      xml,
+      validateDocument: true,
+      validateNesting: true,
+      withParent: true,
+    ),
+  );
+  void verifyNavigationBytes(List<int> xml) => _verifyNavigation(_events(xml));
+
+  void _verifyNavigation(Iterable<XmlEvent> events) {
     var chapters = 0, contents = 0;
     int? reviewsAfter;
     XmlStartElementEvent? toc;
     XmlStartElementEvent? previousItem;
-    for (final event in parseEvents(
-      xml,
-      validateNesting: true,
-      validateDocument: true,
-      withParent: true,
-    )) {
+    for (final event in events) {
       if (event is XmlEndElementEvent && identical(event.parent, toc)) {
         toc = null;
       }

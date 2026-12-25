@@ -53,13 +53,13 @@ class ReviewEpubExporter {
     }
     // Preserve injected engines' export contract. The built-in engine can
     // defer compression until notes and assets have been incorporated.
-    final publication = engine.runtimeType == Epub3Exporter
-        ? engine.buildArchive(book, deferChapters: true, modified: exportTime, css: css, configuration: configuration)
-        : null;
-    final external = publication == null
-        ? engine.export(book, modified: exportTime, css: css, configuration: configuration)
-        : null;
-    EpubData original() => external == null ? writer(publication!.files) : MemoryEpub(external);
+    final external = engine.runtimeType == Epub3Exporter ? null
+        : engine.export(book, modified: exportTime, css: css, configuration: configuration);
+    // Rebuild the unmodified stream on rollback. A deferred Archive of all
+    // chapters would retain every rendering closure until the last footnote.
+    Iterable<ArchiveFile> publication({bool edit = false}) => engine.entries(book,
+        retainIndexes: edit, modified: exportTime, css: css, configuration: configuration);
+    EpubData original() => external == null ? writer(publication()) : MemoryEpub(external);
     if (mode == ReviewEpubMode.disabled) {
       return ReviewEpubResult.output(original(), const []);
     }
@@ -78,7 +78,7 @@ class ReviewEpubExporter {
         selected.add(review);
       }
       if (selected.isEmpty) return ReviewEpubResult.output(original(), warnings);
-      final source = publication ?? ZipDecoder().decodeBytes(external!);
+      final source = external == null ? Archive() : ZipDecoder().decodeBytes(external);
       final replacements = <String, XmlDocument>{};
       XmlDocument read(String path) {
         return replacements.putIfAbsent(path, () {
@@ -91,7 +91,7 @@ class ReviewEpubExporter {
       final additions = <XmlElement>[];
       XmlElement? appendixRef, appendixLink;
       void register(XmlElement item) {
-        if (publication == null) {
+        if (external != null) {
           _first(read('EPUB/package.opf'), 'manifest').children.add(item);
         } else {
           additions.add(item);
@@ -138,7 +138,7 @@ class ReviewEpubExporter {
       var groupSerial = 0;
       // Only the active chapter needs a mutable XML tree and anchor index.
       // The -1 bucket holds book reviews and unmatched chapter references.
-      void render(int chapterIndex, List<int> numbers) {
+      void render(int chapterIndex, List<int> numbers, [ArchiveFile? chapter]) {
         final path = 'EPUB/text/chapter-${chapterIndex + 1}.xhtml';
         final imagePrefix = chapterIndex < 0 ? 'images/' : '../images/';
         final groups = <String, XmlElement>{};
@@ -149,7 +149,7 @@ class ReviewEpubExporter {
         late final List<XmlElement> ps;
         late final ReviewAnchorIndex anchorIndex;
         if (chapterIndex >= 0) {
-          doc = read(path);
+          doc = XmlDocument.parse(utf8.decode(chapter!.content));
           section = doc.descendants.whereType<XmlElement>().firstWhere(
               (e) => e.name.local == 'section' &&
                   e.getAttribute('class') == 'chapter');
@@ -322,26 +322,35 @@ class ReviewEpubExporter {
           entry.value.childElements.first.children.add(XmlText(heading));
         }
         if (chapterIndex >= 0) {
-          replacements.remove(path);
           rendered = ArchiveFile.string(path, doc.toXmlString());
         }
       }
       Iterable<ArchiveFile> entries() sync* {
-        yield source.findFile('mimetype')!;
+        if (external != null) yield source.findFile('mimetype')!;
         final books = batches.remove(-1);
         if (books != null) render(-1, books);
         // Emit every chapter in catalog order. Defer the OPF and navigation
         // until the last marker, illustration and appendix are known.
         final chapterPath = RegExp(r'^EPUB/text/chapter-(\d+)\.xhtml$');
-        for (final file in source.files) {
+        final stream = external == null ? publication(edit: true) : source.files;
+        for (final file in stream) {
           final match = chapterPath.firstMatch(file.name);
-          if (match == null) continue;
+          if (match == null) {
+            if (external == null) {
+              if (file is EpubIndexEntry || file.name == 'EPUB/info.xhtml') {
+                source.addFile(file);
+              } else {
+                yield file;
+              }
+            }
+            continue;
+          }
           final index = int.parse(match[1]!) - 1;
           final numbers = batches.remove(index);
           if (numbers == null) {
             yield file;
           } else {
-            render(index, numbers);
+            render(index, numbers, file);
             yield rendered!;
             rendered = null;
           }
@@ -368,7 +377,7 @@ class ReviewEpubExporter {
           final link = _el('li', {}, [
             _el('a', {'href': 'reviews.xhtml'}, [XmlText(downloadMarker == null ? '书籍评论' : '书评')]),
           ]);
-          if (publication != null) {
+          if (external == null) {
             appendixRef = item;
             appendixLink = link;
           } else {

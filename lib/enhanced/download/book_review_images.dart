@@ -1,3 +1,4 @@
+import 'package:crypto/crypto.dart';
 import '../epub3_exporter.dart';
 import '../reviews/review.dart';
 
@@ -9,9 +10,15 @@ class BookReviewImages {
 
   static bool supportedBytes(List<int> bytes) {
     const png = [137, 80, 78, 71, 13, 10, 26, 10];
-    return (bytes.length >= 8 && List.generate(8, (i) => bytes[i] == png[i]).every((v) => v)) ||
-      (bytes.length >= 4 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255 &&
-        bytes[bytes.length - 2] == 255 && bytes.last == 217);
+    if (bytes.length >= 4 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255 &&
+        bytes[bytes.length - 2] == 255 && bytes.last == 217) {
+      return true;
+    }
+    if(bytes.length < png.length)return false;
+    for(var i=0;i<png.length;i++){
+      if(bytes[i]!=png[i])return false;
+    }
+    return true;
   }
 
   /// Existing records bind to book reviews. An explicit chapterId instead
@@ -84,6 +91,21 @@ class BookReviewImages {
       if (matched != null) result[row] = matched;
     }
     return Map.unmodifiable(result);
+  }
+
+  /// Attachments are ordered. A replay may have different backing storage.
+  /// The writer revalidates every stored slice before committing the ZIP.
+  static bool samePhotos(List<EpubIllustration> a, List<EpubIllustration> b) {
+    if (identical(a,b)) return true;
+    if (a.length != b.length) return false;
+    String digest(EpubIllustration item) =>
+        item.storage?.digest ?? sha256.convert(item.bytes).toString();
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i], y = b[i];
+      if (identical(x,y)) continue;
+      if (x.byteLength != y.byteLength || digest(x) != digest(y)) return false;
+    }
+    return true;
   }
 
   static int count(Map<Review, List<EpubIllustration>> images) =>
