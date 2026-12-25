@@ -1,4 +1,4 @@
-name: Intel cold boot iOS simulator checks for 88e9781
+name: Intel cold boot iOS simulator checks for f3abe57
 on:
   push:
     branches: ['dev/maofan-v3-codex-unified-simulator']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 env:
-  CANDIDATE: 88e9781d2d1a6b3e11407cb502c22564d65567a8
+  CANDIDATE: f3abe57a83af47e177c8fd693fdd4b3ea7981161
 jobs:
   reader:
     runs-on: macos-15-intel
@@ -31,6 +31,8 @@ jobs:
           channel: stable
           flutter-version: '3.38.3'
       - run: flutter pub get --enforce-lockfile
+      - name: Start iPhone before compiling the fixtures
+        run: python3 tool/run_simulator_smoke.py --boot iPhone
       - name: Generate original and incremental EPUB samples
         run: |
           dart run tool/export_download_sample.dart build/epub-samples
@@ -64,7 +66,7 @@ jobs:
             flutter build ios --simulator --debug -t tool/simulator_smoke.dart
           fi
       - name: Capture iPhone native navigation and settings
-        timeout-minutes: 20
+        timeout-minutes: 25
         if: always() && !cancelled() && steps.simulator.outcome == 'success'
         run: python3 tool/run_simulator_smoke.py iPhone
       - uses: actions/upload-artifact@v4
@@ -75,7 +77,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Capture iPad native navigation and settings
-        timeout-minutes: 20
+        timeout-minutes: 25
         if: always() && !cancelled() && steps.simulator.outcome == 'success'
         run: python3 tool/run_simulator_smoke.py iPad
       - uses: actions/upload-artifact@v4
