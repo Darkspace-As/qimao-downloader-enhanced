@@ -1,4 +1,4 @@
-name: ARM cold boot iOS simulator checks for 00120a6
+name: ARM cold boot iOS simulator checks for 66a570f
 on:
   push:
     branches: ['dev/maofan-v3-codex-unified-simulator']
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 env:
-  CANDIDATE: 00120a63c4416a5e9e795cb6116d1781a785085f
+  CANDIDATE: 66a570f83d20d6983a25c3ce955003b0f34af14b
 jobs:
   reader:
     runs-on: macos-26
