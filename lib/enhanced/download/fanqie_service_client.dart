@@ -476,7 +476,16 @@ class FanqieServiceClient {
     Future<Map<String,dynamic>> get(String path,Map<String,String> params) async {
       if(calls++>0 && interval>Duration.zero) await Future<void>.delayed(interval);
       check();
-      return read(path,params);
+      try {
+        final response=await read(path,params);
+        // A successful in-flight body belongs to the durable prefix once
+        // validated. Never consume a late review page after revocation.
+        if(path!='/api/chapter')check();
+        return response;
+      } catch (_) {
+        check();
+        rethrow;
+      }
     }
     final selected=book.catalog.sublist(first-1,last);
     final chapters=<String,String>{};
@@ -486,6 +495,7 @@ class FanqieServiceClient {
       final id=_id(chapter.id);
       if(chapters.containsKey(id)) throw const FormatException('目录含重复章节');
       var text=await restore?.call(chapter);
+      check();
       final cached=text!=null;
       if(!cached) {
         final row=await get('/api/chapter',{'item_id':id});
@@ -501,6 +511,7 @@ class FanqieServiceClient {
       if(!cached)await checkpoint?.call(chapter,text);
       chapters[id]=text;
       if (onVerified != null) await onVerified(chapters.length);
+      check();
       onStatus?.call('已核对正文 ${chapters.length}/${selected.length} 章');
     }
     check();
@@ -521,9 +532,25 @@ class FanqieServiceClient {
         if(!report.complete)'bookStopReason':report.statusLabel,
         'bookReportedTotal':?report.reportedTotal,
       });
-    if(includeParagraphs && paragraphSource!=null){
-      final notes=await paragraphSource!(book.copyWith(catalog:selected),bundle.chapters);
+    if(includeParagraphs){
+      final source=paragraphSource;
+      FanqieNovelBundle incomplete(String reason,String message) => bundle.withSourceResult(
+        report.complete,warnings:[...report.warnings,message],
+        metrics:{...bundle.reviewMetrics,'paragraphCollected':0,'paragraphCompletion':reason});
+      if(source==null){
+        return incomplete('unavailable','当前来源未提供获准的段评，已保留正文和已有书评');
+      }
+      final DownloadReviewData notes;
+      try {
+        notes=await source(book.copyWith(catalog:selected),bundle.chapters);
+      } on FanqiePaused {
+        rethrow;
+      } on Exception {
+        check();
+        return incomplete('source_error','段评请求失败，已保留正文和已有书评，可稍后重试');
+      }
       check();
+      // Never downgrade invalid ownership or anchoring into a successful merge.
       bundle=bundle.withSourceNotes(notes);
     }
     return bundle;

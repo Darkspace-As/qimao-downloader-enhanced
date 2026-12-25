@@ -4,6 +4,62 @@ import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/enhanced/download/fanqie_book_review_page.dart';
 
 void main() {
+  Future<Map<String,dynamic>> fixture(String path, Map<String,String> query) async => switch(path){
+    '/api/detail'=>{'book_id':'123','book_name':'原创','author':'作者'},
+    '/api/book'=>{'book_id':'123','total':1,'has_more':false,
+      'chapters':[{'item_id':'456','title':'第一章'}]},
+    '/api/chapter'=>{'book_id':'123','item_id':'456','content':'原创正文',
+      'completeness':'website_visible_content'},
+    '/api/comment'=>{'book_id':'123','scope':'book_reviews','has_more':false,
+      'comments':[{'comment_id':'r','score':2}]},
+    _=>throw StateError('unexpected request'),
+  };
+
+  for(final phase in ['restore','network','checkpoint','verified','notes']){
+    test('pause during $phase finishes at most the current validated chapter and never publishes',() async {
+      var paused=false, saves=0, verified=0, requests=0;
+      final statuses=<String>[];
+      final service=FanqieServiceClient((path,query)async{
+        if(path=='/api/chapter'){
+          requests++;
+          if(phase=='network')paused=true;
+        }
+        return fixture(path,query);
+      },interval:Duration.zero,paragraphSource:(book,chapters)async{
+        paused=true;
+        throw Exception('late failure');
+      });
+      final book=await service.detail('123');
+      await expectLater(service.download(book,1,1,reviewLimit:0,includeParagraphs:true,
+        restore:(_)async{if(phase=='restore'){paused=true;return '旧正文';}return null;},
+        checkpoint:(_,_)async{saves++;if(phase=='checkpoint')paused=true;},
+        onVerified:(_)async{verified++;if(phase=='verified')paused=true;},
+        cancelled:()=>paused,onStatus:statuses.add),throwsA(isA<FanqiePaused>()));
+      expect(requests,phase=='restore'?0:1);
+      expect(saves,requests);
+      expect(verified,saves);
+      expect(statuses.where((s)=>s.startsWith('已核对正文')),hasLength(phase=='notes'?1:0));
+    });
+  }
+
+  for(final missing in [false,true]){
+    test('whole-book partial export retains verified body and rating on notes failure (missing=$missing)',() async {
+      final client=FanqieServiceClient(fixture,interval:Duration.zero,
+        paragraphSource:missing?null:(_,_)async=>throw Exception('private-data'));
+      final bundle=await client.download(await client.detail('123'),1,1,
+        reviewLimit:1,includeParagraphs:true);
+      expect(bundle.paragraphsComplete,isFalse);
+      expect(bundle.chapters.values.single,'原创正文');
+      expect(bundle.reviewMetrics['paragraphCompletion'],missing?'unavailable':'source_error');
+      expect(bundle.sourceWarnings.join(),isNot(contains('private-data')));
+      final publication=bundle.exportEpub(const DownloadEpubOptions(
+        bookReviews:true,paragraphReviews:true,allowWithoutReviews:true),1,1);
+      expect(publication.bookRatingOnlyCount,1);
+      expect(publication.paragraphReviewCount,0);
+      expect(publication.warnings,contains(contains('段评')));
+    });
+  }
+
   test('surplus identities are checked without displacing a rating or requesting another page', () async {
     for (final conflict in [false, true]) {
       var calls = 0;

@@ -7,6 +7,8 @@ class ContinuousReviewPending implements Exception {
   final String reason;
 }
 class ContinuousReviewWorkspace {
+  static Future<Set<String>> reservedSnapshots() async => const {};
+  static Future<bool> discardIdleSnapshot(EpubSnapshotInfo selected) async => false;
   static Never _unsupported()=>throw UnsupportedError('连续任务仅原生端支持');
   static void configureDirectory(String path){}
   static Duration minimumDebitInterval=const Duration(milliseconds:500);

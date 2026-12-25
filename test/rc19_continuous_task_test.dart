@@ -18,6 +18,42 @@ import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
 
 void main(){
+  test('resume rejects mixed conflicting batches atomically and keeps the original score',() async {
+    final dir=await Directory.systemTemp.createTemp('rc19-conflict-');
+    ContinuousReviewWorkspace.configureDirectory(dir.path);
+    EpubSourceSnapshot.configureDirectory(dir.path);
+    ReviewCheckpoint.configureDirectory(dir.path,useFfi:true);
+    addTearDown(() async {await ReviewCheckpoint.clearAll();await dir.delete(recursive:true);});
+    final book=Book(bookId:'resume',title:'原创',author:'原创',intro:'',wordsNum:1,tags:'',imgUrl:'',
+      catalog:[BookChapter(id:'c1',title:'章',sort:1,contentMd5:'0123456789abcdef0123456789abcdef')]);
+    const id='task-replay-boundary';
+    final old=await ContinuousReviewWorkspace.create(id,EpubSourceSnapshot(book,{'c1':'正文'},
+      const DownloadEpubOptions(continuousRequests:100),null));
+    Review row(String key,{double score=3,String? text,int likes=0,String bookId='resume'}) =>
+      Review(type:ReviewType.book,source:'qimao-response',bookId:bookId,id:key,
+        body:text,rating:score,likes:likes);
+    await old.persist([row('a')]);
+    final listing=(await EpubSourceSnapshot.inventory()).single;
+    expect(await ContinuousReviewWorkspace.reservedSnapshots(),contains(listing.digest));
+    expect(await ContinuousReviewWorkspace.discardIdleSnapshot(listing),isFalse);
+    expect((await old.snapshot()).chapters['c1'],'正文');
+    final current=await ContinuousReviewWorkspace.open(id);
+    await current.persist([row('a',likes:10)]);
+    for(final invalid in [row('a',score:4),row('a',text:'改写'),row('b',score:2),row('c',bookId:'other')]){
+      await expectLater(current.persist([row('b'),invalid]),throwsStateError);
+      expect((await current.rows()).single.id,'a');
+    }
+    final resumed=await ContinuousReviewWorkspace.open(id);
+    final saved=(await resumed.rows()).single;
+    expect(saved.rating,3);
+    expect(saved.isRatingOnly,isTrue);
+    await resumed.persist([row('b'),row('b')]);
+    expect((await (await ContinuousReviewWorkspace.open(id)).rows()).map((r)=>r.id),['a','b']);
+    await ContinuousReviewWorkspace.discard(id);
+    expect(await ContinuousReviewWorkspace.reservedSnapshots(),isEmpty);
+    expect(await EpubSourceSnapshot.inventory(),isEmpty);
+  });
+
   for(final updated in [true,false]){
     test('RC25 stale terminal checkpoint: one targeted verification, preserve old rows (updated=$updated)',() async {
       final dir=await Directory.systemTemp.createTemp('rc25-cache-gap-');

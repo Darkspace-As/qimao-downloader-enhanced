@@ -33,7 +33,7 @@ class ContinuousReviewWorkspace {
   static void configureDirectory(String path) {_directory=path;}
   static Future<Directory> _root() async=>Directory(p.join(_directory??(await getApplicationSupportDirectory()).path,'rc19-workspace-v1')).create(recursive:true);
   List<Review>? _cachedRows;
-  Set<String>? _identities;
+  Map<Object,Review>? _identities;
   int _rowBytes=0;
   LongReviewStore? _session;
   Future<LongReviewStore> _openStore()=>openTemporaryReviewStore(p.join(directory.path,'reviews.sqlite'));
@@ -157,6 +157,26 @@ class ContinuousReviewWorkspace {
     await workspace._loadLedger();
     return workspace;
   }
+  // Include interrupted workspaces whose manifests have not been restored
+  // yet. Only discard(id) and the expiry policy own those snapshots.
+  static Future<Set<String>> reservedSnapshots() async {
+    final result=<String>{};
+    await for(final entry in (await _root()).list(followLinks:false)){
+      if(entry is! Directory)continue;
+      final id=p.basename(entry.path);
+      if(RegExp(r'^task-[a-zA-Z0-9_-]+$').hasMatch(id)) result.add(digest(id));
+    }
+    return result;
+  }
+
+  static Future<bool> discardIdleSnapshot(EpubSnapshotInfo selected) async {
+    // Check after the confirmation sheet closes, even if the displayed list
+    // had no running tasks when it was first built.
+    if((await reservedSnapshots()).contains(selected.digest))return false;
+    await EpubSourceSnapshot.discardSnapshot(selected.digest,legacy:selected.legacy);
+    return true;
+  }
+
   static Future<void> discard(String id) async {
     _checkId(id);
     final dir=Directory(p.join((await _root()).path,id));
@@ -229,8 +249,10 @@ class ContinuousReviewWorkspace {
         if(page.next==null){break;}
         after=page.next!;
       }while(true);
+      final identities={for(final r in result) EpubReviewRecovery.lookupKey(r):r};
+      if(identities.length!=result.length){throw StateError('连续任务评论身份重复');}
       _cachedRows=result;
-      _identities=result.map(EpubReviewRecovery.identity).toSet();
+      _identities=identities;
       _rowBytes=bytes;
       return List<Review>.unmodifiable(result);
     });
@@ -245,11 +267,20 @@ class ContinuousReviewWorkspace {
   Future<void> persist(List<Review> incoming) async {
     if(incoming.isEmpty){return;}
     if(_cachedRows==null)await rows();
-    final seen=<String>{};
-    final additions=incoming.where((r){
-      final key=EpubReviewRecovery.identity(r);
-      return r.bookId==_state['bookId']&&!_identities!.contains(key)&&seen.add(key);
-    }).toList();
+    // Validate the whole batch before changing SQLite or the live cache.
+    // Replays may update likes, but cannot change an accepted rating/text.
+    final seen=<Object,Review>{};
+    for(final row in incoming){
+      if(row.bookId!=_state['bookId']){throw StateError('评论与当前任务书籍不符');}
+      final key=EpubReviewRecovery.lookupKey(row);
+      final first=_identities![key]??seen[key];
+      if(first==null){
+        seen[key]=row;
+      }else if(first.body!=row.body||first.rating!=row.rating){
+        throw StateError('同一评价的正文或评分冲突，本批未写入，先前进度保留');
+      }
+    }
+    final additions=seen.values.toList(growable:false);
     final bytes=additions.fold<int>(_rowBytes,(n,r)=>n+utf8.encode(jsonEncode(r.toJson())).length);
     if(storedRows+additions.length>EpubReviewRecovery.maxRows||bytes>maxMetadata){
       throw StateError('评论达到普通 EPUB 安全容量，已保存的评论保留');
