@@ -31,10 +31,39 @@ String frameKey(img.Image image) {
   return sha256.convert(pixels.takeBytes()).toString();
 }
 
-void main(List<String> args) {
-  final file = File(args.single);
+/// Ignore clock, home indicator and sub-pixel changes to the parent.
+bool sheetChanged(img.Image parent, img.Image current) {
+  if (parent.width != current.width || parent.height != current.height) {
+    return false;
+  }
+  var samples = 0, changed = 0;
+  for (var y = current.height ~/ 8; y < current.height * 9 ~/ 10; y += 8) {
+    for (var x = current.width ~/ 8; x < current.width * 7 ~/ 8; x += 8) {
+      final a = parent.getPixel(x, y);
+      final b = current.getPixel(x, y);
+      final delta = (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs();
+      if (delta > 48) changed++;
+      samples++;
+    }
+  }
+  return samples > 0 && changed * 50 >= samples;
+}
+
+img.Image _load(String path) {
+  final file = File(path);
   if (file.lengthSync() > 32 * 1024 * 1024) throw const FormatException();
   final frame = img.decodePng(file.readAsBytesSync());
   if (frame == null) throw const FormatException('Invalid screenshot');
-  stdout.writeln(frameKey(frame));
+  return frame;
+}
+
+void main(List<String> args) {
+  final image = _load(args.first);
+  final key = frameKey(image);
+  if (args.length == 2 && !sheetChanged(_load(args.last), image)) {
+    stderr.writeln('Native sheet has not replaced its parent frame');
+    exitCode = 2;
+    return;
+  }
+  stdout.writeln(key);
 }

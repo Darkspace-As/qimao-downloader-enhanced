@@ -103,9 +103,33 @@ private final class MaoFanPrompts: NSObject, UIAdaptivePresentationControllerDel
   private var active: UIViewController?
   #if targetEnvironment(simulator)
   private var visibleKind: String?
+  private var lastBounds: CGRect?
+  // Only the smoke entry requests milestones. Never write user field data.
+  var tracing = false
+  func milestone(_ name: String) {
+    guard tracing, let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+    try? name.write(to: root.appendingPathComponent("native-stage"), atomically: true, encoding: .utf8)
+  }
+
   var visiblePrompt: String? {
-    guard !closing, active?.viewIfLoaded?.window != nil else { return nil }
-    return visibleKind
+    guard !closing, let kind = visibleKind, let controller = active,
+          !controller.isBeingPresented, !controller.isBeingDismissed,
+          controller.transitionCoordinator == nil, let view = controller.viewIfLoaded,
+          let window = view.window, !window.isHidden, !view.isHidden, view.alpha > 0.99 else {
+      lastBounds = nil
+      return nil
+    }
+    let bounds = view.convert(view.bounds, to: window)
+    guard bounds.width > 0, bounds.height > 0,
+          bounds.intersection(window.bounds).height >= bounds.height * 0.95 else {
+      lastBounds = nil
+      return nil
+    }
+    // Wait through a layout change, then let simctl prove a pixel change.
+    defer { lastBounds = bounds }
+    guard bounds == lastBounds else { return nil }
+    milestone("stable")
+    return kind
   }
   #endif
   private var closing = false
@@ -123,6 +147,9 @@ private final class MaoFanPrompts: NSObject, UIAdaptivePresentationControllerDel
     }
     // Present both kinds through the same native sheet lifecycle. Only
     // the explicit action can return []; swiping down always cancels.
+    #if targetEnvironment(simulator)
+    milestone("constructing")
+    #endif
     let form = MaoFanEditor(title: title, message: message, confirm: confirm,
       destructive: args["destructive"] as? Bool == true,
       fields: fields.map(BookField.init), total: args["rangeTotal"] as? Int,
@@ -130,6 +157,9 @@ private final class MaoFanPrompts: NSObject, UIAdaptivePresentationControllerDel
         self?.dismiss(values)
       }
     let controller = UIHostingController(rootView: form)
+    #if targetEnvironment(simulator)
+    milestone("hosting")
+    #endif
     controller.modalPresentationStyle = .formSheet
     if fields.isEmpty, let sheet = controller.sheetPresentationController {
       sheet.detents = [.medium(), .large()]
@@ -144,9 +174,13 @@ private final class MaoFanPrompts: NSObject, UIAdaptivePresentationControllerDel
     pending = reply
     active = controller
     controller.presentationController?.delegate = self
+    #if targetEnvironment(simulator)
+    milestone("presenting")
+    #endif
     presenter.present(controller, animated: true) { [weak self, weak controller] in
       #if targetEnvironment(simulator)
       if let controller, self?.active === controller {
+        self?.milestone("presented")
         self?.visibleKind = fields.isEmpty ? "confirmation" : "editor"
       }
       #endif
@@ -171,6 +205,8 @@ private final class MaoFanPrompts: NSObject, UIAdaptivePresentationControllerDel
     active = nil
     #if targetEnvironment(simulator)
     visibleKind = nil
+    lastBounds = nil
+    milestone("closed")
     #endif
     pending = nil
     closing = false
@@ -283,6 +319,12 @@ private final class MaoFanBookExport: NSObject, UIDocumentPickerDelegate, UIAdap
         channel.setMethodCallHandler { [weak self, weak controller] call, reply in
           guard let self, let controller else { reply(nil); return }
           #if targetEnvironment(simulator)
+          if call.method == "traceNativePrompts" {
+            self.prompts.tracing = true
+            self.prompts.milestone("enabled")
+            reply(true)
+            return
+          }
           if call.method == "visibleNativePrompt" {
             reply(self.prompts.visiblePrompt)
             return

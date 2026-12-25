@@ -105,6 +105,9 @@ Future<void> drive(File Function(String) signal) async {
   stage('first frame');
   await WidgetsBinding.instance.endOfFrame;
   const prompts = MethodChannel('maofan/prompts');
+  if (await prompts.invokeMethod<bool>('traceNativePrompts') != true) {
+    throw StateError('Missing native presentation observer');
+  }
   Future<void> capture(String name, {String? nativeKind}) async {
     stage('render $name');
     await Future<void>.delayed(const Duration(milliseconds: 1250));
@@ -117,10 +120,11 @@ Future<void> drive(File Function(String) signal) async {
       // UIKit's own presentation completion and a window-attached view.
       stage('native presentation $name');
       var visible = false;
-      for (var attempt = 0; attempt < 40; attempt++) {
+      final wait = Stopwatch()..start();
+      while (wait.elapsed < const Duration(seconds: 40)) {
         final kind = await prompts
             .invokeMethod<String>('visibleNativePrompt')
-            .timeout(const Duration(seconds: 5));
+            .timeout(const Duration(seconds: 30));
         if (kind == nativeKind) {
           visible = true;
           break;
@@ -128,6 +132,7 @@ Future<void> drive(File Function(String) signal) async {
         await Future<void>.delayed(const Duration(milliseconds: 250));
       }
       if (!visible) throw StateError('Native prompt not visible');
+      stage('stable native sheet $name');
     }
     signal('next').writeAsStringSync(name);
     signal('next').renameSync(signal('ready').path);

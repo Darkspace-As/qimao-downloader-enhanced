@@ -44,5 +44,41 @@ class Screenshots(unittest.TestCase):
         self.assertEqual(sim.call_count, 3)
 
 
+    @patch.object(driver.time, "sleep")
+    @patch.object(driver.subprocess, "check_output")
+    @patch.object(driver, "sim")
+    def test_unpresented_sheet_cannot_publish_or_overwrite(self, sim, check, sleep):
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "sheet.png"
+            parent = path.with_name("parent.png")
+            parent.write_bytes(b"parent")
+            pending = path.with_suffix(".pending.png")
+            sim.side_effect = lambda *args, **kwargs: pending.write_bytes(b"same")
+            check.side_effect = subprocess.CalledProcessError(2, "parent still visible")
+            seen = {"parent"}
+            with self.assertRaises(RuntimeError):
+                driver.capture_frame("device", path, seen, parent=parent)
+            self.assertFalse(path.exists())
+            self.assertFalse(pending.exists())
+            self.assertEqual(seen, {"parent"})
+            self.assertEqual(check.call_args.args[0][-1], str(parent))
+
+    @patch.object(driver.time, "sleep")
+    @patch.object(driver.subprocess, "check_output")
+    @patch.object(driver, "sim")
+    def test_late_sheet_is_checked_before_atomic_publish(self, sim, check, sleep):
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "sheet.png"
+            parent = path.with_name("parent.png")
+            pending = path.with_suffix(".pending.png")
+            sim.side_effect = lambda *args, **kwargs: pending.write_bytes(str(sim.call_count).encode())
+            check.side_effect = ["parent"] * 3 + ["sheet"]
+            seen = {"parent"}
+            driver.capture_frame("device", path, seen, parent=parent)
+            self.assertEqual(path.read_bytes(), b"4")
+            self.assertEqual(seen, {"parent", "sheet"})
+            self.assertFalse(pending.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

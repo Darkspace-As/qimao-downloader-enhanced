@@ -11,24 +11,43 @@ def sim(*args, timeout=90):
     return subprocess.check_output(["xcrun", "simctl", *args], text=True, timeout=timeout).strip()
 
 
-def capture_frame(uid, path, frames, *, check=None):
-    # A Dart page waits 120s for acknowledgement. Bound each command and
-    # all retries together so the host never advances after the guest gave up.
-    def pixel_key():
-        return subprocess.check_output(
-            ["build/check-frame", str(path)], timeout=6, text=True).strip()
+SHEETS = {"metadata-form": "book-settings", "cleanup-confirm": "settings"}
 
-    for attempt in range(3):
-        try:
-            sim("io", uid, "screenshot", str(path), timeout=24)
-            key = (check or pixel_key)()
-            if key and key not in frames:
-                frames.add(key)
-                return
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            pass
-        print("Retrying invalid frame", path.name, attempt + 1, flush=True)
-        time.sleep(1)
+
+def capture_frame(uid, path, frames, *, check=None, parent=None):
+    # Never publish a stale or partial screenshot, even on failure.
+    candidate = path.with_suffix(".pending.png")
+    deadline = time.monotonic() + 105
+
+    def pixel_key():
+        command = ["build/check-frame", str(candidate)]
+        if parent is not None:
+            command.append(str(parent))
+        return subprocess.check_output(command, timeout=10, text=True).strip()
+
+    try:
+        for attempt in range(8 if parent is not None else 3):
+            left = deadline - time.monotonic()
+            if left < 11:
+                break
+            try:
+                sim("io", uid, "screenshot", str(candidate), timeout=min(24, left - 10))
+                key = (check or pixel_key)()
+                if key and key not in frames:
+                    if check is None:
+                        candidate.replace(path)
+                    frames.add(key)
+                    return
+                reason = "duplicate"
+            except subprocess.TimeoutExpired:
+                reason = "timeout"
+            except subprocess.CalledProcessError as error:
+                reason = "unchanged sheet" if error.returncode == 2 else "unreadable"
+            print("Retrying invalid frame", path.name, attempt + 1, reason, flush=True)
+            time.sleep(min(1 + attempt, 4))
+    finally:
+        if check is None:
+            candidate.unlink(missing_ok=True)
     raise RuntimeError(f"Blank, missing or repeated screenshot for {path.name}")
 
 
@@ -57,6 +76,8 @@ def capture(kind, mode, warmup=False):
     if warmup:
         return
     try:
+        # A booted device can still be migrating data and launching services.
+        sim("bootstatus", uid, "-b", timeout=540)
         app = pathlib.Path("build/ios/iphonesimulator/Runner.app")
         verify_native_driver(app)
         bundle = plistlib.loads((app / "Info.plist").read_bytes())["CFBundleIdentifier"]
@@ -78,6 +99,9 @@ def capture(kind, mode, warmup=False):
         docs = pathlib.Path(sim("get_app_container", uid, bundle, "data")) / "Documents"
         ready = docs / "ready"
         stage_file = docs / "stage"
+        native_file = docs / "native-stage"
+        last_native = ""
+        stages = set()
         stage = "waiting for Dart entry"
         captured = set()
         frames = set()
@@ -88,6 +112,16 @@ def capture(kind, mode, warmup=False):
                 if current and stage != current:
                     stage = current
                     print("App stage", stage, flush=True)
+                    # Give each cold sheet one bounded presentation window.
+                    # Repeated polls do not extend it.
+                    if current.startswith("render ") and current[7:] in SHEETS and current not in stages:
+                        stages.add(current)
+                        deadline = time.monotonic() + 180
+            if native_file.is_file():
+                milestone = native_file.read_text().strip()
+                if milestone and milestone != last_native:
+                    last_native = milestone
+                    print("UIKit stage", milestone, flush=True)
             if (docs / "failed").exists():
                 raise RuntimeError(f"{stage}: " + (docs / "failed").read_text()[:2000])
             if (docs / "done").exists():
@@ -101,7 +135,10 @@ def capture(kind, mode, warmup=False):
                     raise RuntimeError("Unexpected view")
                 print("Capturing", kind, page, flush=True)
                 path = out / f"{kind}-{page}.png"
-                capture_frame(uid, path, frames)
+                parent = SHEETS.get(page)
+                if parent is not None and parent not in captured:
+                    raise RuntimeError("No validated parent for " + page)
+                capture_frame(uid, path, frames, parent=out / f"{kind}-{parent}.png" if parent else None)
                 deadline = time.monotonic() + 75
                 captured.add(page)
                 ready.unlink()
