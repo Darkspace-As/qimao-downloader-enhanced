@@ -11,6 +11,10 @@ on:
       - 'lib/enhanced/epub3_exporter.dart'
       - 'lib/enhanced/epub_title_page.dart'
       - 'lib/ui/widgets/download_epub_dialog.dart'
+      - 'lib/ui/widgets/review_task_budget_dialog.dart'
+      - 'lib/ui/widgets/book_prompts.dart'
+      - 'lib/ui/widgets/appearance_controls.dart'
+      - 'lib/ui/screens/epub_configuration_editor.dart'
   workflow_dispatch:
 permissions:
   contents: read
