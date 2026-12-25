@@ -1,3 +1,4 @@
+import 'package:crypto/crypto.dart';
 import '../epub3_exporter.dart';
 import '../reviews/review.dart';
 
@@ -90,6 +91,21 @@ class BookReviewImages {
       if (matched != null) result[row] = matched;
     }
     return Map.unmodifiable(result);
+  }
+
+  /// Attachments are ordered. A replay may have different backing storage.
+  /// The writer revalidates every stored slice before committing the ZIP.
+  static bool samePhotos(List<EpubIllustration> a, List<EpubIllustration> b) {
+    if (identical(a,b)) return true;
+    if (a.length != b.length) return false;
+    String digest(EpubIllustration item) =>
+        item.storage?.digest ?? sha256.convert(item.bytes).toString();
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i], y = b[i];
+      if (identical(x,y)) continue;
+      if (x.byteLength != y.byteLength || digest(x) != digest(y)) return false;
+    }
+    return true;
   }
 
   static int count(Map<Review, List<EpubIllustration>> images) =>

@@ -1,14 +1,40 @@
 import 'dart:convert';
+import '../tool/export_download_sample.dart' show fixturePng;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:swiftcat_downloader/enhanced/download/fanqie_novel_bundle.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/enhanced/download/epub_review_recovery.dart';
-import 'package:swiftcat_downloader/enhanced/reviews/review_anchor.dart';
+import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
+import 'package:swiftcat_downloader/enhanced/epub3_exporter.dart' show EpubIllustration;
 
 void main() {
   final data = <String, dynamic>{'version': 1, 'source': 'fanqie', 'bookId': '123', 'title': '原创小说', 'author': '原创作者',
     'chapters': [{'id': '1', 'title': '第一章', 'content': '原创第一段'}, {'id': '2', 'title': '第二章', 'content': '原创第二段'}],
     'reviews': [{'type': 'book', 'source': 'fanqie', 'bookId': '123', 'id': 'r1', 'body': '原创书评'}]};
+  test('a retried paragraph keeps its first likes and ordered photos across export', () {
+    final base = FanqieNovelBundle.parse(jsonEncode(data));
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5XkAAAAASUVORK5CYII=';
+    DownloadReviewData batch(int likes, {String text = '新段评', bool swap = false}) {
+      final row = Review(type: ReviewType.paragraph, source: 'fanqie', bookId: '123', id: 'p',
+        chapterId: '1', body: text, likes: likes, anchor: ReviewAnchor(index: 0, text: '原创第一段'));
+      final photos = [EpubIllustration.fromBase64(png), EpubIllustration(bytes: fixturePng(24, 24))];
+      return DownloadReviewData(reviews: [row], paragraphComplete: true,
+        images: {row: swap ? photos.reversed.toList() : photos});
+    }
+    final once = base.withSourceNotes(batch(1));
+    final twice = once.withSourceNotes(batch(9));
+    expect(twice.reviews, hasLength(2));
+    expect(twice.reviews.last.likes, 1);
+    expect(twice.reviewImages.values.single, hasLength(2));
+    expect(() => twice.withSourceNotes(batch(10, swap: true)), throwsFormatException);
+    expect(() => twice.withSourceNotes(batch(11, text: '其他正文')), throwsFormatException);
+    final output = twice.exportEpub(const DownloadEpubOptions(), 1, 2);
+    final verified = EpubReviewRecovery.read(output.bytes, twice.book);
+    expect(verified.audit.paragraphRows, 1);
+    expect(verified.audit.paragraphImageRows, 2);
+    expect(verified.rows.singleWhere((r) => r.id == 'p').likes, 1);
+  });
+
   test('history supplement reads original paragraphs only, keeps images and never mixes sources', () {
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5XkAAAAASUVORK5CYII=';
     final first = FanqieNovelBundle.parse(jsonEncode({...data, 'intro':'原书简介', 'reviewImages': [

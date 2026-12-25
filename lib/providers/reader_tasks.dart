@@ -139,6 +139,13 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
         final latest = await DownloadHistory.readRecord(id);
         if ([
               'bookId',
+              'title',
+              'author',
+              'source',
+              'taskKind',
+            ].any((key) => latest[key] != entry[key]) ||
+            [
+              'bookId',
               'author',
               'title',
               'source',
@@ -507,6 +514,9 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
               bundle.renderEpub(options, 1, book.catalog.length, cover: cover),
               onStatus: status,
             );
+            if (notes && result.paragraphReviewCount == 0) {
+              throw const _Unavailable('成品未写入可定位的段评，请检查来源后重试');
+            }
             size = result.length;
           }
         }

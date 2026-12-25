@@ -159,8 +159,15 @@ class FanqieNovelBundle {
       final key = (row.type, row.chapterId, rid);
       final previous = merged[key];
       if (previous != null) {
-        // A duplicate with differing content or anchor is not a new review.
-        if (jsonEncode(previous.toJson()) != jsonEncode(normalized.toJson())) {
+        // Popularity may have changed since the last checkpoint. Keep the
+        // original attribution and likes. Never move a note to another anchor.
+        if (previous.body != normalized.body || previous.rating != normalized.rating ||
+            previous.parentId != normalized.parentId || previous.nickname != normalized.nickname ||
+            previous.time?.microsecondsSinceEpoch != normalized.time?.microsecondsSinceEpoch ||
+            previous.anchor?.index != normalized.anchor?.index ||
+            previous.anchor?.text != normalized.anchor?.text ||
+            previous.anchor?.previousText != normalized.anchor?.previousText ||
+            previous.anchor?.nextText != normalized.anchor?.nextText) {
           throw const FormatException('同一评论身份内容冲突');
         }
       } else {
@@ -183,8 +190,15 @@ class FanqieNovelBundle {
     for(final entry in data.images.entries){
       final r=entry.key;
       final row=byId[(r.type,r.chapterId,r.id)];
-      if(!owners.contains(r)||row==null||images.containsKey(row)){
+      if (!owners.contains(r) || row == null) {
         throw const FormatException('段评图片归属冲突');
+      }
+      final previous = images[row];
+      if (previous != null) {
+        if (!BookReviewImages.samePhotos(previous, entry.value)) {
+          throw const FormatException('同一段评图片内容或顺序冲突');
+        }
+        continue;
       }
       images[row]=List.unmodifiable(entry.value);
     }
@@ -224,7 +238,7 @@ class FanqieNovelBundle {
       ...BookReviewImages.parse(root['reviewImages'], merged, source: 'fanqie', bookId: book.bookId),
     };
     if (images.length > 100 || images.values.expand((v) => v)
-        .fold<int>(0, (n, image) => n + image.bytes.length) > BookReviewImages.maxTotalBytes) {
+        .fold<int>(0, (n, image) => n + image.byteLength) > BookReviewImages.maxTotalBytes) {
       throw const FormatException('合并评论图片超限');
     }
     return FanqieNovelBundle._(book, chapters, merged,

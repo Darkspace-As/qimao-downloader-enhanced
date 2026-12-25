@@ -79,6 +79,19 @@ class FanqieChapterCache {
     await _check();
     final key = _key(c);
     final f = File(p.join(dir.path, key));
+    final saved = await _verified(f, key);
+    if (saved != null) return saved;
+    // A crash may land between flush and rename. Only a full, scoped and
+    // digest-checked chapter can finish that commit. Prefer a valid final.
+    final pending = File('${f.path}.tmp');
+    final recovered = await _verified(pending, key);
+    if (recovered == null) return null;
+    await _check();
+    await pending.rename(f.path);
+    return recovered;
+  }
+
+  Future<String?> _verified(File f, String key) async {
     final type = await FileSystemEntity.type(f.path, followLinks: false);
     if (type == FileSystemEntityType.notFound) return null;
     if (type != FileSystemEntityType.file || await f.length() > 8000032) {
@@ -91,7 +104,8 @@ class FanqieChapterCache {
     for (var i = 0; i < 32; i++) {
       if (raw[i] != expected[i]) return null;
     }
-    return utf8.decode(bytes);
+    final body = utf8.decode(bytes);
+    return body.trim().isEmpty ? null : body;
   }
 
   static Future<void> remove(Directory support, String task) async {
@@ -102,7 +116,9 @@ class FanqieChapterCache {
     }
     await for (final entry in folder.list(followLinks: false)) {
       if (entry is File &&
-          RegExp(r'^[a-f0-9]{64}(?:\.tmp)?$').hasMatch(p.basename(entry.path))) {
+          RegExp(
+            r'^[a-f0-9]{64}(?:\.tmp)?$',
+          ).hasMatch(p.basename(entry.path))) {
         await entry.delete();
       }
     }

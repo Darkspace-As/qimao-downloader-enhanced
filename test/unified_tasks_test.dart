@@ -113,6 +113,40 @@ void main() {
     await root.delete(recursive: true);
   });
   test(
+    'restart finishes only a verified, scoped chapter rename once',
+    () async {
+      final book = await client.detail('123');
+      final chapter = book.catalog.first;
+      final cache = await FanqieChapterCache.open(root, 'pending', book);
+      await cache.save(chapter, '已核验正文');
+      final finalFile = (await cache.dir.list().single) as File;
+      final pending = await finalFile.rename('${finalFile.path}.tmp');
+      final bytes = await pending.readAsBytes();
+      final reopened = await FanqieChapterCache.open(root, 'pending', book);
+      expect(await reopened.read(chapter), '已核验正文');
+      expect(await pending.exists(), isFalse);
+      expect(await reopened.read(chapter), '已核验正文');
+      await cache.save(chapter, '较新正文');
+      await pending.writeAsBytes(bytes);
+      expect(await reopened.read(chapter), '较新正文');
+      await finalFile.delete();
+      await pending.writeAsBytes(bytes.sublist(0, bytes.length - 1));
+      expect(await reopened.read(chapter), isNull);
+      expect(await finalFile.exists(), isFalse);
+      await pending.writeAsBytes(bytes);
+      await cache.save(book.catalog[1], '其他章节');
+      final other = await cache.dir
+          .list()
+          .where((e) => !e.path.endsWith('.tmp'))
+          .single;
+      await other.rename('${other.path}.tmp');
+      await File('${other.path}.tmp').writeAsBytes(bytes);
+      expect(await reopened.read(book.catalog[1]), isNull);
+      expect(await reopened.read(chapter), '已核验正文');
+    },
+  );
+
+  test(
     '121 chapters resume after 63, refetch only damaged cache, retain ratings and last footnote',
     () async {
       final book = await client.detail('123');

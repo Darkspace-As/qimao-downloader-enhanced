@@ -1,7 +1,7 @@
 // SSLA v1.0 or later; non-commercial.
 import 'dart:typed_data';
 import 'dart:convert';
-import 'package:crypto/crypto.dart';
+import 'book_review_images.dart';
 
 import '../../models/book.dart';
 import '../epub_zip.dart';
@@ -417,21 +417,7 @@ DownloadEpubResult buildDownloadEpub(Book book, Map<String, String> chapters, {
         continue;
       }
       final first = images.putIfAbsent(owner, () => entry.value);
-      if (identical(first, entry.value)) continue;
-      if (first.length != entry.value.length) {
-        photoConflict = true;
-        continue;
-      }
-      for (var i = 0; i < first.length; i++) {
-        final a = first[i], b = entry.value[i];
-        // Stored slices are revalidated by the writer before publication.
-        String digest(EpubIllustration image) =>
-            image.storage?.digest ?? sha256.convert(image.bytes).toString();
-        if (a.byteLength != b.byteLength || !identical(a, b) && digest(a) != digest(b)) {
-          photoConflict = true;
-          break;
-        }
-      }
+      if (!BookReviewImages.samePhotos(first, entry.value)) photoConflict = true;
     }
     if (photoConflict) warnings.add('同一评价配图冲突，保留原有图片和顺序');
   }
