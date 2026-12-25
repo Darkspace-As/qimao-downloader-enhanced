@@ -486,6 +486,29 @@ final reviewConsentProvider = FutureProvider<bool>((ref) => DownloadSettings.loa
 final reviewAccessRevisionProvider = StateProvider<int>((ref) => 0);
 final autoReviewStatusProvider = StateProvider<Map<String, String>>((ref) => const {});
 final verifiedPreviewProvider=StateProvider<Map<String,(DateTime,ReviewSort,QimaoBookReviews)>>((ref)=>const {});
+
+/// Only reuse a complete preview from the same book, order and access session.
+/// A smaller new quota always takes the provider prefix, never the display order.
+QimaoBookReviews? reusableBookPreview(
+  (DateTime, ReviewSort, QimaoBookReviews)? entry,
+  String bookId,
+  DownloadEpubOptions options,
+) {
+  if (entry == null || entry.$2 != options.sort || !options.bookReviews) return null;
+  final age = DateTime.now().difference(entry.$1);
+  final page = entry.$3;
+  final rows = page.inSourceOrder;
+  if (age.isNegative || age >= const Duration(minutes: 10) ||
+      page.warning != null || page.totalInvalid || page.cursorInvalid ||
+      page.skippedRows != 0 || page.pagesRead == null || page.received == null ||
+      page.received! < rows.length || rows.length != page.reviews.length ||
+      rows.any((row) => row.bookId != bookId || row.source != 'qimao-response' ||
+          row.type != ReviewType.book)) return null;
+  if (rows.length < options.bookReviewLimit && !page.sourceExhausted &&
+      (page.nextId != null || page.evaluation.commentCount != rows.length)) return null;
+  return page;
+}
+
 final Provider<Future<void> Function(Book)> autoBookReviewLoaderProvider = Provider<Future<void> Function(Book)>((ref) {
   final fetched = <String, DateTime>{};
   Future<void>? active;
@@ -645,11 +668,11 @@ final downloadProvider =
       }
       var bookDone=workspace.bookComplete;
       var evaluation=workspace.evaluation;
-      final preview=ref.read(verifiedPreviewProvider)[book.bookId];
-      if(authorized&&!bookDone && preview!=null && preview.$2==original.sort && DateTime.now().difference(preview.$1)<const Duration(minutes:10) &&
-          (preview.$3.reviews.length>=original.bookReviewLimit || preview.$3.sourceExhausted)) {
-        await workspace.persist(QimaoReviewImport.mergePages(preview.$3.inSourceOrder,limit:original.bookReviewLimit));
-        evaluation={...evaluation,...preview.$3.evaluation.fields};
+      final preview = reusableBookPreview(
+        ref.read(verifiedPreviewProvider)[book.bookId], book.bookId, original);
+      if (authorized && !bookDone && preview != null) {
+        await workspace.persist(QimaoReviewImport.mergePages(preview.inSourceOrder, limit: original.bookReviewLimit));
+        evaluation = {...evaluation, ...preview.evaluation.fields};
         bookDone=true;
       }
       if(ref.read(downloadReviewSourceProvider)!=null) throw const ContinuousReviewPending('自定义评论来源不支持此连续采集模式');

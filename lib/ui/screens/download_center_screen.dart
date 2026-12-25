@@ -752,7 +752,8 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
               if(record['reviewTaskBudget'] is int) Text('采集模式：${record['reviewTaskBudget']==0?'单轮（上限见实际请求统计）':'连续 ${record['reviewTaskBudget']} 次总额度'}'),
               if (record['metrics'] case final Map values) ...[
                 if (values['bookReceived'] is int && values['bookCollected'] is int && !pendingContinuous)
-                  Text('本轮响应 ${values['bookReceived']} 条 · 接受 ${values['bookCollected']} 条书评'),
+                  Text('${values['bookPreviewReused'] == true ? '复用预览' : '本轮响应'} ${values['bookReceived']} 条 · 接受 ${values['bookCollected']} 条书评'),
+                if (values['bookCompletion'] == 'reported_total') const Text('已收录来源报告的数量，未明确结束'),
                 if (values['bookReportedTotal'] is int) Text('来源报告 ${values['bookReportedTotal']} 条评价'),
                 if (values['bookCompletion'] == 'target') const Text('达到本次上限，未核实全量'),
                 if (values['bookCompletion'] == 'source_end') const Text('来源明确结束'),

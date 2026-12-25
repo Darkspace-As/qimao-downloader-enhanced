@@ -85,6 +85,7 @@ class ReaderJob {
   final ReaderAction action;
   final String id;
   bool pause = false;
+  int? verifiedChapters;
   String get label => '${site.label} · ${book.title} · ${action.label}';
   Map<String, dynamic> record(String status) => {
     'bookId': site == ReaderSite.fanqie ? 'fanqie:${book.bookId}' : book.bookId,
@@ -228,6 +229,8 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
                 job.id,
                 {
                   ...current,
+                  if (job.verifiedChapters != null)
+                    'completedChapters': job.verifiedChapters,
                   'status': e is FanqiePaused ? '已暂停' : '失败',
                   'message': text,
                 }..remove('recordId'),
@@ -323,25 +326,43 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
         if (isBook) {
           status('正在收录书评');
           final rows = <Review>[];
+          metrics['bookTarget'] = options.bookReviewLimit;
           if (q) {
-            final source = QimaoReviewClient();
-            final (data, warning) = await QimaoReviewImport.loadBookPreview(
+            final cached = reusableBookPreview(
+              ref.read(verifiedPreviewProvider)[id],
               id,
-              options.bookReviewLimit,
-              (cursor) async {
-                if (revoked()) {
-                  throw const _Unavailable('评论授权已关闭');
-                }
-                return source.fetchBook(
-                  id,
-                  nextId: cursor,
-                  sort: options.sort == ReviewSort.hot ? '0' : '1',
-                );
-              },
+              options,
             );
+            final source = QimaoReviewClient();
+            final (data, warning) = cached != null
+                ? (cached, null)
+                : await QimaoReviewImport.loadBookPreview(
+                    id,
+                    options.bookReviewLimit,
+                    (cursor) async {
+                      if (revoked()) {
+                        throw const _Unavailable('评论授权已关闭');
+                      }
+                      return source.fetchBook(
+                        id,
+                        nextId: cursor,
+                        sort: options.sort == ReviewSort.hot ? '0' : '1',
+                      );
+                    },
+                  );
             if (warning != null) warnings.add(warning);
-            rows.addAll(data.inSourceOrder);
+            rows.addAll(data.inSourceOrder.take(options.bookReviewLimit));
             metrics.addAll({
+              'bookPreviewReused': cached != null,
+              'bookPages': data.pagesRead,
+              'bookCompletion': warning != null
+                  ? 'partial'
+                  : rows.length == options.bookReviewLimit
+                  ? 'target'
+                  : data.sourceExhausted
+                  ? 'source_end'
+                  : 'reported_total',
+              if (warning != null) 'bookStopReason': warning,
               'bookReceived': data.received,
               'bookCollected': rows.length,
               'bookReportedTotal': data.evaluation.commentCount,
@@ -357,6 +378,9 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
               report.rows.map((row) => Review.fromJson({...row, 'bookId': id})),
             );
             metrics.addAll({
+              'bookPages': report.pages,
+              'bookCompletion': report.stopReason,
+              if (!report.complete) 'bookStopReason': report.statusLabel,
               'bookReceived': report.received,
               'bookCollected': rows.length,
               'bookReportedTotal': report.reportedTotal,
@@ -399,7 +423,7 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
           size = result.length;
         } else {
           final cache = await FanqieChapterCache.open(support, job.id, book);
-          var written = 0;
+          job.verifiedChapters = 0;
           final bundle = await client!.download(
             book,
             1,
@@ -409,12 +433,13 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
                 : 0,
             includeParagraphs: consent && options.paragraphReviews,
             restore: cache.read,
-            checkpoint: (chapter, body) async {
-              await cache.save(chapter, body);
-              if (++written % 20 == 0) {
+            checkpoint: cache.save,
+            onVerified: (count) async {
+              job.verifiedChapters = count;
+              if (count % 20 == 0 || count == book.catalog.length) {
                 await DownloadHistory.update(job.id, {
                   ...record,
-                  'completedChapters': chapter.sort,
+                  'completedChapters': count,
                 });
               }
             },

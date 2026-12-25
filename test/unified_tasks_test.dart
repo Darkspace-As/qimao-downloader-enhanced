@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:swiftcat_downloader/enhanced/download/qimao_review_data.dart';
 import 'package:swiftcat_downloader/providers/book_provider.dart';
 import 'dart:io';
+import 'package:swiftcat_downloader/models/book.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -241,6 +242,91 @@ void main() {
   );
 
   test(
+    'Qimao one tap reuses only verified source order, even with a lower quota',
+    () async {
+      await DownloadSettings.saveReviewConsent(true);
+      const options = DownloadEpubOptions(
+        bookReviews: true,
+        bookReviewLimit: 1,
+      );
+      await DownloadSettings.save(options);
+      final book = await client.detail('123');
+      final (page, warning) = await QimaoReviewImport.loadBookPreview(
+        '123',
+        2,
+        (_) async => {
+          'data': {
+            'evaluates_info': {'eval_comment_count': 3},
+            'list': [
+              {'comment_id': 'first', 'content': '', 'eval_rating': 2},
+              {'comment_id': 'next', 'content': '推荐'},
+              {'comment_id': 'extra', 'content': '超额'},
+            ],
+          },
+        },
+      );
+      expect(warning, isNull);
+      expect(page.reviews.first.id, 'next');
+      expect(page.inSourceOrder.first.id, 'first');
+      final now = DateTime.now();
+      final entry = (now, ReviewSort.hot, page);
+      expect(reusableBookPreview(entry, 'other', options), isNull);
+      expect(
+        reusableBookPreview((now, ReviewSort.newest, page), '123', options),
+        isNull,
+      );
+      expect(
+        reusableBookPreview(
+          (now.subtract(const Duration(minutes: 10)), ReviewSort.hot, page),
+          '123',
+          options,
+        ),
+        isNull,
+      );
+      expect(
+        reusableBookPreview(
+          entry,
+          '123',
+          const DownloadEpubOptions(bookReviews: true, bookReviewLimit: 3),
+        ),
+        isNull,
+      );
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      c.read(verifiedPreviewProvider.notifier).state = {'123': entry};
+      await c
+          .read(readerTasksProvider.notifier)
+          .enqueue(ReaderSite.qimao, book, ReaderAction.bookReviews);
+      for (var n = 0; n < 500 && c.read(readerTasksProvider).isNotEmpty; n++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(c.read(readerTasksProvider), isEmpty);
+      final record = (await DownloadHistory.list()).single;
+      expect(record['status'], '完成', reason: record.toString());
+      final m = record['metrics'];
+      expect(m['bookPreviewReused'], true);
+      expect(m['bookReceived'], 3);
+      expect(m['bookTarget'], 1);
+      expect(m['bookCollected'], 1);
+      expect(m['bookReportedTotal'], 3);
+      expect(m['bookCompletion'], 'target');
+      expect(m['writtenBookRatings'], 1);
+      expect(m['writtenBookText'], 0);
+      expect(m['bodyChapters'], 0);
+      final path = await DownloadHistory.verifiedPath(record['recordId']);
+      final result = EpubReviewRecovery.read(
+        await File(path!).readAsBytes(),
+        book.copyWith(
+          catalog: [BookChapter(id: 'summary', title: '作品资料', sort: 1)],
+        ),
+      );
+      expect(result.rows.single.id, 'first');
+      expect(result.rows.single.isRatingOnly, true);
+      expect(seen, isEmpty);
+    },
+  );
+
+  test(
     'one tap, persistent retry and separate reviews use real history receipts',
     () async {
       await DownloadSettings.saveReviewConsent(true);
@@ -269,11 +355,22 @@ void main() {
       final record = (await DownloadHistory.list()).single;
       expect(record['status'], '失败');
       expect(seen.length, 63);
+      expect(record['completedChapters'], 63);
+      final second = create();
+      stopAt = 67;
+      await second.read(readerTasksProvider.notifier).retry(record);
+      await done(second);
+      second.dispose();
+      final again = (await DownloadHistory.list()).single;
+      expect(again['recordId'], record['recordId']);
+      expect(again['status'], '失败');
+      expect(again['completedChapters'], 67);
+      expect(seen, [for (var i = 1; i <= 67; i++) '$i']);
       stopAt = -1;
       final c = create();
       addTearDown(c.dispose);
       final queue = c.read(readerTasksProvider.notifier);
-      await queue.retry(record);
+      await queue.retry(again);
       await queue.enqueue(ReaderSite.fanqie, book, ReaderAction.bookReviews);
       await done(c);
       expect(seen.length, 121);
@@ -285,6 +382,10 @@ void main() {
         expect(await DownloadHistory.verifiedPath(row['recordId']), isNotNull);
         if (row['taskKind'] == 'bookReviews') {
           expect(row['metrics']['writtenBook'], 2);
+          expect(row['metrics']['writtenBookRatings'], 1);
+          expect(row['metrics']['writtenBookText'], 1);
+          expect(row['metrics']['bookPages'], 1);
+          expect(row['metrics']['bookCompletion'], 'source_end');
           expect(row['completedChapters'], 0);
         } else {
           expect(row['completedChapters'], 121);

@@ -436,6 +436,7 @@ class FanqieServiceClient {
     required int reviewLimit,void Function(String)? onStatus,
     Future<String?> Function(BookChapter)? restore,
     Future<void> Function(BookChapter,String)? checkpoint,
+    Future<void> Function(int count)? onVerified,
     bool Function()? cancelled, bool includeParagraphs=false,
   }) async {
     _id(book.bookId);
@@ -474,6 +475,7 @@ class FanqieServiceClient {
       }
       if(!cached)await checkpoint?.call(chapter,text);
       chapters[id]=text;
+      if (onVerified != null) await onVerified(chapters.length);
       onStatus?.call('已核对正文 ${chapters.length}/${selected.length} 章');
     }
     check();
