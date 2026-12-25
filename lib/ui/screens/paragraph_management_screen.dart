@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/book_page_bar.dart';
 import '../../enhanced/download/paragraph_collection_plan.dart';
 import '../../enhanced/download/paragraph_coverage.dart';
 import '../widgets/paragraph_coverage_chart.dart';
@@ -30,7 +31,7 @@ class _ParagraphManagementScreenState extends State<ParagraphManagementScreen> {
     final scanned=scan is Map ? ParagraphCoverage.parse(scan['states'],expectedChapters:total is int ? total : null) : null;
     final unknown=scanned?.count('U');
     final reasons=scan is Map && scan['unmatched'] is List ? scan['unmatched'] : metrics['rc16Unmatched'];
-    return Scaffold(appBar:AppBar(title:const Text('段评管理中心')),
+    return Scaffold(appBar: const BookPageBar('段评管理中心'),
       body:ListView(padding:const EdgeInsets.all(16),children:[
         Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(record['title']?.toString() ?? '未命名',style:Theme.of(context).textTheme.titleLarge),

@@ -1,6 +1,7 @@
 // SSLA v1.0 or later; non-commercial. Updated 2026-12-01.
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
+import '../widgets/book_page_bar.dart';
 import '../widgets/appearance_controls.dart';
 import '../widgets/native_glass_navigation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -242,7 +243,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
     var date = saved['publishedDate'] ?? '';
     var status = saved['publicationStatus'] ?? '';
     final result = await Navigator.of(context).push<Map<String, String>>(MaterialPageRoute(builder: (context) {
-      return Scaffold(appBar: AppBar(title: const Text('本书默认资料')),
+      return Scaffold(appBar: const BookPageBar('本书默认资料'),
         body: ListView(padding: const EdgeInsets.all(20), children: [
           Text(book.title, style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 12),
@@ -334,7 +335,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
   ));
 
   void _openGuide() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(
-    appBar: AppBar(title: const Text('使用指南')),
+    appBar: const BookPageBar('使用指南'),
     body: ListView(padding: const EdgeInsets.all(20), children: [
       Card(child: Column(children:[
         ListTile(leading:const Icon(Icons.build_outlined),title:const Text('工具与诊断'),subtitle:const Text('诊断日志与缓存维护'),trailing:const Icon(Icons.chevron_right),
@@ -358,7 +359,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
   )));
 
   void _openAbout() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Scaffold(
-    appBar: AppBar(title: const Text('关于猫番')),
+    appBar: const BookPageBar('关于猫番'),
     body: ListView(padding: const EdgeInsets.all(20), children: [
       const Center(child:AppBrandIcon(size:72)),
       const SizedBox(height: 12),
@@ -392,8 +393,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with SingleTickerProvid
       _discover(), const FanqieNovelScreen(), _bookSettings(), _settings(),
     ]);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('猫番'),
+      appBar: BookPageBar('猫番',
         actions:[IconButton(tooltip:'查看任务',icon:const Icon(Icons.downloading_rounded),
             onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const DownloadCenterScreen())))],
         flexibleSpace:ClipRect(child:BackdropFilter(filter:ImageFilter.blur(sigmaX:18,sigmaY:18),child:const SizedBox.expand())),
@@ -458,7 +458,7 @@ class AppearanceSettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(themeProvider);
     final palette = ref.watch(paletteProvider);
-    return Scaffold(appBar: AppBar(title: const Text('主题显示')),
+    return Scaffold(appBar: const BookPageBar('主题显示'),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         Card(child: Padding(
           padding: const EdgeInsets.all(20),
@@ -506,7 +506,7 @@ class _MaintenanceSettingsScreen extends ConsumerStatefulWidget {
 class _MaintenanceSettingsScreenState extends ConsumerState<_MaintenanceSettingsScreen> {
   @override
   Widget build(BuildContext context) {
-    return Scaffold(appBar: AppBar(title: const Text('工具与诊断')),
+    return Scaffold(appBar: const BookPageBar('工具与诊断'),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         Card(child: Column(children: [
           ListTile(leading: const Icon(Icons.bug_report_outlined), title: const Text('诊断日志'),

@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import '../widgets/book_page_bar.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -410,7 +411,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           (query.isEmpty || fields.any((value) => value.toLowerCase().contains(query)));
     }).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('我的书库'), actions: [
+      appBar: BookPageBar('我的书库', actions: [
         IconButton(tooltip: '刷新书库', icon: const Icon(Icons.refresh), onPressed: _busy ? null : () => _run(_load)),
         IconButton(tooltip: '书库文件管理', icon: const Icon(Icons.folder_open), onPressed: _busy || _store == null ? null : () => _run(_files)),
       ]),

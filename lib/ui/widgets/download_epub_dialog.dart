@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'book_page_bar.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:file_picker/file_picker.dart';
 import '../../enhanced/download/download_epub.dart';
@@ -87,10 +88,10 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     bool picking = false;
     return Navigator.of(context).push<DownloadEpubOptions>(MaterialPageRoute(
       builder: (context) => StatefulBuilder(builder: (context, update) => Scaffold(
-        appBar: AppBar(title: Text(switch (section) {
+        appBar: BookPageBar(switch (section) {
           'layout' => '正文排版', 'title' => '扉页与书籍资料',
           'content' => '内容收录', 'marker' => '段评气泡', _ => '本次下载设置',
-        })),
+        }),
         body: SafeArea(child: ListView(padding: const EdgeInsets.all(20), children: [
           if (section == 'layout' || section == 'all') ...[
           const Text('排版'),
@@ -129,7 +130,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
             const SizedBox(height: 12),
             _TitlePreview(options: titleOptions(), book: book),
             TextButton.icon(onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => Scaffold(
-              backgroundColor: Colors.white, appBar: AppBar(title: const Text('全屏扉页预览'), backgroundColor: Colors.white),
+              backgroundColor: Colors.white, appBar: BookPageBar('全屏扉页预览', backgroundColor: Colors.white),
               body: SafeArea(child: Center(child: _TitlePreview(options: titleOptions(), book: book, fullScreen: true))),
             ))), icon: const Icon(Icons.fullscreen), label: const Text('全屏预览')),
             const SizedBox(height: 12),
@@ -444,7 +445,7 @@ class _TitleLayoutScreenState extends State<_TitleLayoutScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('扉页文字与布局')),
+      appBar: const BookPageBar('扉页文字与布局'),
       body: SafeArea(child: Column(children: [
         Flexible(flex: 5, child: Container(color: Colors.white, width: double.infinity,
           child: _TitlePreview(options: options, book: widget.book, fullScreen: true))),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/book_page_bar.dart';
 import 'package:flutter/services.dart';
 import '../../enhanced/download/review_diagnostics.dart';
 import 'diagnostic_export_button.dart';
@@ -13,7 +14,7 @@ class _ReviewDiagnosticsScreenState extends State<ReviewDiagnosticsScreen> {
   void _refresh() => setState(() => _log = ReviewDiagnostics.read());
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('诊断日志'), actions: [
+    appBar: BookPageBar('诊断日志', actions: [
       IconButton(tooltip: '刷新', icon: const Icon(Icons.refresh), onPressed: _refresh),
       IconButton(tooltip: '清空日志', icon: const Icon(Icons.delete_outline), onPressed: () async {
         final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(

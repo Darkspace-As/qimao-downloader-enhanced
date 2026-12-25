@@ -6,6 +6,7 @@ on:
       - '.github/workflows/ios-development.yml'
       - 'ios/**'
       - 'lib/ui/widgets/native_glass_navigation.dart'
+      - 'lib/ui/widgets/book_page_bar.dart'
       - 'lib/ui/widgets/reader_book_detail.dart'
       - 'lib/enhanced/epub3_exporter.dart'
       - 'lib/enhanced/epub_title_page.dart'

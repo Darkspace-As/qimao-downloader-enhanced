@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../widgets/book_page_bar.dart';
 import '../../enhanced/library/reading_state.dart';
 
 import '../../enhanced/reviews/reader_review_index.dart';
@@ -196,8 +197,8 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
       onPopInvokedWithResult: (didPop, result) { if (didPop) unawaited(_saveNow()); },
       child: Scaffold(
       backgroundColor: background,
-      appBar: _immersive ? null : AppBar(title: Text(body.title?.trim().isNotEmpty == true
-          ? body.title! : '段评阅读'), actions: [
+      appBar: _immersive ? null : BookPageBar(body.title?.trim().isNotEmpty == true
+          ? body.title! : '段评阅读', actions: [
         IconButton(tooltip: '字号与行高', constraints: const BoxConstraints(
           minWidth: 48, minHeight: 48),
           onPressed: () => setState(() => _settings = !_settings),

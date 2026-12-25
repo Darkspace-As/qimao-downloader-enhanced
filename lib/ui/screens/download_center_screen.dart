@@ -6,6 +6,7 @@ import '../../enhanced/download/fanqie_novel_bundle.dart';
 import 'dart:io' show File, Platform, FileSystemEntity, FileSystemEntityType;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../widgets/book_page_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:open_file/open_file.dart';
@@ -808,7 +809,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       _selecting = !_selecting;
       _selected.clear();
     });
-    return Scaffold(appBar: AppBar(title: const Text('任务管理', maxLines: 1, overflow: TextOverflow.ellipsis), actions: [
+    return Scaffold(appBar: BookPageBar('任务管理', actions: [
       if (!kIsWeb) IconButton(tooltip: '正文快照管理', onPressed: _busy || state.isDownloading ? null : _manageSnapshots, icon: const Icon(Icons.storage)),
       if (!kIsWeb) IconButton(tooltip: '刷新历史与文件状态', onPressed: _busy ? null : _refresh, icon: const Icon(Icons.refresh)),
       if (!kIsWeb && compact)

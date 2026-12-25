@@ -11,16 +11,10 @@ concurrency:
 jobs:
   reader:
     if: github.ref == 'refs/heads/dev/maofan-v3-codex-unified' || github.ref == 'refs/heads/dev/maofan-v3'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - device: iPhone
-            host: macos-26
-          - device: iPad
-            host: macos-15-intel
-    runs-on: ${{ matrix.host }}
-    timeout-minutes: 65
+    # Build once, then run one device at a time on a host with the tested
+    # iOS 26 runtime. Keep both sets of evidence even if one device fails.
+    runs-on: macos-15-intel
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 26
@@ -56,19 +50,28 @@ jobs:
         run: |
           python3 tool/test_simulator_smoke.py
           dart compile exe tool/check_simulator_frame.dart -o build/check-frame
-      - name: Warm up one device while building
-        run: python3 tool/run_simulator_smoke.py --boot ${{ matrix.device }}
       - name: Build simulator entry point
-        if: always() && !cancelled()
+        id: simulator
         run: flutter build ios --simulator --debug -t tool/simulator_smoke.dart
-      - name: Capture native navigation and settings
+      - name: Capture iPhone native navigation and settings
         timeout-minutes: 20
-        if: always() && !cancelled()
-        run: python3 tool/run_simulator_smoke.py ${{ matrix.device }}
+        if: always() && !cancelled() && steps.simulator.outcome == 'success'
+        run: python3 tool/run_simulator_smoke.py iPhone
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
         with:
-          name: maofan-simulator-${{ matrix.device }}-${{ github.run_id }}
-          path: build/simulator-evidence/
+          name: maofan-simulator-iPhone-${{ github.run_id }}
+          path: build/simulator-evidence/iPhone-*.png
+          if-no-files-found: error
+          retention-days: 14
+      - name: Capture iPad native navigation and settings
+        timeout-minutes: 20
+        if: always() && !cancelled() && steps.simulator.outcome == 'success'
+        run: python3 tool/run_simulator_smoke.py iPad
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: maofan-simulator-iPad-${{ github.run_id }}
+          path: build/simulator-evidence/iPad-*.png
           if-no-files-found: error
           retention-days: 14

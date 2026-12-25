@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/book_page_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../enhanced/reviews/review.dart';
 import '../../enhanced/reviews/review_exporter.dart';
@@ -61,7 +62,7 @@ class _QimaoEvaluationScreenState extends ConsumerState<QimaoEvaluationScreen> {
     for (final row in autoParagraphs) {
       if (row.chapterId != null) byChapter.update(row.chapterId!, (n) => n + 1, ifAbsent: () => 1);
     }
-    return Scaffold(appBar: AppBar(title: const Text('书评与段评资料')),
+    return Scaffold(appBar: const BookPageBar('书评与段评资料'),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         Text(widget.book.title, style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 12),

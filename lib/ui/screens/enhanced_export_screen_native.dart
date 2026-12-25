@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../widgets/book_page_bar.dart';
 import 'package:open_file/open_file.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -255,7 +256,7 @@ class _EnhancedExportScreenState extends State<EnhancedExportScreen> {
   Widget build(BuildContext context) {
     final book = _book;
     return Scaffold(
-      appBar: AppBar(title: const Text('高级离线导出')),
+      appBar: const BookPageBar('高级离线导出'),
       body: SafeArea(child: Column(children: [
         if (_busy) const LinearProgressIndicator(),
         Expanded(child: SingleChildScrollView(padding: const EdgeInsets.all(16),

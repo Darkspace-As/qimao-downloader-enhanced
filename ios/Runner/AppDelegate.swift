@@ -443,17 +443,38 @@ private final class MaoFanBookBar: NSObject, FlutterPlatformView {
     if params["top"] as? Bool == true {
       let nav = UINavigationBar(frame: frame)
       let item = UINavigationItem(title: params["title"] as? String ?? "书籍详情")
-      let back = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), primaryAction: action("back",""))
-      back.accessibilityLabel = "返回"
-      item.leftBarButtonItem = back
-      let menu = UIMenu(children: [
-        action("catalog","完整目录","list.bullet"),
-        action("reviews","浏览书评","text.bubble"),
-        action("txt","下载 TXT","doc.text"),
-        action("tasks","任务管理","tray.full")
-      ])
-      item.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: menu)
-      item.rightBarButtonItem?.accessibilityLabel = "更多"
+      let page = params["page"] as? [String: Any]
+      if page?["back"] as? Bool ?? true {
+        let back = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), primaryAction: action("back",""))
+        back.accessibilityLabel = "返回"
+        item.leftBarButtonItem = back
+      }
+      if let page {
+        let commands = page["commands"] as? [[String: Any]] ?? []
+        let items = commands.enumerated().map { index, spec -> UIAction in
+          let command = action(String(index), spec["title"] as? String ?? "")
+          if spec["enabled"] as? Bool != true { command.attributes = .disabled }
+          return command
+        }
+        if items.count == 1, let first = items.first {
+          let button = UIBarButtonItem(image: UIImage(systemName: "tray.and.arrow.down"), primaryAction: first)
+          button.accessibilityLabel = first.title
+          item.rightBarButtonItem = button
+        } else if !items.isEmpty {
+          let menu = UIMenu(children: items)
+          item.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: menu)
+          item.rightBarButtonItem?.accessibilityLabel = "更多"
+        }
+      } else {
+        let menu = UIMenu(children: [
+          action("catalog","完整目录","list.bullet"),
+          action("reviews","浏览书评","text.bubble"),
+          action("txt","下载 TXT","doc.text"),
+          action("tasks","任务管理","tray.full")
+        ])
+        item.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: menu)
+        item.rightBarButtonItem?.accessibilityLabel = "更多"
+      }
       nav.items = [item]
       bar = nav
     } else {

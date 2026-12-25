@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'book_page_bar.dart';
+export 'book_page_bar.dart' show bookActionTint;
 import '../../models/book.dart';
 import '../../enhanced/download/download_settings.dart';
 import '../../providers/book_provider.dart';
@@ -363,7 +365,7 @@ class _ReaderBookDetailState extends ConsumerState<ReaderBookDetail> {
                     left: 0,
                     right: 0,
                     height: 56,
-                    child: _Bar(true, '${widget.site.label}小说', action),
+                    child: BookBarView(true, '${widget.site.label}小说', action),
                   ),
                   Positioned(
                     bottom: 0,
@@ -373,7 +375,7 @@ class _ReaderBookDetailState extends ConsumerState<ReaderBookDetail> {
                     child: Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 570),
-                        child: _Bar(false, '', action),
+                        child: BookBarView(false, '', action),
                       ),
                     ),
                   ),
@@ -564,67 +566,6 @@ class _ReaderBookDetailState extends ConsumerState<ReaderBookDetail> {
   }
 }
 
-// UIKit's prominent action uses a light label even in dark mode. The
-// platform composites a highlight on top, so reserve additional contrast.
-Color bookActionTint(Color primary) {
-  const black = Color(0xff000000);
-  for (var step = 0; step < 20; step++) {
-    final tint = Color.lerp(primary, black, step / 20)!;
-    if (tint.computeLuminance() <= .11) return tint;
-  }
-  return black;
-}
-
-class _Bar extends StatefulWidget {
-  const _Bar(this.top, this.title, this.action);
-  final bool top;
-  final String title;
-  final ValueChanged<String> action;
-  @override
-  State<_Bar> createState() => _BarState();
-}
-
-class _BarState extends State<_Bar> {
-  MethodChannel? channel;
-  @override
-  void dispose() {
-    channel?.setMethodCallHandler(null);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return UiKitView(
-      key: ValueKey((theme.brightness, theme.colorScheme.primary)),
-      viewType: 'maofan/book-bar',
-      creationParamsCodec: const StandardMessageCodec(),
-      creationParams: {
-        'top': widget.top,
-        'title': widget.title,
-        'dark': theme.brightness == Brightness.dark,
-        'accent':
-            (widget.top
-                    ? theme.colorScheme.primary
-                    : bookActionTint(theme.colorScheme.primary))
-                .toARGB32(),
-      },
-      onPlatformViewCreated: (id) {
-        if (!mounted) return;
-        channel?.setMethodCallHandler(null);
-        channel = MethodChannel('maofan/book-bar/$id')
-          ..setMethodCallHandler((call) async {
-            if (mounted &&
-                call.method == 'action' &&
-                call.arguments is String) {
-              widget.action(call.arguments);
-            }
-          });
-      },
-    );
-  }
-}
-
 class _Catalog extends StatefulWidget {
   const _Catalog(this.book);
   final Book book;
@@ -646,7 +587,7 @@ class _CatalogState extends State<_Catalog> {
         )
         .toList();
     return Scaffold(
-      appBar: AppBar(title: Text('完整目录 · ${widget.book.catalog.length} 章')),
+      appBar: BookPageBar('完整目录 · ${widget.book.catalog.length} 章'),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -741,7 +682,7 @@ class _Notes extends StatelessWidget {
   Widget build(BuildContext context) {
     final chapters = {for (final c in book.catalog) c.id: c.title};
     return Scaffold(
-      appBar: AppBar(title: Text(name)),
+      appBar: BookPageBar(name),
       body: SafeArea(
         child: ListView.builder(
           padding: const EdgeInsets.all(16),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'book_page_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:open_file/open_file.dart';
@@ -86,7 +87,7 @@ class _BookDetailViewState extends ConsumerState<BookDetailView> {
         Widget panel(String title, IconData icon, List<Widget> children) => Card(
           margin: const EdgeInsets.only(bottom: 12), clipBehavior: Clip.antiAlias,
           child: ExpansionTile(leading: Icon(icon), title: Text(title), childrenPadding: const EdgeInsets.fromLTRB(16, 8, 16, 8), children: children));
-        return Scaffold(appBar: AppBar(title: const Text('下载任务')),
+        return Scaffold(appBar: const BookPageBar('下载任务'),
           body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
             Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(book.title, style: Theme.of(context).textTheme.titleMedium, maxLines: 2, overflow: TextOverflow.ellipsis),

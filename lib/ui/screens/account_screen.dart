@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/book_page_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/book_provider.dart';
 import '../../providers/reader_tasks.dart';
@@ -15,7 +16,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   Widget build(BuildContext context) {
     final consent = ref.watch(reviewConsentProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('账号管理')),
+      appBar: const BookPageBar('账号管理'),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
