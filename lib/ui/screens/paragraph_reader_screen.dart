@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../widgets/book_actions.dart';
 import '../widgets/book_page_bar.dart';
 import '../../enhanced/library/reading_state.dart';
 
@@ -107,15 +108,10 @@ class _ParagraphReaderScreenState extends State<ParagraphReaderScreen> {
   }
 
   Future<void> _showBookmarks() async {
-    final selected = await showDialog<String>(context: context, builder: (context) => SimpleDialog(
-      title: const Text('章节书签'),
-      children: [
-        if (_bookmarks.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('暂无书签')),
-        for (final id in _bookmarks.keys.where(widget.body.chapters.containsKey))
-          SimpleDialogOption(onPressed: () => Navigator.pop(context, id),
-            child: Text(_chapterTitle(id))),
-      ],
-    ));
+    final selected = await chooseBookAction(context, '章节书签', [
+      for (final id in _bookmarks.keys.where(widget.body.chapters.containsKey))
+        BookAction(id, _chapterTitle(id), 'bookmark'),
+    ], empty:'暂无书签');
     if (!mounted || selected == null) return;
     _selectChapter(selected, offset: _bookmarks[selected]);
   }

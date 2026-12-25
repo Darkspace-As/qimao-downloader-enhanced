@@ -23,6 +23,7 @@ import 'package:swiftcat_downloader/ui/screens/enhanced_export_screen.dart';
 import 'package:swiftcat_downloader/ui/screens/download_center_screen.dart';
 import 'package:swiftcat_downloader/ui/screens/book_review_preview_screen.dart';
 import 'package:swiftcat_downloader/ui/widgets/book_prompts.dart';
+import 'package:swiftcat_downloader/ui/widgets/book_actions.dart';
 import 'package:swiftcat_downloader/ui/widgets/reader_book_detail.dart';
 import 'package:swiftcat_downloader/ui/widgets/download_epub_dialog.dart';
 import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
@@ -221,6 +222,7 @@ Future<void> drive(File Function(String) signal) async {
       'settings' => 'cleanup-confirm',
       'tasks' => 'budget-form',
       'theme' => 'color-form',
+      'library' => 'library-form',
       'export' => 'typography-form',
       _ => null,
     };
@@ -234,6 +236,7 @@ Future<void> drive(File Function(String) signal) async {
           initial: 100,
           title: '收录额度',
         ),
+        'library-form' => chooseLibraryFileAction(context),
         'color-form' => pickBookColor(context, const Color(0xff23817c)),
         'typography-form' => editBookTypography(
           context,
@@ -243,7 +246,14 @@ Future<void> drive(File Function(String) signal) async {
         _ => confirmClearReviewCache(context),
       };
       final edit = sheet != 'cleanup-confirm';
-      await capture(sheet, nativeKind: edit ? 'editor' : 'confirmation');
+      await capture(
+        sheet,
+        nativeKind: sheet == 'library-form'
+            ? 'actions'
+            : edit
+            ? 'editor'
+            : 'confirmation',
+      );
       stage('dismiss native prompt');
       if (await prompts.invokeMethod<bool>('dismissPrompt') != true ||
           await prompt.timeout(const Duration(seconds: 5)) !=

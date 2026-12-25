@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import '../widgets/book_actions.dart';
 import '../widgets/book_page_bar.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -167,20 +168,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final index = ReaderReviewIndex(bookId: book.id, chapters: body.chapters, reviews: reviews);
     final counts = {for (final type in ReviewType.values) type: reviews.where((r) => r.type == type).length};
     if (!mounted) return;
-    final action = await showDialog<String>(context: context, builder: (context) => SimpleDialog(
-      title: Text('《${book.title}》评论'),
-      children: [
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-          child: Text('共 ${reviews.length} 条本地评论\n'
-            '书评 ${counts[ReviewType.book]} · 章评 ${counts[ReviewType.chapter]} · 段评 ${counts[ReviewType.paragraph]}\n'
-            '未定位 ${index.unlocated.length} 条（保留记录，不猜测位置）')),
-        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'json'), child: const Text('导出评论 JSON')),
-        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'md'), child: const Text('导出评论 Markdown')),
-        if (reviews.isNotEmpty)
-          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'clear'), child: const Text('清空本书评论')),
-        SimpleDialogOption(onPressed: () => Navigator.pop(context), child: const Text('关闭')),
-      ],
-    ));
+    final action = await chooseBookAction(context,'《${book.title}》评论',[
+      const BookAction('json','导出评论 JSON','doc.text'),
+      const BookAction('md','导出评论 Markdown','text.alignleft'),
+      if(reviews.isNotEmpty)
+        const BookAction('clear','清空本书评论','trash',destructive:true),
+    ],message:'共 ${reviews.length} 条本地评论\n'
+        '书评 ${counts[ReviewType.book]} · 章评 ${counts[ReviewType.chapter]} · 段评 ${counts[ReviewType.paragraph]}\n'
+        '未定位 ${index.unlocated.length} 条（保留记录，不猜测位置）');
     if (!mounted || action == null) return;
     if (action == 'clear') {
       if (await _confirm('清空评论？', '仅删除本书已保存的评论，不删除正文。', '清空') && mounted) {
@@ -193,22 +188,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _export(LibraryBook book) async {
-    final selection = await showDialog<String>(context: context, builder: (context) => SimpleDialog(
-      title: const Text('导出电子书'),
-      children: [
-        const Padding(padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-          child: Text('沿用高级离线导出中已保存的排版及 CSS，EPUB 使用书库封面；TXT 仅导出正文。')),
-        for (final entry in const {
-          'txt': 'TXT 正文',
-          'disabled': 'EPUB3 · 仅正文',
-          'appendix': 'EPUB3 · 评论附录',
-          'linked': 'EPUB3 · 双向评论链接',
-          'groupedFootnotes': 'EPUB3 · 分组段评脚注',
-        }.entries)
-          SimpleDialogOption(onPressed: () => Navigator.pop(context, entry.key), child: Text(entry.value)),
-        SimpleDialogOption(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-      ],
-    ));
+    final selection = await chooseBookAction(context,'导出电子书',const [
+      BookAction('txt','TXT 正文','doc.plaintext'),
+      BookAction('disabled','EPUB3 · 仅正文','book.closed'),
+      BookAction('appendix','EPUB3 · 评论附录','text.append'),
+      BookAction('linked','EPUB3 · 双向评论链接','link'),
+      BookAction('groupedFootnotes','EPUB3 · 分组段评脚注','text.bubble'),
+    ],message:'EPUB 使用书库封面和已保存的排版与 CSS。TXT 仅导出正文。');
     if (selection == null || !mounted) return;
     final format = selection == 'txt' ? LibraryExportFormat.txt : LibraryExportFormat.epub;
     final mode = selection == 'txt' ? ReviewEpubMode.disabled : ReviewEpubMode.values.byName(selection);
@@ -281,16 +267,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _files() async {
-    final action = await showDialog<String>(context: context, builder: (context) => SimpleDialog(
-      title: const Text('书库文件管理'),
-      children: [
-        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'json'), child: const Text('导入正文 JSON')),
-        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'txt'), child: const Text('导入 UTF-8 TXT')),
-        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'backup'), child: const Text('备份整库 JSON')),
-        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'restore'), child: const Text('恢复书库备份')),
-        const Padding(padding: EdgeInsets.all(16), child: Text('备份仅包含书库及其关联数据，不包含任务队列或全局设置；文件未加密，请妥善保管。')),
-      ],
-    ));
+    final action = await chooseLibraryFileAction(context);
     if (!mounted) return;
     switch (action) {
       case 'json': await _import();

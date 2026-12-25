@@ -15,12 +15,22 @@ class BookField {
     this.style = 'text',
     this.help = '',
     this.choices = const {},
+    this.actions = const [],
     this.bounds,
   });
   final String label, value, hint, style, help;
   final Map<String, String> choices;
+  final List<Map<String, Object>> actions;
   final (double, double, double)? bounds;
   bool accepts(String input) {
+    if (style == 'actions') {
+      final index = int.tryParse(input, radix: 10);
+      return index != null &&
+          input == '$index' &&
+          index >= 0 &&
+          index < actions.length &&
+          actions[index]['enabled'] == true;
+    }
     if (choices.isNotEmpty && !choices.containsKey(input)) return false;
     if (style == 'color' && !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(input)) {
       return false;
@@ -40,6 +50,7 @@ class BookField {
   Map<String, Object?> get spec => {
     'label': label,
     'style': style,
+    if (style == 'actions') 'actions': actions,
     'help': help,
     'options': [
       for (final e in choices.entries) [e.key, e.value],

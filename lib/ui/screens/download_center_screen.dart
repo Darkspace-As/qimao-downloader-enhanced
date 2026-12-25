@@ -7,6 +7,7 @@ import '../../enhanced/download/fanqie_novel_bundle.dart';
 import 'dart:io' show File, Platform, FileSystemEntity, FileSystemEntityType;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../widgets/book_actions.dart';
 import '../widgets/book_page_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
@@ -211,7 +212,11 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       _notify('缺少获准的番茄来源或原书章节身份，已保留原文件');
       return;
     }
-    if(!await ref.read(reviewConsentProvider.future)){
+    final revision=ref.read(reviewAccessRevisionProvider);
+    bool revoked()=>!mounted || revision!=ref.read(reviewAccessRevisionProvider) ||
+        ref.read(reviewConsentProvider).asData?.value!=true ||
+        !identical(client,ref.read(fanqieContentProvider));
+    if(!await ref.read(reviewConsentProvider.future) || revoked()){
       if(mounted)_notify('请在账号管理中确认评论访问权限');
       return;
     }
@@ -229,13 +234,14 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final settings = await DownloadSettings.load();
       final rawId=(record['bookId'] as String).replaceFirst(RegExp('^fanqie:'),'');
       final report=settings.bookReviews?await client.previewBookReviews(rawId,settings.bookReviewLimit,
-        cancelled:()=>!mounted||ref.read(reviewConsentProvider).asData?.value!=true):null;
+        forPublication:true,cancelled:revoked):null;
       final input=jsonEncode({'version':1,'reviews':report?.rows??[]});
       final (original, old) = await _readSupplement(sourcePath,record,input);
-      if(!mounted||!await ref.read(reviewConsentProvider.future))return;
+      if(revoked())return;
       var bundle=original.withSourceResult(report?.complete??false,warnings:report?.warnings??const []);
       if(settings.paragraphReviews && client.paragraphSource!=null){
         final details=await client.detail(rawId);
+        if(revoked())return;
         final byId={for(final chapter in details.catalog)chapter.id:chapter.title};
         if(details.title!=original.book.title || details.author!=original.book.author ||
            original.book.catalog.any((c)=>byId[c.id]!=c.title)) {
@@ -243,7 +249,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         }
         bundle=bundle.withSourceNotes(await client.paragraphSource!(details.copyWith(catalog:original.book.catalog),original.chapters));
       }
-      if(!mounted || !await ref.read(reviewConsentProvider.future))return;
+      if(revoked())return;
       if (!settings.wantsReviews) {
         _notify('请先在书籍设置开启书评或段评');
         return;
@@ -256,13 +262,13 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       _activity(null);
       final added = result.bookReviewCount + result.paragraphReviewCount - old.rows.length;
       final imageDelta = (result.bookImageCount ?? 0) + (result.paragraphImageCount ?? 0) - old.media.reviewCount;
-      if (!mounted || ref.read(downloadProvider).isDownloading) return;
+      if (revoked() || ref.read(downloadProvider).isDownloading) return;
       if (added == 0 && imageDelta == 0) {
         _notify('没有可新增的评论或图片，请检查重复记录、内容冲突和收录上限');
         return;
       }
       if (!await _confirm('保存补评副本？', '保留原评论 ${old.rows.length} 条、配图 ${old.media.reviewCount} 张、正文插图 ${old.media.chapterCount} 张。新增评论 $added 条、配图 $imageDelta 张。已核验副本，未确认来源全量。')) return;
-      if (!mounted || ref.read(downloadProvider).isDownloading) return;
+      if (revoked() || ref.read(downloadProvider).isDownloading) return;
       _activity('正在保存并核验补评副本');
       final path = await unusedBookPath(p.join(dir.path,'番茄-${safeBookFileName(book.title,book.bookId)}-补评.epub'));
       final history = <String,dynamic>{'source':'fanqie','bookId':book.bookId,'title':book.title,
@@ -272,6 +278,7 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
       final task = await DownloadHistory.begin(history);
       id = task;
       await stage.commit(path,onPrepared:(digest) async {
+        if(revoked())throw StateError('评论授权已变化');
         await DownloadHistory.update(task,{...history,'status':'待确认文件','outputCommitVersion':1,
           'preparedStatus':'部分完成','completedChapters':book.catalog.length,
           'reviewFinalized':true,'outputSha256':digest,'bytes':result.length,
@@ -477,26 +484,27 @@ class _DownloadCenterScreenState extends ConsumerState<DownloadCenterScreen> {
         final entries = await EpubSourceSnapshot.inventory();
         if (!mounted) return;
         final total = entries.fold<int>(0,(sum,e)=>sum+e.bytes);
-        final chosen = await showDialog<EpubSnapshotInfo>(context: context, builder: (dialogContext) =>
-          AlertDialog(title: const Text('正文快照管理'), content: SizedBox(width: 420,
-            child: ListView(shrinkWrap: true, children: [
-              Text('${entries.length} / 32 份 · ${(total/1048576).toStringAsFixed(1)} MiB / 4 GiB'),
-              const Text('仅清理补评使用的正文快照，不删除 EPUB 或其中的评论。清单正常不代表原文件及正文已通过完整校验。'),
-              if (entries.isEmpty) const Padding(padding: EdgeInsets.all(12),child: Text('暂无正文快照')),
-              for (final item in entries) ListTile(
-                title: Text(item.title),
-                subtitle: Text('${item.chapters} 章 · ${(item.bytes/1048576).toStringAsFixed(1)} MiB\n'
-                  '${item.legacy ? '旧版' : '新版'} · ${item.manifestValid ? '清单正常' : '清单异常'} · ${item.digest.substring(0,8)}'),
-                trailing: IconButton(tooltip:'清理此快照',icon: const Icon(Icons.delete_outline),
-                  onPressed:()=>Navigator.pop(dialogContext,item))),
-            ])), actions: [TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('关闭'))]));
+        final locked = await ContinuousReviewWorkspace.reservedSnapshots();
+        if (!mounted) return;
+        final chosen = await chooseBookAction(context,'正文快照管理',[
+          for (final item in entries)
+            BookAction(item,item.title,locked.contains(item.digest)?'lock':'trash',
+              enabled:!locked.contains(item.digest),destructive:!locked.contains(item.digest),
+              detail:'${item.chapters} 章 · ${(item.bytes/1048576).toStringAsFixed(1)} MiB · '
+                '${item.legacy ? '旧版' : '新版'} · ${item.manifestValid ? '清单正常' : '清单异常'}'
+                '${locked.contains(item.digest) ? '\n任务恢复需要，已保护' : '\n清理此快照'}'),
+        ],empty:'暂无正文快照',message:'${entries.length} / 32 份 · ${(total/1048576).toStringAsFixed(1)} MiB / 4 GiB\n'
+          '清理快照不会删除 EPUB 或评论。清单正常不代表原文件及正文已通过完整校验。');
         if (chosen == null || !mounted) return;
-        if (!await _confirm('清理正文快照？','仅删除所选快照。原 EPUB 保留，但此文件以后可能无法直接补评。')) continue;
+        if (!await confirmBookAction(context,'清理正文快照？',
+          '仅删除《${chosen.title}》的所选快照。原 EPUB 保留，但此文件以后可能无法直接补评。',
+          confirm:'清理',destructive:true)) {continue;}
         if (!mounted || ref.read(downloadProvider).isDownloading) return;
-        await EpubSourceSnapshot.discardSnapshot(chosen.digest,legacy:chosen.legacy);
-        _notify('已清理所选正文快照');
+        final removed=await ContinuousReviewWorkspace.discardIdleSnapshot(chosen);
+        if (!mounted) return;
+        _notify(removed?'已清理所选正文快照':'这份快照仍用于任务恢复，已保留');
       }
-    } catch (e) { _notify('快照操作失败：$e'); }
+    } catch (e) { _notify('快照操作失败，请检查存储空间并重试'); }
     finally { if (mounted) setState(() => _busy = false); }
   }
 

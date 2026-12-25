@@ -4,7 +4,25 @@ import UIKit
 #if compiler(>=6.2)
 import SwiftUI
 
+private struct BookActionRow {
+  let title: String
+  let detail: String
+  let symbol: String
+  let destructive: Bool
+  let enabled: Bool
+
+  init(_ spec: [String: Any]) {
+    let label = spec["title"] as? String ?? ""
+    title = label
+    detail = spec["detail"] as? String ?? ""
+    symbol = spec["symbol"] as? String ?? "circle"
+    destructive = spec["destructive"] as? Bool == true
+    enabled = spec["enabled"] as? Bool == true && !label.isEmpty
+  }
+}
+
 private struct BookField {
+  let actions: [BookActionRow]
   let label: String
   let hint: String
   let limit: Int?
@@ -18,6 +36,7 @@ private struct BookField {
   let help: String
 
   init(_ spec: [String: Any]) {
+    actions = (spec["actions"] as? [[String: Any]] ?? []).map(BookActionRow.init)
     options = (spec["options"] as? [[String]] ?? []).filter { $0.count == 2 }
     bounds = spec["bounds"] as? [Double] ?? []
     style = spec["style"] as? String ?? ""
@@ -83,6 +102,71 @@ private struct MaoFanFieldRow: View {
   }
 }
 
+@available(iOS 26.0, *)
+private struct MaoFanActions: View {
+  let title: String
+  let message: String
+  let rows: [BookActionRow]
+  let finish: ([String]?) -> Void
+  @State private var query = ""
+
+  private var matches: [Int] {
+    rows.indices.filter { i in
+      query.isEmpty || rows[i].title.localizedCaseInsensitiveContains(query)
+        || rows[i].detail.localizedCaseInsensitiveContains(query)
+    }
+  }
+
+  private var choices: some View {
+    let indexes = matches
+    return List {
+      if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+      if indexes.isEmpty && !query.isEmpty { Text("没有匹配项").foregroundStyle(.secondary) }
+      ForEach(indexes, id: \.self) { i in
+        let row = rows[i]
+        Button(role: row.destructive ? .destructive : nil) {
+          finish([String(i)])
+        } label: {
+          Label {
+            VStack(alignment: .leading, spacing: 4) {
+              Text(row.title)
+              if !row.detail.isEmpty {
+                Text(row.detail).font(.subheadline).foregroundStyle(.secondary)
+              }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+          } icon: {
+            Image(systemName: row.symbol)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .contentShape(Rectangle())
+        }
+        .disabled(!row.enabled)
+      }
+    }
+    .listStyle(.insetGrouped)
+  }
+
+  var body: some View {
+    NavigationStack {
+      Group {
+        if rows.count > 8 {
+          choices.searchable(text: $query, prompt: "搜索")
+        } else {
+          choices
+        }
+      }
+      .navigationTitle(title)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("取消") { finish(nil) }
+        }
+      }
+    }
+  }
+}
+
 // System Form, keyboard, sheet and toolbar materials follow Dynamic Type
 // and Reduce Transparency. Use the same bounds again at the Dart boundary.
 @available(iOS 26.0, *)
@@ -121,6 +205,14 @@ private struct MaoFanEditor: View {
   }
 
   var body: some View {
+    if let field = fields.first, field.style == "actions" {
+      MaoFanActions(title: title, message: message, rows: field.actions, finish: finish)
+    } else {
+      editor
+    }
+  }
+
+  private var editor: some View {
     NavigationStack {
       Form {
         if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
@@ -246,7 +338,8 @@ private final class MaoFanPrompts: NSObject, UIAdaptivePresentationControllerDel
       #if targetEnvironment(simulator)
       if let controller, self?.active === controller {
         self?.milestone("presented")
-        self?.visibleKind = fields.isEmpty ? "confirmation" : "editor"
+        self?.visibleKind = fields.isEmpty ? "confirmation"
+          : (fields.first?["style"] as? String == "actions" ? "actions" : "editor")
       }
       #endif
     }

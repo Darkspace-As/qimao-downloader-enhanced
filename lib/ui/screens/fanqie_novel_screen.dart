@@ -1,5 +1,6 @@
 import '../widgets/book_prompts.dart';
 import 'package:flutter/material.dart';
+import '../widgets/book_actions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/book.dart';
 import '../../providers/reader_tasks.dart';
@@ -77,7 +78,13 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
 
   Future<void> _batchImport() async {
     final values = await showBookEditor(context, '番茄批量导入', const [
-      BookField('小说 ID（每行一个）', hint: '仅支持数字 ID，最多30本', limit: 1200, multiline: true, nonempty: true),
+      BookField(
+        '小说 ID（每行一个）',
+        hint: '仅支持数字 ID，最多30本',
+        limit: 1200,
+        multiline: true,
+        nonempty: true,
+      ),
     ], confirm: '获取信息');
     if (!mounted || values == null) return;
     final raw = values.single;
@@ -99,43 +106,22 @@ class _FanqieNovelScreenState extends State<FanqieNovelScreen> {
       books.add(await _public.detail(id));
     }
     if (!mounted) return;
-    final selection = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('已获取 ${books.length} 本小说'),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final b in books)
-                  ListTile(
-                    title: Text(b.title),
-                    subtitle: Text('${b.author} · ${b.catalog.length} 章'),
-                    onTap: () => Navigator.pop(ctx, b.bookId),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
+    final selection =
+        await chooseBookAction(context, '已获取 ${books.length} 本小说', [
           if (ProviderScope.containerOf(
                 context,
                 listen: false,
               ).read(fanqieContentProvider) !=
               null)
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, 'all'),
-              child: const Text('全部下载 EPUB'),
+            const BookAction('all', '全部下载 EPUB', 'arrow.down.circle'),
+          for (final b in books)
+            BookAction(
+              b.bookId,
+              b.title,
+              'book',
+              detail: '${b.author} · ${b.catalog.length} 章',
             ),
-        ],
-      ),
-    );
+        ]);
     if (!mounted) return;
     setState(() => _status = '');
     if (selection == null) return;
