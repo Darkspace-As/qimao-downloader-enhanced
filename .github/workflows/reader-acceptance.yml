@@ -13,7 +13,7 @@ jobs:
     if: github.ref == 'refs/heads/dev/maofan-v3-codex-unified' || github.ref == 'refs/heads/dev/maofan-v3'
     # Build once, then run one device at a time on a host with the tested
     # iOS 26 runtime. Keep both sets of evidence even if one device fails.
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
@@ -50,8 +50,6 @@ jobs:
         run: |
           python3 tool/test_simulator_smoke.py
           dart compile exe tool/check_simulator_frame.dart -o build/check-frame
-      - name: Start iPhone migration while compiling
-        run: python3 tool/run_simulator_smoke.py --boot iPhone
       - name: Build simulator entry point
         id: simulator
         run: flutter build ios --simulator --debug -t tool/simulator_smoke.dart

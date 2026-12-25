@@ -104,12 +104,31 @@ Future<void> drive(File Function(String) signal) async {
   );
   stage('first frame');
   await WidgetsBinding.instance.endOfFrame;
-  Future<void> capture(String name) async {
+  const prompts = MethodChannel('maofan/prompts');
+  Future<void> capture(String name, {String? nativeKind}) async {
     stage('render $name');
     await Future<void>.delayed(const Duration(milliseconds: 1250));
-    await WidgetsBinding.instance.endOfFrame.timeout(
-      const Duration(seconds: 10),
-    );
+    if (nativeKind == null) {
+      await WidgetsBinding.instance.endOfFrame.timeout(
+        const Duration(seconds: 10),
+      );
+    } else {
+      // A Flutter frame cannot attest to the native sheet above it. Require
+      // UIKit's own presentation completion and a window-attached view.
+      stage('native presentation $name');
+      var visible = false;
+      for (var attempt = 0; attempt < 40; attempt++) {
+        final kind = await prompts
+            .invokeMethod<String>('visibleNativePrompt')
+            .timeout(const Duration(seconds: 5));
+        if (kind == nativeKind) {
+          visible = true;
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      if (!visible) throw StateError('Native prompt not visible');
+    }
     signal('next').writeAsStringSync(name);
     signal('next').renameSync(signal('ready').path);
     for (var i = 0; i < 480 && signal('ready').existsSync(); i++) {
@@ -195,9 +214,12 @@ Future<void> drive(File Function(String) signal) async {
       final Future<Object?> prompt = edit
           ? editBookMetadata(context, book, const {})
           : confirmClearReviewCache(context);
-      await capture(edit ? 'metadata-form' : 'cleanup-confirm');
-      const channel = MethodChannel('maofan/prompts');
-      if (await channel.invokeMethod<bool>('dismissPrompt') != true ||
+      await capture(
+        edit ? 'metadata-form' : 'cleanup-confirm',
+        nativeKind: edit ? 'editor' : 'confirmation',
+      );
+      stage('dismiss native prompt');
+      if (await prompts.invokeMethod<bool>('dismissPrompt') != true ||
           await prompt.timeout(const Duration(seconds: 5)) !=
               (edit ? null : false)) {
         throw StateError('Native prompt did not cancel');

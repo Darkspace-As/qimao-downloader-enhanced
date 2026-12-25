@@ -29,6 +29,7 @@ private struct MaoFanEditor: View {
   let title: String
   let message: String
   let confirm: String
+  let destructive: Bool
   let fields: [BookField]
   let total: Int?
   @State var values: [String]
@@ -56,6 +57,13 @@ private struct MaoFanEditor: View {
     NavigationStack {
       Form {
         if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+        if fields.isEmpty {
+          Button(role: destructive ? .destructive : nil) {
+            finish([])
+          } label: {
+            Text(confirm).frame(maxWidth: .infinity)
+          }
+        }
         ForEach(fields.indices, id: \.self) { i in
           let field = fields[i]
           Section {
@@ -80,8 +88,10 @@ private struct MaoFanEditor: View {
         ToolbarItem(placement: .cancellationAction) {
           Button("取消") { finish(nil) }
         }
-        ToolbarItem(placement: .confirmationAction) {
-          Button(confirm) { finish(values) }.disabled(issue != nil)
+        if !fields.isEmpty {
+          ToolbarItem(placement: .confirmationAction) {
+            Button(confirm) { finish(values) }.disabled(issue != nil)
+          }
         }
       }
     }
@@ -90,9 +100,14 @@ private struct MaoFanEditor: View {
 
 private final class MaoFanPrompts: NSObject, UIAdaptivePresentationControllerDelegate {
   private var pending: FlutterResult?
-  // UIAlertAction may run after UIKit releases its presentation. Keep
-  // the presenter identity until we have sent the one pending reply.
   private var active: UIViewController?
+  #if targetEnvironment(simulator)
+  private var visibleKind: String?
+  var visiblePrompt: String? {
+    guard !closing, active?.viewIfLoaded?.window != nil else { return nil }
+    return visibleKind
+  }
+  #endif
   private var closing = false
 
   @available(iOS 26.0, *)
@@ -106,24 +121,20 @@ private final class MaoFanPrompts: NSObject, UIAdaptivePresentationControllerDel
       reply(FlutterError(code: "invalid", message: "无法打开窗口", details: nil))
       return
     }
-    let controller: UIViewController
-    if fields.isEmpty {
-      let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-      alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self, weak alert] _ in
-        self?.finish(alert, nil)
-      })
-      alert.addAction(UIAlertAction(title: confirm, style: args["destructive"] as? Bool == true ? .destructive : .default) { [weak self, weak alert] _ in
-        self?.finish(alert, [String]())
-      })
-      controller = alert
-    } else {
-      let form = MaoFanEditor(title: title, message: message, confirm: confirm,
-        fields: fields.map(BookField.init), total: args["rangeTotal"] as? Int,
-        values: fields.map { $0["value"] as? String ?? "" }) { [weak self] values in
-          self?.dismiss(values)
-        }
-      controller = UIHostingController(rootView: form)
-      controller.modalPresentationStyle = .formSheet
+    // Present both kinds through the same native sheet lifecycle. Only
+    // the explicit action can return []; swiping down always cancels.
+    let form = MaoFanEditor(title: title, message: message, confirm: confirm,
+      destructive: args["destructive"] as? Bool == true,
+      fields: fields.map(BookField.init), total: args["rangeTotal"] as? Int,
+      values: fields.map { $0["value"] as? String ?? "" }) { [weak self] values in
+        self?.dismiss(values)
+      }
+    let controller = UIHostingController(rootView: form)
+    controller.modalPresentationStyle = .formSheet
+    if fields.isEmpty, let sheet = controller.sheetPresentationController {
+      sheet.detents = [.medium(), .large()]
+      sheet.prefersGrabberVisible = true
+      controller.preferredContentSize = CGSize(width: 480, height: 380)
     }
     controller.overrideUserInterfaceStyle = args["dark"] as? Bool == true ? .dark : .light
     if let color = args["accent"] as? Int {
@@ -133,7 +144,13 @@ private final class MaoFanPrompts: NSObject, UIAdaptivePresentationControllerDel
     pending = reply
     active = controller
     controller.presentationController?.delegate = self
-    presenter.present(controller, animated: true)
+    presenter.present(controller, animated: true) { [weak self, weak controller] in
+      #if targetEnvironment(simulator)
+      if let controller, self?.active === controller {
+        self?.visibleKind = fields.isEmpty ? "confirmation" : "editor"
+      }
+      #endif
+    }
   }
 
   func dismiss(_ values: [String]?, completion: ((Bool) -> Void)? = nil) {
@@ -152,6 +169,9 @@ private final class MaoFanPrompts: NSObject, UIAdaptivePresentationControllerDel
     guard let controller, controller === active else { return }
     let reply = pending
     active = nil
+    #if targetEnvironment(simulator)
+    visibleKind = nil
+    #endif
     pending = nil
     closing = false
     reply?(values)
@@ -263,6 +283,10 @@ private final class MaoFanBookExport: NSObject, UIDocumentPickerDelegate, UIAdap
         channel.setMethodCallHandler { [weak self, weak controller] call, reply in
           guard let self, let controller else { reply(nil); return }
           #if targetEnvironment(simulator)
+          if call.method == "visibleNativePrompt" {
+            reply(self.prompts.visiblePrompt)
+            return
+          }
           if call.method == "dismissPrompt" {
             self.prompts.dismiss(nil) { reply($0) }
             return
