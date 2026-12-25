@@ -406,9 +406,9 @@ void main() {
     },
   );
 
-  for (final site in ReaderSite.values) {
+  void pauseTest(ReaderSite site, bool offline) {
     test(
-      '${site.name} pause during a review request and retry the same receipt',
+      '${site.name} pause during a review request and retry the same receipt (offline=$offline)',
       () async {
         final book = await client.detail('123');
         final started = Completer<void>(), release = Completer<void>();
@@ -419,6 +419,7 @@ void main() {
           if (first) {
             started.complete();
             await release.future;
+            if (offline) throw const SocketException('delayed failure');
           }
           return site == ReaderSite.qimao
               ? {
@@ -452,11 +453,14 @@ void main() {
                   page(),
             ),
             fanqieContentProvider.overrideWithValue(
-              FanqieServiceClient(
-                (path, q) =>
-                    path == '/api/comment' ? page() : client.read(path, q),
-                interval: Duration.zero,
-              ),
+              FanqieServiceClient((path, q) {
+                if (path == '/api/book' || path == '/api/chapter') {
+                  fail(
+                    'Independent book reviews must not request a catalog or chapter',
+                  );
+                }
+                return path == '/api/comment' ? page() : client.read(path, q);
+              }, interval: Duration.zero),
             ),
           ],
         );
@@ -508,13 +512,17 @@ void main() {
         if (site == ReaderSite.fanqie) {
           expect(
             c.read(fanqieRecentProvider)['123']!.map((e) => e.id),
-            unorderedEquals(['first', 'next']),
+            orderedEquals(['first', 'next']),
           );
         }
       },
     );
   }
 
+  for (final site in ReaderSite.values) {
+    pauseTest(site, false);
+    pauseTest(site, true);
+  }
   test(
     'fanqie cancellation on a later page must not become a partial export',
     () async {

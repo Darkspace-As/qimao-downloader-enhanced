@@ -4,6 +4,43 @@ import 'package:swiftcat_downloader/enhanced/download/download_epub.dart';
 import 'package:swiftcat_downloader/enhanced/download/fanqie_book_review_page.dart';
 
 void main() {
+  test('surplus identities are checked without displacing a rating or requesting another page', () async {
+    for (final conflict in [false, true]) {
+      var calls = 0;
+      final client = FanqieServiceClient((path, query) async {
+        calls++;
+        return {'book_id':'123','scope':'book_reviews','has_more':true,
+          'cursor':'next','total':2,'comments':[
+            {'comment_id':'a','score':2},
+            {'comment_id':'b','text':'乙'},
+            {'comment_id':'b','text':conflict ? '另一个版本' : '乙'},
+          ]};
+      });
+      final result = await client.previewBookReviews('123',1);
+      expect(result.rows.single['id'],'a');
+      expect(result.ratingCount,1);
+      expect(result.received,3);
+      expect(result.duplicates,conflict ? 0 : 1);
+      expect(result.rejected,conflict ? 1 : 0);
+      expect(result.stopReason,conflict ? 'identity_conflict' : 'target');
+      expect(calls,1);
+    }
+  });
+
+  test('a failed request after revocation does not return saved preview rows', () async {
+    var cancelled = false;
+    final client = FanqieServiceClient((path, query) async {
+      if (query.containsKey('cursor')) {
+        cancelled = true;
+        throw StateError('unavailable');
+      }
+      return {'book_id':'123','scope':'book_reviews','has_more':true,
+        'cursor':'next','comments':[{'comment_id':'a','score':2}]};
+    });
+    await expectLater(client.previewBookReviews('123',2,interval:Duration.zero,
+      cancelled:()=>cancelled),throwsA(isA<FanqiePaused>()));
+  });
+
   test('public search uses online metadata without a service and rejects local index fallback', () async {
     final urls = <Uri>[];
     final service = FanqieServiceClient.publicMetadata(fetch: (uri) async {

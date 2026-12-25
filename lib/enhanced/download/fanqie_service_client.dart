@@ -242,13 +242,28 @@ class FanqieServiceClient {
     return rows;
   }
 
-  Future<Book> detail(String id) async {
+  Future<Book> detail(String id, {bool includeCatalog = true}) async {
     _id(id);
     final data = await read('/api/detail', {'book_id': id});
     if (_id(data['book_id']) != id) throw const FormatException('详情书籍身份不一致');
     final title = _text(data['book_name']);
     if (title.trim().isEmpty) throw const FormatException('书名缺失');
     final chapters = <BookChapter>[];
+    Book resolved() {
+      final rawTags=data['tags'];
+      final tags=rawTags is List ? rawTags.whereType<String>().take(80).join('、'):_text(rawTags);
+      final url=Uri.tryParse(_text(data['cover']));
+      return Book(bookId: id, title: title, author: _text(data['author'], '未知作者'),
+        intro: _text(data['abstract']), wordsNum: int.tryParse('${data['word_count']}') ?? 0,
+        tags:tags, category:Book.displayField(data['category']),
+        publicationStatus:Book.displayField(data['status_text']), scoreText:Book.displayField(data['score']),
+        evaluationCount:Book.displayField(data['score_count']),
+        imgUrl:url!=null && url.scheme=='https' && url.host.isNotEmpty && url.userInfo.isEmpty ? url.toString():'',
+        catalog: List.unmodifiable(chapters));
+    }
+    // A standalone review retry checks identity only. A failed or
+    // inaccessible table of contents cannot affect this publication.
+    if (!includeCatalog) return resolved();
     final seen = <String>{};
     var offset = 0;
     int? declared;
@@ -279,16 +294,7 @@ class FanqieServiceClient {
         if(expected!=null && int.tryParse('$expected')!=chapters.length) {
           throw const FormatException('详情与实际目录数量不一致，请刷新后重试');
         }
-        final rawTags=data['tags'];
-        final tags=rawTags is List ? rawTags.whereType<String>().take(80).join('、'):_text(rawTags);
-        final url=Uri.tryParse(_text(data['cover']));
-        return Book(bookId: id, title: title, author: _text(data['author'], '未知作者'),
-          intro: _text(data['abstract']), wordsNum: int.tryParse('${data['word_count']}') ?? 0,
-          tags:tags, category:Book.displayField(data['category']),
-          publicationStatus:Book.displayField(data['status_text']), scoreText:Book.displayField(data['score']),
-          evaluationCount:Book.displayField(data['score_count']),
-          imgUrl:url!=null && url.scheme=='https' && url.host.isNotEmpty && url.userInfo.isEmpty ? url.toString():'',
-          catalog: List.unmodifiable(chapters));
+        return resolved();
       }
       final next = result['next_offset'];
       if (result['has_more'] != true || next is! int || next <= offset || next != chapters.length) {
@@ -302,6 +308,7 @@ class FanqieServiceClient {
   /// A preview never requests body chapters. Stop between pages on revocation.
   Future<FanqieBookReviewResult> previewBookReviews(String bookId, int limit, {
     Duration interval = const Duration(milliseconds: 500), bool Function()? cancelled,
+    bool forPublication = false,
   }) async {
     _id(bookId);
     if (limit < 1 || limit > 100 || interval.isNegative) throw const FormatException('书评参数无效');
@@ -309,10 +316,16 @@ class FanqieServiceClient {
     return _collectBookReviews(bookId, limit, (path, query) async {
       if (calls++ > 0) await Future<void>.delayed(interval);
       if(cancelled?.call()==true)throw const FanqiePaused();
-      final response = await read(path, query);
-      if(cancelled?.call()==true)throw const FanqiePaused();
-      return response;
-    }, preview: true);
+      final Map<String,dynamic> data;
+      try {
+        data = await read(path, query);
+      } catch (_) {
+        if (cancelled?.call() == true) throw const FanqiePaused();
+        rethrow;
+      }
+      if (cancelled?.call() == true) throw const FanqiePaused();
+      return data;
+    }, preview: !forPublication);
   }
 
   /// Shared preview/download pagination; only source-provided continuation.
@@ -338,11 +351,19 @@ class FanqieServiceClient {
           (reportedTotal != null && response.reportedTotal != null && reportedTotal != response.reportedTotal);
         reportedTotal ??= response.reportedTotal;
         var conflict = false;
-        final overflow = <String>{};
+        final overflow = <String, Map<String, dynamic>>{};
         for (final row in response.rows) {
           final id = row['id'] as String;
           if (seen.length == limit && !seen.containsKey(id)) {
-            overflow.add(id);
+            // Count unique observations, including a server's surplus,
+            // without admitting them to the quota or retaining another page.
+            final first = overflow.putIfAbsent(id, () => row);
+            if (first['body'] != row['body'] || first['rating'] != row['rating']) {
+              conflict = true;
+              rejected++;
+            } else if (!identical(first, row)) {
+              duplicates++;
+            }
             continue;
           }
           // Mutable likes, nickname and optional timestamp are not identity.
@@ -495,6 +516,7 @@ class FanqieServiceClient {
     var bundle=FanqieNovelBundle.fromVerified(book.copyWith(catalog:selected),chapters,units,report.rows)
       .withSourceResult(report.complete,warnings:report.warnings,metrics:{
         'bookReceived':report.received,'bookCollected':report.rows.length,
+        'bookPages':report.pages,'bookRejected':report.rejected,'bookDuplicates':report.duplicates,
         'bookTarget':reviewLimit,'bookCompletion':report.stopReason,
         if(!report.complete)'bookStopReason':report.statusLabel,
         'bookReportedTotal':?report.reportedTotal,

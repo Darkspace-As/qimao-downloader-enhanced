@@ -185,7 +185,7 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
     final book = site == ReaderSite.fanqie
         ? await (ref.read(fanqieContentProvider) ??
                   ref.read<FanqieServiceClient>(fanqieMetadataProvider))
-              .detail(id)
+              .detail(id, includeCatalog: action != ReaderAction.bookReviews)
         : action == ReaderAction.bookReviews
         ? await api.fetchBookInfo(id)
         : (await api.fetchBookInfo(
@@ -399,6 +399,7 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
             final report = await client!.previewBookReviews(
               book.bookId,
               options.bookReviewLimit,
+              forPublication: true,
               cancelled: () => job.pause || accessLost(),
             );
             warnings.addAll(report.warnings);
@@ -407,6 +408,8 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
             );
             metrics.addAll({
               'bookPages': report.pages,
+              'bookRejected': report.rejected,
+              'bookDuplicates': report.duplicates,
               'bookCompletion': report.stopReason,
               if (!report.complete) 'bookStopReason': report.statusLabel,
               'bookReceived': report.received,
@@ -559,8 +562,11 @@ class ReaderTasks extends StateNotifier<List<ReaderJob>> {
         }
         if (!q && !isBook) await FanqieChapterCache.remove(support, job.id);
         return warnings.isEmpty ? '文件已保存并核验' : '部分完成，请查看任务记录';
-      } on FanqiePaused {
-        if (accessLost()) throw const _Unavailable('评论授权已关闭');
+      } catch (_) {
+        // A request may finish with a transport error after the user paused.
+        // Never turn an explicit pause into a failed or partial publication.
+        // A prepared receipt, however, must still be resolved by recovery.
+        if (!job._committing) checkActive();
         rethrow;
       } finally {
         await stage.dispose();
