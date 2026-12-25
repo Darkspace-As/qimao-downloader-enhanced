@@ -11,7 +11,12 @@ def sim(*args, timeout=90):
     return subprocess.check_output(["xcrun", "simctl", *args], text=True, timeout=timeout).strip()
 
 
-SHEETS = {"metadata-form": "book-settings", "cleanup-confirm": "settings"}
+SHEETS = {"metadata-form": "book-settings", "cleanup-confirm": "settings",
+          "budget-form": "tasks", "color-form": "theme", "typography-form": "export"}
+PAGES = {"qimao", "fanqie", "book-settings", "settings", "qimao-detail",
+         "fanqie-detail", "reviews", "tasks", "accounts", "theme", "library",
+         "export", "content", "title", "catalog", "title-layout",
+         "layout", "marker"} | set(SHEETS)
 
 
 def capture_frame(uid, path, frames, *, check=None, parent=None):
@@ -128,10 +133,7 @@ def capture(kind, mode, warmup=False):
                 break
             if ready.exists() and ready.stat().st_size:
                 page = ready.read_text()
-                if page not in {"qimao", "fanqie", "book-settings", "settings", "qimao-detail",
-                                "fanqie-detail", "reviews", "tasks", "accounts", "theme", "library",
-                                "export", "content", "title", "catalog", "title-layout",
-                                "layout", "marker", "metadata-form", "cleanup-confirm"} or page in captured:
+                if page not in PAGES or page in captured:
                     raise RuntimeError("Unexpected view")
                 print("Capturing", kind, page, flush=True)
                 path = out / f"{kind}-{page}.png"
@@ -143,7 +145,7 @@ def capture(kind, mode, warmup=False):
                 captured.add(page)
                 ready.unlink()
             time.sleep(.25)
-        if len(captured) != 20 or not (docs / "done").exists():
+        if captured != PAGES or not (docs / "done").exists():
             raise RuntimeError(f"Incomplete capture at {stage}: {sorted(captured)}")
         print("Captured", len(captured), "screens", flush=True)
     finally:

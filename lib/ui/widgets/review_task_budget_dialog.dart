@@ -1,10 +1,16 @@
+import 'book_prompts.dart';
 import 'package:flutter/material.dart';
 
 /// The effective task budget is confirmed at the actual entry point.
 Future<int?> chooseReviewTaskBudget(BuildContext context,{required int initial,
     required String title}) async {
   var selected=const [0,100,500,1000].contains(initial)?initial:0;
-  return showDialog<int>(context:context,builder:(context)=>StatefulBuilder(
+  final answer = await showBookEditor(context,title,[
+    BookField('本次采集额度',style:'choice',value:'$selected',
+      choices:const {'0':'单轮 1000 次','100':'连续 100 次','500':'连续 500 次','1000':'连续 1000 次'},
+      help:'单轮最多 30 分钟。连续模式分批执行，最终仅导出一个文件。暂停时保留进度，网络中断或来源拒绝时停止联网，按部分导出设置处理。'),
+  ],message:'选择本任务新增网络请求总额度。仅使用来源允许的访问范围。', confirm:'确认并开始',fallback:() async {
+  final result=await showDialog<int>(context:context,builder:(context)=>StatefulBuilder(
     builder:(context,update)=>AlertDialog(
       title:Text(title),
       content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -26,4 +32,7 @@ Future<int?> chooseReviewTaskBudget(BuildContext context,{required int initial,
           child:const Text('确认并开始')),
       ],
     )));
+    return result==null?null:['$result'];
+  });
+  return answer==null?null:int.parse(answer.single);
 }

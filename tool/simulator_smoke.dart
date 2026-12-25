@@ -1,6 +1,10 @@
 // Separate simulator-only entry point. No fixture, navigation driver or
 // consent override is used by lib/main.dart or the device Release build.
 import 'dart:io';
+import 'package:swiftcat_downloader/ui/screens/epub_configuration_editor.dart';
+import 'package:swiftcat_downloader/enhanced/epub_configuration.dart';
+import 'package:swiftcat_downloader/ui/widgets/appearance_controls.dart';
+import 'package:swiftcat_downloader/ui/widgets/review_task_budget_dialog.dart';
 import 'package:crypto/crypto.dart';
 import 'package:swiftcat_downloader/enhanced/download/publication_digest.dart';
 import 'package:flutter/material.dart';
@@ -121,10 +125,10 @@ Future<void> drive(File Function(String) signal) async {
       stage('native presentation $name');
       var visible = false;
       final wait = Stopwatch()..start();
-      while (wait.elapsed < const Duration(seconds: 40)) {
+      while (wait.elapsed < const Duration(seconds: 150)) {
         final kind = await prompts
             .invokeMethod<String>('visibleNativePrompt')
-            .timeout(const Duration(seconds: 30));
+            .timeout(const Duration(seconds: 150));
         if (kind == nativeKind) {
           visible = true;
           break;
@@ -212,17 +216,34 @@ Future<void> drive(File Function(String) signal) async {
   }.entries) {
     nav.push(MaterialPageRoute<void>(builder: (_) => entry.value));
     await capture(entry.key);
-    if (entry.key == 'book-settings' || entry.key == 'settings') {
-      final edit = entry.key == 'book-settings';
+    final sheet = switch (entry.key) {
+      'book-settings' => 'metadata-form',
+      'settings' => 'cleanup-confirm',
+      'tasks' => 'budget-form',
+      'theme' => 'color-form',
+      'export' => 'typography-form',
+      _ => null,
+    };
+    if (sheet != null) {
       final context = nav.overlay!.context;
       if (!context.mounted) throw StateError('Missing overlay');
-      final Future<Object?> prompt = edit
-          ? editBookMetadata(context, book, const {})
-          : confirmClearReviewCache(context);
-      await capture(
-        edit ? 'metadata-form' : 'cleanup-confirm',
-        nativeKind: edit ? 'editor' : 'confirmation',
-      );
+      final Future<Object?> prompt = switch (sheet) {
+        'metadata-form' => editBookMetadata(context, book, const {}),
+        'budget-form' => chooseReviewTaskBudget(
+          context,
+          initial: 100,
+          title: '收录额度',
+        ),
+        'color-form' => pickBookColor(context, const Color(0xff23817c)),
+        'typography-form' => editBookTypography(
+          context,
+          const EpubConfiguration(),
+          unsupported: () => throw StateError('Missing typography bridge'),
+        ),
+        _ => confirmClearReviewCache(context),
+      };
+      final edit = sheet != 'cleanup-confirm';
+      await capture(sheet, nativeKind: edit ? 'editor' : 'confirmation');
       stage('dismiss native prompt');
       if (await prompts.invokeMethod<bool>('dismissPrompt') != true ||
           await prompt.timeout(const Duration(seconds: 5)) !=

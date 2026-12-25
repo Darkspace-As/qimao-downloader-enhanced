@@ -12,13 +12,74 @@ private struct BookField {
   let multiline: Bool
   let nonempty: Bool
 
+  let options: [[String]]
+  let bounds: [Double]
+  let style: String
+  let help: String
+
   init(_ spec: [String: Any]) {
+    options = (spec["options"] as? [[String]] ?? []).filter { $0.count == 2 }
+    bounds = spec["bounds"] as? [Double] ?? []
+    style = spec["style"] as? String ?? ""
+    help = spec["help"] as? String ?? ""
     label = spec["label"] as? String ?? ""
     hint = spec["hint"] as? String ?? ""
     limit = spec["limit"] as? Int
     number = spec["number"] as? Bool == true
     multiline = spec["multiline"] as? Bool == true
     nonempty = spec["nonempty"] as? Bool == true
+  }
+}
+
+@available(iOS 26.0, *)
+private struct MaoFanFieldRow: View {
+  let field: BookField
+  @Binding var value: String
+
+  private var tint: Binding<Color> {
+    Binding(get: {
+      let n = Int(value.dropFirst(), radix: 16) ?? 0
+      return Color(.sRGB, red: Double(n >> 16 & 255) / 255,
+        green: Double(n >> 8 & 255) / 255, blue: Double(n & 255) / 255)
+    }, set: { selected in
+      var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+      guard UIColor(selected).getRed(&r, green: &g, blue: &b, alpha: &a) else { return }
+      func byte(_ x: CGFloat) -> Int { Int((min(1, max(0, x)) * 255).rounded()) }
+      value = String(format: "#%02X%02X%02X", byte(r), byte(g), byte(b))
+    })
+  }
+
+  @ViewBuilder var body: some View {
+    if field.style == "color" {
+      ColorPicker(field.label, selection: tint, supportsOpacity: false)
+      Text(value).font(.body.monospaced()).foregroundStyle(.secondary)
+    } else if field.style == "toggle" {
+      Toggle(field.label, isOn: Binding(get: { value == "true" }, set: { value = String($0) }))
+    } else if !field.options.isEmpty {
+      Picker(field.label, selection: $value) {
+        ForEach(field.options.indices, id: \.self) { index in
+          let item = field.options[index]
+          Text(item[1]).tag(item[0])
+        }
+      }
+      .pickerStyle(.navigationLink)
+    } else if field.bounds.count == 3 {
+      let limits = field.bounds[0]...field.bounds[1]
+      let step = field.bounds[2]
+      let amount = Binding<Double>(get: { Double(value) ?? limits.lowerBound },
+        set: { value = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), $0) })
+      Stepper(value: amount, in: limits, step: step) {
+        Text("\(field.label)  \(value)").monospacedDigit()
+      }
+      Slider(value: amount, in: limits, step: step)
+        .accessibilityLabel(Text(field.label))
+        .accessibilityValue(Text(value))
+    } else {
+      TextField(field.hint, text: $value, axis: field.multiline ? .vertical : .horizontal)
+        .accessibilityLabel(Text(field.label))
+        .keyboardType(field.number ? .numberPad : .default)
+        .lineLimit(field.multiline ? 4...10 : 1...1)
+    }
   }
 }
 
@@ -37,6 +98,12 @@ private struct MaoFanEditor: View {
 
   private var issue: String? {
     for (i, field) in fields.enumerated() {
+      if field.style == "template" {
+        let rest = values[i].replacingOccurrences(of: "{title}", with: "")
+          .replacingOccurrences(of: "{index}", with: "")
+          .replacingOccurrences(of: "{volume}", with: "")
+        if rest.contains("{") || rest.contains("}") { return "请检查标题模板中的占位符" }
+      }
       if field.nonempty && values[i].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         return "请输入\(field.label)"
       }
@@ -67,13 +134,11 @@ private struct MaoFanEditor: View {
         ForEach(fields.indices, id: \.self) { i in
           let field = fields[i]
           Section {
-            TextField(field.hint, text: $values[i], axis: field.multiline ? .vertical : .horizontal)
-              .accessibilityLabel(Text(field.label))
-              .keyboardType(field.number ? .numberPad : .default)
-              .lineLimit(field.multiline ? 4...10 : 1...1)
+            MaoFanFieldRow(field: field, value: $values[i])
           } header: {
-            Text(field.label)
+            if field.style == "text" || field.style == "template" { Text(field.label) }
           } footer: {
+            if !field.help.isEmpty { Text(field.help) }
             if let limit = field.limit {
               Text("\(values[i].count) / \(limit)").monospacedDigit()
             }

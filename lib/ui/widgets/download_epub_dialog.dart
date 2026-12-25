@@ -1,4 +1,6 @@
 import 'book_prompts.dart';
+import 'appearance_controls.dart' show bookColorHex, pickBookColor;
+import '../screens/epub_configuration_editor.dart';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -37,12 +39,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     var continuousStrategy=initial.continuousStrategy;
     var continuousExportPartial=initial.continuousExportPartial;
     var sort = initial.sort;
-    var fontSize = initial.customTypography.fontSize;
-    var lineHeight = initial.customTypography.lineHeight;
-    var spacing = initial.customTypography.paragraphSpacing;
-    var indent = initial.customTypography.textIndent;
-    var margin = initial.customTypography.marginLeft;
-    var alignment = initial.customTypography.alignment;
+    var typography = initial.customTypography;
     var markerColor = initial.markerColor;
     var markerScale = initial.markerScale;
     var paragraphCountMode = initial.paragraphCountMode;
@@ -73,10 +70,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
     var tagOverride = book != null && initialTitle.tagBookId == book.bookId;
     final selectedTags = <String>{...initialTitle.tagsFor(book?.bookId ?? '', book?.tags ?? '').where((s) => s.length <= 16).take(8)};
     final availableTags = <String>{...sourceTags, ...selectedTags};
-    EpubConfiguration customConfig() => EpubConfiguration(fontSize: fontSize,
-      lineHeight: lineHeight, paragraphSpacing: spacing, textIndent: indent, alignment: alignment,
-      marginTop: margin, marginBottom: margin, marginLeft: margin, marginRight: margin);
-    EpubConfiguration effectiveConfig() => DownloadEpubOptions(layout: layout, customTypography: customConfig()).typography;
+    EpubConfiguration effectiveConfig() => DownloadEpubOptions(layout: layout, customTypography: typography).typography;
     EpubTitlePageOptions titleOptions() => EpubTitlePageOptions(
       enabled: titleEnabled, fixedLayout:fixedTitle, style: titleStyle, layout: titleLayout, showPlatform: titlePlatform,
       showCover: titleCover, showMetadata: titleMetadata, showInContents: titleContents,
@@ -108,16 +102,9 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
           const SizedBox(height: 16),
           _TypographyPreview(config: effectiveConfig()),
           const SizedBox(height: 20),
-          if (layout == DownloadEpubLayout.custom) ...[
-            _slider('字号', fontSize, 12, 32, 20, (v) => update(() => fontSize = v)),
-            _slider('行高', lineHeight, 1, 3, 20, (v) => update(() => lineHeight = v)),
-            _slider('段距 em', spacing, 0, 2, 20, (v) => update(() => spacing = v)),
-            _slider('首行缩进 em', indent, 0, 4, 8, (v) => update(() => indent = v)),
-            _slider('页边距 %', margin, 0, 15, 15, (v) => update(() => margin = v)),
-            Wrap(spacing: 8, children: [for (final item in ['start', 'justify', 'center'])
-              ChoiceChip(label: Text(item == 'start' ? '左对齐' : item == 'justify' ? '两端对齐' : '居中'),
-                selected: alignment == item, onSelected: (_) => update(() => alignment = item))]),
-          ],
+          if (layout == DownloadEpubLayout.custom)
+            EpubConfigurationEditor(value: typography,
+              onChanged: (value) => update(() => typography = value)),
           ],
           if (section == 'title' || section == 'all') ...[
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('封面前加入扉页'),
@@ -301,6 +288,12 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
             Wrap(spacing: 8, children: [for (final color in ['#9a9a9a', '#5b819b', '#4b8e87', '#b77c94', '#806a4a'])
               ChoiceChip(label: _MarkerPreview(marker: marker, color: _color(color), scale: 1, png: customMarker), avatar: CircleAvatar(backgroundColor: _color(color)),
                 selected: markerColor == color, onSelected: (_) => update(() => markerColor = color))]),
+            ListTile(contentPadding: EdgeInsets.zero, leading: CircleAvatar(backgroundColor: _color(markerColor)),
+              title: const Text('自定义气泡颜色'), subtitle: Text(markerColor), trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                final result = await pickBookColor(context, _color(markerColor), title: '自定义气泡颜色');
+                if (result != null && context.mounted) update(() => markerColor = bookColorHex(result));
+              }),
             _slider('气泡大小', markerScale, .6, 1.8, 12, (v) => update(() => markerScale = v)),
             if (marker == DownloadReviewMarker.customImage) ...[
               OutlinedButton.icon(onPressed: picking ? null : () async {
@@ -358,7 +351,7 @@ Future<DownloadEpubOptions?> showDownloadEpubOptions(BuildContext context, Downl
               continuousRequests: continuousRequests,continuousStrategy:continuousStrategy,continuousExportPartial:continuousExportPartial,
               markerColor: markerColor, markerScale: markerScale, customMarkerBase64: customMarker,
               illustrations: illustrations, preserveVolumes: preserveVolumes,
-              unvolumedMode: unvolumedMode, chaptersPerVolume: chaptersPerVolume, charactersPerVolume: charactersPerVolume, titlePage: titleOptions(), customTypography: customConfig())),
+              unvolumedMode: unvolumedMode, chaptersPerVolume: chaptersPerVolume, charactersPerVolume: charactersPerVolume, titlePage: titleOptions(), customTypography: typography)),
             child: Text(settingsOnly ? '保存默认设置' : '应用本次设置')),
         )),
       ))));
@@ -641,7 +634,7 @@ class _TypographyPreview extends StatelessWidget {
           Text('实时预览 · ${size.toStringAsFixed(0)} px / 行高 ${config.lineHeight}',
             key: const ValueKey('typography-preview-summary'), style: const TextStyle(fontSize: 12, color: Color(0xff6b665c))),
           const SizedBox(height: 12),
-          Text('第一章　夜色', textAlign: TextAlign.center, textScaler: TextScaler.noScaling,
+          Text(config.formatTitle('第一章　夜色', 1, '卷一'), textAlign: TextAlign.center, textScaler: TextScaler.noScaling,
             style: TextStyle(fontSize: size * 1.2, color: const Color(0xff292929))),
           SizedBox(height: size * 1.2),
           for (final paragraph in const [

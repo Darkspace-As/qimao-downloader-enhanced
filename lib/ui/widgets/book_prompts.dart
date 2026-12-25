@@ -12,12 +12,40 @@ class BookField {
     this.number = false,
     this.multiline = false,
     this.nonempty = false,
+    this.style = 'text',
+    this.help = '',
+    this.choices = const {},
+    this.bounds,
   });
-  final String label, value, hint;
+  final String label, value, hint, style, help;
+  final Map<String, String> choices;
+  final (double, double, double)? bounds;
+  bool accepts(String input) {
+    if (choices.isNotEmpty && !choices.containsKey(input)) return false;
+    if (style == 'color' && !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(input)) {
+      return false;
+    }
+    if (style == 'toggle' && input != 'true' && input != 'false') return false;
+    if (bounds case (final min, final max, _)) {
+      final number = double.tryParse(input);
+      if (number == null || !number.isFinite || number < min || number > max) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   final int? limit;
   final bool number, multiline, nonempty;
   Map<String, Object?> get spec => {
     'label': label,
+    'style': style,
+    'help': help,
+    'options': [
+      for (final e in choices.entries) [e.key, e.value],
+    ],
+    if (bounds case (final min, final max, final step))
+      'bounds': [min, max, step],
     'value': value,
     'hint': hint,
     'limit': limit,
@@ -56,11 +84,13 @@ Future<List<String>?> showBookEditor(
   String confirm = '保存',
   int? rangeTotal,
   bool destructive = false,
+  Future<List<String>?> Function()? fallback,
 }) async {
   String? validate(List<String> values) {
     if (values.length != fields.length) return '表单不完整';
     for (var i = 0; i < fields.length; i++) {
       final field = fields[i];
+      if (!field.accepts(values[i])) return '请检查${field.label}';
       if (field.nonempty && values[i].trim().isEmpty) {
         return '请输入${field.label}';
       }
@@ -121,6 +151,7 @@ Future<List<String>?> showBookEditor(
     }
   }
   if (!context.mounted) return null;
+  if (fallback != null) return fallback();
   final values = [for (final f in fields) f.value];
   String? issue;
   return showDialog<List<String>>(

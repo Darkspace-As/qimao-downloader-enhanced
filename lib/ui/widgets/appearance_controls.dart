@@ -1,3 +1,4 @@
+import 'book_prompts.dart';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -75,18 +76,7 @@ class _AppearanceControlsState extends ConsumerState<AppearanceControls>{
     finally{if(mounted)setState(()=>_busy=false);}
   }
   Future<void> _color() async{
-    var color=ref.read(customColorProvider);
-    final result=await showDialog<Color>(context:context,builder:(context)=>StatefulBuilder(builder:(context,update){
-      final hsv=HSVColor.fromColor(color);
-      return AlertDialog(title:const Text('自定义主题配色'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-        Container(height:52,decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(18))),
-        const Text('色相'),Slider(max:360,value:hsv.hue,onChanged:(v)=>update(()=>color=hsv.withHue(v).toColor())),
-        const Text('饱和度'),Slider(value:hsv.saturation,onChanged:(v)=>update(()=>color=hsv.withSaturation(v).toColor())),
-        const Text('明度'),Slider(value:hsv.value,onChanged:(v)=>update(()=>color=hsv.withValue(v).toColor())),
-        Text('#${color.toARGB32().toRadixString(16).padLeft(8,'0').substring(2).toUpperCase()}'),
-      ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('取消')),
-        FilledButton(onPressed:()=>Navigator.pop(context,color),child:const Text('应用'))]);
-    }));
+    final result=await pickBookColor(context,ref.read(customColorProvider));
     if(!mounted||result==null)return;
     ref.read(customColorProvider.notifier).state=result;
     ref.read(paletteProvider.notifier).state=AppPalette.custom;
@@ -146,4 +136,27 @@ class _AppearanceControlsState extends ConsumerState<AppearanceControls>{
       if(_status!=null)Text(_status!),
     ]);
   }
+}
+
+String bookColorHex(Color color) => '#${color.toARGB32().toRadixString(16).padLeft(8,'0').substring(2).toUpperCase()}';
+
+Future<Color?> pickBookColor(BuildContext context,Color color,{String title='自定义主题配色'}) async {
+  final values=await showBookEditor(context,title,[
+    BookField('颜色',style:'color',value:bookColorHex(color)),
+  ],confirm:'应用',fallback:() async{
+    final result=await showDialog<Color>(context:context,builder:(context)=>StatefulBuilder(builder:(context,update){
+      final hsv=HSVColor.fromColor(color);
+      return AlertDialog(title:Text(title),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        Container(height:52,decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(18))),
+        const Text('色相'),Slider(max:360,value:hsv.hue,onChanged:(v)=>update(()=>color=hsv.withHue(v).toColor())),
+        const Text('饱和度'),Slider(value:hsv.saturation,onChanged:(v)=>update(()=>color=hsv.withSaturation(v).toColor())),
+        const Text('明度'),Slider(value:hsv.value,onChanged:(v)=>update(()=>color=hsv.withValue(v).toColor())),
+        Text('#${color.toARGB32().toRadixString(16).padLeft(8,'0').substring(2).toUpperCase()}'),
+      ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('取消')),
+        FilledButton(onPressed:()=>Navigator.pop(context,color),child:const Text('应用'))]);
+    }));
+    return result==null?null:[bookColorHex(result)];
+  });
+  if(!context.mounted||values==null)return null;
+  return Color(0xff000000|int.parse(values.single.substring(1),radix:16));
 }
