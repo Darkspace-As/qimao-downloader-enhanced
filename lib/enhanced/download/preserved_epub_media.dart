@@ -150,6 +150,7 @@ class EpubMediaReader {
   final EpubData data;
   final PreservedEpubMedia reuse;
   final Map<String, ArchiveFile> files;
+  final _pixels = PhotoBuffer();
   final _reviews = <String, List<EpubIllustration>>{};
   final _chapters = <String, List<EpubIllustration>>{};
   final _used = <String>{};
@@ -178,7 +179,7 @@ class EpubMediaReader {
     _used.add(href);
     final image = _cache
         .putIfAbsent(href, () {
-          final bytes = file.content;
+          final bytes = _pixels.verifiedImage(file);
           if (!BookReviewImages.supportedBytes(bytes) ||
               png != (bytes.first == 137)) {
             throw StateError('原书图片类型与内容不一致');
@@ -186,12 +187,12 @@ class EpubMediaReader {
           if (prior != null) {
             final digest = prior.storage?.digest ?? sha256.convert(prior.bytes).toString();
             if (prior.byteLength != bytes.length ||
-                digest != (checks?.digest(file) ?? sha256.convert(bytes).toString())) {
+                digest != (checks?.digest(file, bytes) ?? sha256.convert(bytes).toString())) {
               throw StateError('成品图片与预期内容不一致');
             }
             return prior;
           }
-          final ref = data.retainPhoto(file, bytes, digest: checks?.digest(file));
+          final ref = data.retainPhoto(file, bytes, digest: checks?.digest(file, bytes));
           if (ref != null) return EpubIllustration.stored(ref, alt: alt, width: width, height: height);
           return EpubIllustration(
             bytes: bytes,

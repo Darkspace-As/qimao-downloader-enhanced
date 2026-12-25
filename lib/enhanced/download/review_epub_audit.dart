@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'photo_digest_web.dart' if (dart.library.io) 'publication_digest.dart' show photoDigest;
 import 'package:xml/xml.dart';
@@ -30,8 +31,8 @@ class ReviewDocumentChecks {
   Review? record(XmlElement article) =>
       _rows.putIfAbsent(article, () => ReviewEpubAudit._record(article));
 
-  String digest(ArchiveFile file) =>
-      _digests.putIfAbsent(file, () => photoDigest(file.content));
+  String digest(ArchiveFile file, [Uint8List? verified]) =>
+      _digests.putIfAbsent(file, () => photoDigest(verified ?? file.content));
 }
 
 // Bounded managed inflation avoids one native decompressor per short chapter.
@@ -111,7 +112,7 @@ class ReviewEpubAudit {
       }
 
       ArchiveFile? opf, nav;
-      final names = <String>{};
+      final names = EpubZipNames();
       final pattern = RegExp(r'^EPUB/text/chapter-\d+\.xhtml$');
       var chapters = 0;
       for (final header in directory.headers(input, verify: true)) {
@@ -246,6 +247,7 @@ class ReviewEpubAudit {
     }
     final markers = ReviewMarkerAudit();
     ReviewDocumentChecks? checks;
+    final photos = PhotoBuffer();
     final checkedImages = <String, String>{};
     bool validImage(String src, String? expected) {
       final actual = checkedImages.putIfAbsent(src, () {
@@ -264,11 +266,11 @@ class ReviewEpubAudit {
           final digest=current._digests[asset]!;
           return incremental == null || digest == incremental.group(1) ? digest : '';
         }
-        final bytes = asset.content;
+        final bytes = photos.verifiedImage(asset);
         try {
           if (!BookReviewImages.supportedBytes(bytes)) return '';
           if ((ext == 'png') != (bytes.first == 137)) return '';
-          final digest = checks?.digest(asset) ?? photoDigest(bytes);
+          final digest = checks?.digest(asset, bytes) ?? photoDigest(bytes);
           return incremental == null || digest == incremental.group(1) ? digest : '';
         } finally {
           if (releaseContents) asset.clear();

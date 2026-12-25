@@ -28,6 +28,12 @@ class EpubReviewRecovery {
   static const maxMetadataBytes = 16 * 1024 * 1024;
   static const maxExpandedBytes = 256 * 1024 * 1024;
 
+  // In-memory lookups borrow the immutable fields. Keep the exact JSON
+  // identity below for databases, old checkpoints and incremental exports.
+  // Legacy rows have no source ID and must still compare the full record.
+  static Object lookupKey(Review r) => r.id == null ? identity(r) :
+      (r.source, r.bookId, r.type, r.chapterId, r.anchor?.hash, r.anchor?.index, r.id);
+
   static String identity(Review r) => jsonEncode([
     r.source, r.bookId, r.type.name, r.chapterId, r.anchor?.hash,
     r.anchor?.index, r.id ?? r.toJson(),
@@ -46,13 +52,14 @@ class EpubReviewRecovery {
     void Function(String chapterId, String body)? onChapter,
     PreservedEpubMedia reuse = PreservedEpubMedia.empty,
     Map<String, List<EpubIllustration>> expectedPhotos = const {},
+    List<Review>? expectedRows,
   }) {
     if (data.length > maxFileBytes) throw StateError('原 EPUB 超过补评读取上限');
-    return data.inspect((archive) => _recover(data, archive, book, onChapter, reuse, expectedPhotos));
+    return data.inspect((archive) => _recover(data, archive, book, onChapter, reuse, expectedPhotos, expectedRows));
   }
 
   static EpubReviewRecovery _recover(EpubData data, Archive archive, Book book,
-      void Function(String, String)? onChapter, PreservedEpubMedia reuse, Map<String,List<EpubIllustration>> expectedPhotos) {
+      void Function(String, String)? onChapter, PreservedEpubMedia reuse, Map<String,List<EpubIllustration>> expectedPhotos, List<Review>? expectedRows) {
     var expandedBytes = 0;
     final files = <String, ArchiveFile>{};
     for (final file in archive.files) {
@@ -67,7 +74,11 @@ class EpubReviewRecovery {
     var manifest = <String,String>{};
     final hasBodyIllustrations = archive.files.any((f) => f.name.startsWith('EPUB/images/illustration-'));
     final rows = <Review>[];
-    final seen = <String>{};
+    // In verification mode consume each expected identity exactly once.
+    // Keep only the original row after validating all decoded fields.
+    final pending = expectedRows == null ? null : {for (final row in expectedRows) lookupKey(row): row};
+    if (pending != null && pending.length != expectedRows!.length) throw StateError('待核验评论身份重复');
+    final seen = <Object>{};
     var legacy = false, hasImages = false, units = 0, legacyRows = 0;
     // Inspect and recover each document in one parse. Never hold the DOMs
     // for the entire book in memory.
@@ -123,11 +134,21 @@ class EpubReviewRecovery {
               row.type != ReviewType.paragraph || row.chapterId != book.catalog[index].id || row.anchor == null)) {
           throw StateError('原评论身份或定位信息无效');
         }
-        if (!seen.add(identity(row))) throw StateError('原 EPUB 评论身份重复，无法安全合并');
+        final key = lookupKey(row);
+        if (pending != null) {
+          final expected = pending.remove(key);
+          if (expected == null || !_sameMetadata(expected, row)) {
+            throw StateError('成品评论身份、内容或定位与收录记录不符');
+          }
+          rows.add(expected);
+        } else {
+          if (!seen.add(key)) throw StateError('原 EPUB 评论身份重复，无法安全合并');
+          rows.add(row);
+        }
         images.article(article, row, manifest, checks);
-        rows.add(row);
       }
     });
+    if (pending != null && (pending.isNotEmpty || legacy)) throw StateError('成品缺少已收录的评论或恢复信息');
     if (!packageVerified || chapters.length != book.catalog.length) {
       throw StateError('书籍身份或章节目录不一致');
     }
@@ -158,15 +179,34 @@ class EpubReviewRecovery {
       hasBodyIllustrations: hasBodyIllustrations,evaluationFields:Map.unmodifiable(evaluation));
   }
 
+  // lookupKey already matched source, book, scope, id, chapter and anchor
+  // position/hash. Compare every other persisted field without serializing
+  // megabytes of review text. Times are stored as UTC.
+  static bool _sameMetadata(Review a, Review b) =>
+    a.body == b.body && a.nickname == b.nickname && a.parentId == b.parentId &&
+    a.rating == b.rating && a.likes == b.likes &&
+    a.time?.microsecondsSinceEpoch == b.time?.microsecondsSinceEpoch &&
+    a.anchor?.text == b.anchor?.text &&
+    a.anchor?.previousText == b.anchor?.previousText &&
+    a.anchor?.nextText == b.anchor?.nextText;
+
   static void verifyPreserved(EpubReviewRecovery output, Iterable<Review> expected,
       {PreservedEpubMedia media = PreservedEpubMedia.empty}) {
     if (output.legacy) throw StateError('补评输出恢复信息缺失');
     media.verifyIn(output.media);
-    final actual = {for (final r in output.rows) identity(r): jsonEncode(r.toJson())};
-    for (final row in expected) {
-      if (actual[identity(row)] != jsonEncode(row.toJson())) {
+    // Never build a second, serialized copy of every new and old review.
+    // Compare full records one pair at a time, including attribution and anchor.
+    if (expected.isEmpty) return;
+    // readData has already rejected duplicate output keys. A supplement
+    // may contain many more new rows than the original it must preserve.
+    final missing = {for (final row in expected) lookupKey(row): row};
+    if (missing.length != expected.length) throw StateError('待核验评论身份重复');
+    for (final saved in output.rows) {
+      final row = missing.remove(lookupKey(saved));
+      if (row != null && !_sameMetadata(saved, row)) {
         throw StateError('补评副本未完整保留原评论，原文件不变');
       }
     }
+    if (missing.isNotEmpty) throw StateError('补评副本缺少原评论，原文件不变');
   }
 }

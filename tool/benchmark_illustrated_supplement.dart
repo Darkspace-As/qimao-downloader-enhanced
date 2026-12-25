@@ -16,6 +16,8 @@ import 'package:swiftcat_downloader/enhanced/download/workspace_epub_media.dart'
 import 'package:swiftcat_downloader/enhanced/reviews/review.dart';
 
 import 'dart:typed_data';
+import 'package:swiftcat_downloader/enhanced/download/file_photo.dart';
+import 'package:swiftcat_downloader/enhanced/epub_zip.dart';
 import 'dart:math' show Random;
 import 'package:archive/archive.dart' show getCrc32;
 
@@ -57,7 +59,8 @@ Future<void> main(List<String> args) async {
     }
     return;
   }
-  final fixtures = args.length == 2 && args.first == '--read-photos'
+  final stream = args.length == 2 && args.first == '--stream-photos';
+  final fixtures = args.length == 2 && (args.first == '--read-photos' || stream)
       ? Directory(args.last)
       : null;
   if (fixtures == null &&
@@ -65,7 +68,7 @@ Future<void> main(List<String> args) async {
       (args.length != 1 ||
           !const ['--photos', '--body'].contains(args.single))) {
     throw ArgumentError(
-      'Expected --photos, --body, --make-photos DIR or --read-photos DIR',
+      'Expected --photos, --body, --make-photos DIR, --stream-photos DIR or --read-photos DIR',
     );
   }
   final dir = await Directory.systemTemp.createTemp('maofan-supplement-');
@@ -75,6 +78,7 @@ Future<void> main(List<String> args) async {
       fixtures != null || args.contains('--photos'),
       args.contains('--body'),
       fixtures: fixtures,
+      stream: stream,
     );
   } finally {
     await dir.delete(recursive: true);
@@ -86,11 +90,17 @@ Future<void> runTrial(
   bool heavy,
   bool body, {
   Directory? fixtures,
+  bool stream = false,
 }) async {
+  final buffer = stream ? PhotoBuffer() : null;
   EpubIllustration photo(int seed) {
     if (fixtures == null) return picture(seed);
     final file = File('${fixtures.path}/$seed.png');
     if (file.lengthSync() > 65536) throw StateError('Unexpected fixture size');
+    if (buffer != null) {
+      return EpubIllustration.stored(
+        FilePhoto.localReviewImage(file, buffer), alt: '测试图$seed');
+    }
     return EpubIllustration(bytes: file.readAsBytesSync(), alt: '测试图$seed');
   }
 
@@ -257,6 +267,7 @@ Future<void> runTrial(
           'round': round,
           'distinctPhotos': heavy,
           'prebuiltPhotos': fixtures != null,
+          'streamPhotos': stream,
           'chapters': n,
           'rows': prior.length,
           'reviewImages': media.reviewCount,

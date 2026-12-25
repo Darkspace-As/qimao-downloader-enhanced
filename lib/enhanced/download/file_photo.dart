@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'publication_digest.dart';
+import 'book_review_images.dart';
 import '../epub_zip.dart';
 
 /// Only plain STORE entries from the app's own canonical image paths are
@@ -24,6 +25,38 @@ class FilePhoto implements EpubImageRef {
   @override
   final String digest;
   static const threshold = 16 * 1024;
+
+  /// Only for files already selected by a trusted local adapter. Do not
+  /// resolve a path from a review, manifest, remote response or URL here.
+  /// No borrowed bytes survive the call. Every replay checks the digest.
+  static FilePhoto localReviewImage(File file, PhotoBuffer scratch) {
+    try {
+      final path = file.absolute.path;
+      if (FileSystemEntity.typeSync(path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        throw EpubPhotoChanged();
+      }
+      final handle = File(path).openSync();
+      try {
+        final length = handle.lengthSync();
+        if (length < 4 || length > BookReviewImages.maxImageBytes) {
+          throw EpubPhotoChanged();
+        }
+        final bytes = _readRange(handle, length, 0, length, scratch);
+        if (!BookReviewImages.supportedBytes(bytes)) throw EpubPhotoChanged();
+        return FilePhoto.workspace(
+          path,
+          length,
+          bytes.first == 137,
+          photoDigest(bytes),
+        );
+      } finally {
+        handle.closeSync();
+      }
+    } on FileSystemException {
+      throw EpubPhotoChanged();
+    }
+  }
 
   static FilePhoto? fromZip(
     String path,
@@ -108,22 +141,31 @@ class FilePhoto implements EpubImageRef {
   // retain the handle or borrowed bytes in a FilePhoto.
   Uint8List readFrom(RandomAccessFile handle, PhotoBuffer? buffer) {
     try {
-      if (handle.lengthSync() != _size) throw EpubPhotoChanged();
-      handle.setPositionSync(offset);
-      final bytes = buffer?.take(length) ?? Uint8List(length);
-      var position = 0;
-      while (position < length) {
-        final n = handle.readIntoSync(bytes, position, length);
-        if (n <= 0) throw EpubPhotoChanged();
-        position += n;
-      }
-      if (handle.lengthSync() != _size ||
-          photoDigest(bytes) != digest) {
-        throw EpubPhotoChanged();
-      }
+      final bytes = _readRange(handle, _size, offset, length, buffer);
+      if (photoDigest(bytes) != digest) throw EpubPhotoChanged();
       return bytes.asUnmodifiableView();
     } on FileSystemException {
       throw EpubPhotoChanged();
     }
+  }
+
+  static Uint8List _readRange(
+    RandomAccessFile handle,
+    int size,
+    int offset,
+    int length,
+    PhotoBuffer? buffer,
+  ) {
+    if (handle.lengthSync() != size) throw EpubPhotoChanged();
+    handle.setPositionSync(offset);
+    final bytes = buffer?.take(length) ?? Uint8List(length);
+    var position = 0;
+    while (position < length) {
+      final n = handle.readIntoSync(bytes, position, length);
+      if (n <= 0) throw EpubPhotoChanged();
+      position += n;
+    }
+    if (handle.lengthSync() != size) throw EpubPhotoChanged();
+    return bytes;
   }
 }

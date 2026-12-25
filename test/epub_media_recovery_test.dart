@@ -861,6 +861,21 @@ void main() {
   );
 
   for (final source in ['fanqie', 'qimao-response']) {
+    test('$source duplicate owners cannot replace the first accepted photo', () {
+      final first = row(source, 'same'), again = row(source, 'same');
+      final copy = buildDownloadEpub(book, text,
+        options: const DownloadEpubOptions(allowWithoutReviews:true),
+        verifyRecovery:true,
+        reviews: DownloadReviewData(bookComplete:true,paragraphComplete:true,
+          reviews:[first,again], images:{again:[a],first:[b]}));
+      expect(copy.warnings, contains(contains('配图冲突')));
+      final saved=EpubReviewRecovery.read(copy.bytes,book);
+      expect(saved.media.reviews.values.single.single.bytes, orderedEquals(b.bytes));
+      final altered=Review.fromJson({...first.toJson(),'nickname':'另一名读者'});
+      expect(()=>EpubReviewRecovery.verifyPreserved(saved,[altered]),throwsStateError);
+      expect(()=>EpubReviewRecovery.verifyPreserved(saved,[first,first]),throwsStateError);
+    });
+
     test(
       '$source reports changed photo order without replacing accepted photos',
       () {
