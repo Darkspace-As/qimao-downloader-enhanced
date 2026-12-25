@@ -195,6 +195,81 @@ void main() {
   );
 
   test(
+    'streaming audit verifies every chapter and defers annotated books to full inspection',
+    () {
+      const path = 'EPUB/text/chapter-257.xhtml';
+      final book = EpubBook(
+        identifier: 'plain',
+        title: '样书',
+        author: '作者',
+        chapters: [
+          for (var i = 1; i <= 257; i++)
+            EpubChapter(id: '$i', title: '第$i章', content: '正文 & 章节 $i'),
+        ],
+      );
+      final files = Epub3Exporter()
+          .entries(book, modified: DateTime.utc(2026))
+          .toList();
+      EpubData build({
+        String? omit,
+        String? change,
+        String? content,
+        bool reviews = false,
+      }) => memoryEpub([
+        for (final file in files)
+          if (file.name != omit)
+            file.name == change
+                ? ArchiveFile.string(file.name, content!)
+                : file,
+        if (reviews) ArchiveFile.string('EPUB/reviews.xhtml', '<html/>'),
+      ]);
+      final plain = build();
+      final audit = ReviewEpubAudit.inspectPlain(plain, 257);
+      expect(audit, isNotNull);
+      expect(audit!.warnings, isEmpty);
+      expect(audit.paragraphRows, 0);
+      expect(() => ReviewEpubAudit.inspectPlain(plain, 256), throwsStateError);
+      for (final name in [
+        path,
+        'EPUB/package.opf',
+        'EPUB/nav.xhtml',
+        'EPUB/styles/book.css',
+      ]) {
+        expect(
+          () => ReviewEpubAudit.inspectPlain(build(omit: name), 257),
+          throwsStateError,
+          reason: name,
+        );
+      }
+      expect(
+        () => ReviewEpubAudit.inspectPlain(
+          build(change: path, content: '<html><p></html>'),
+          257,
+        ),
+        throwsA(anything),
+      );
+      expect(
+        ReviewEpubAudit.inspectPlain(
+          build(change: path, content: '<html><aside id="note"/></html>'),
+          257,
+        ),
+        isNull,
+      );
+      expect(ReviewEpubAudit.inspectPlain(build(reviews: true), 257), isNull);
+      final bytes = Uint8List.fromList(plain.bytes);
+      final offset = latin1.decode(bytes).lastIndexOf(path) - 46;
+      final header = ByteData.sublistView(bytes);
+      final local = header.getUint32(offset + 42, Endian.little);
+      bytes[offset + 16] ^= 1;
+      bytes[local + 14] ^= 1;
+      expect(
+        () => ReviewEpubAudit.inspectPlain(MemoryEpub(bytes), 257),
+        throwsStateError,
+      );
+    },
+  );
+
+  test(
     'chapter decoder rejects a false CRC, undersized output and malformed plain XML',
     () {
       final raw = encodeEpubZip(

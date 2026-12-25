@@ -485,7 +485,9 @@ h1 { font-size: 1.2em; text-align: center; margin: 0 0 1.2em; }
       throw StateError('最终 EPUB 评论核验不一致');
     }
   } else {
-    audit = result.data.inspect((archive) => ReviewEpubAudit.inspectArchive(archive,
+    final plain = selected.isEmpty && book.catalog.length >= 256
+        ? ReviewEpubAudit.inspectPlain(result.data, book.catalog.length) : null;
+    audit = plain ?? result.data.inspect((archive) => ReviewEpubAudit.inspectArchive(archive,
         onChapterChecked: result.data.onChapterChecked, releaseContents: true));
   }
   warnings.addAll(audit.warnings);

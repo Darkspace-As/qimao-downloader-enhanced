@@ -3,6 +3,7 @@ import 'package:archive/archive.dart';
 import 'photo_digest_web.dart' if (dart.library.io) 'publication_digest.dart' show photoDigest;
 import 'package:xml/xml.dart';
 import 'package:xml/xml_events.dart';
+import '../epub_zip.dart';
 import 'epub_package_index.dart';
 import '../reviews/review.dart';
 import 'book_review_images.dart';
@@ -90,6 +91,65 @@ class ReviewEpubAudit {
   final int bookTextRows, bookRatingRows, bookImageRows, paragraphImageRows;
   int get bookUnclassifiedRows => bookRows - bookTextRows - bookRatingRows;
   final List<String> warnings;
+  /// Ordinary, comment-free exports don't require a random-access Archive
+  /// of thousands of live ZIP readers. Read the package first so progress
+  /// uses the actual spine. Any annotation returns to the full link audit.
+  static ReviewEpubAudit? inspectPlain(EpubData data, int expected) {
+    final input = data.open();
+    try {
+      final directory = ZipDirectory();
+      ArchiveFile entry(ZipFileHeader header) {
+        final raw = header.file!;
+        if (raw.filename != header.filename || raw.uncompressedSize != header.uncompressedSize ||
+            raw.crc32 != header.crc32) throw StateError('ZIP 资源头不一致');
+        raw.verify = true;
+        raw.throwOnError = true;
+        return ArchiveFile.file(raw.filename, raw.uncompressedSize, raw);
+      }
+
+      ArchiveFile? opf, nav;
+      final names = <String>{};
+      final pattern = RegExp(r'^EPUB/text/chapter-\d+\.xhtml$');
+      var chapters = 0;
+      for (final header in directory.headers(input, verify: true)) {
+        final name = header.filename;
+        if (!names.add(name)) throw StateError('原 EPUB 资源重名');
+        if (name == 'EPUB/package.opf') opf = entry(header);
+        if (name == 'EPUB/nav.xhtml') nav = entry(header);
+        if (name == 'EPUB/reviews.xhtml') return null;
+        if (pattern.hasMatch(name)) chapters++;
+      }
+      if (names.length != directory.totalCentralDirectoryEntries ||
+          chapters != expected || opf == null || opf.size > 4 * 1024 * 1024 ||
+          nav == null || nav.size > 16 * 1024 * 1024) {
+        throw StateError('清单、目录或章节不完整');
+      }
+      final index = EpubPackageIndex.parse(utf8.decode(opf.content));
+      opf.clear();
+      index.verifyContents(expected, false);
+      for (final path in index.media.keys) {
+        if (!names.contains('EPUB/$path')) throw StateError('清单资源缺失');
+      }
+      index.verifyNavigation(utf8.decode(nav.content));
+      nav.clear();
+      final buffer = _ChapterBuffer();
+      var checked = 0;
+      for (final header in directory.headers(input, verify: true)) {
+        if (!names.remove(header.filename)) throw StateError('核验期间目录改变');
+        if (!pattern.hasMatch(header.filename)) continue;
+        final file = entry(header);
+        if (!_plainChapter(buffer.decode(file))) return null;
+        file.clear();
+        checked++;
+        data.onChapterChecked?.call(checked, index.chapterCount);
+      }
+      if (names.isNotEmpty || checked != expected) throw StateError('未核验全部章节');
+      return const ReviewEpubAudit(0, 0, []);
+    } finally {
+      input.closeSync();
+    }
+  }
+
   static ReviewEpubAudit inspect(List<int> bytes) =>
     inspectArchive(ZipDecoder().decodeBytes(bytes, verify: true), releaseContents: true);
 
